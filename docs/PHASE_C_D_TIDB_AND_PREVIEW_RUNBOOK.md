@@ -1,0 +1,31 @@
+# Runbook — Phase B..F (`HDS-VERCEL-FREE-03`: TiDB Cloud Starter + Vercel Preview)
+
+> **Security Rule:** NEVER paste DB passwords, connection strings, CA private keys, or OAuth tokens into chat or Git. Enter secrets ONLY in local shell env vars (ephemeral) or Vercel Dashboard **Preview** environment variables.
+
+## 1. Create TiDB Cloud Starter Cluster (`$0/month`)
+1. Open https://tidbcloud.com/ → Create **Starter** (free tier: `5 GiB` row + `5 GiB` columnar + `50M RU/month`).
+2. Create an isolated empty database (e.g. `hds_vercel_preview`) and a least-privilege application user (do NOT reuse `root`).
+3. Download the TiDB Cloud public CA PEM (`ISRG Root X1` / cluster CA) — encode as base64 if pasting into `DB_SSL_CA_PEM_BASE64`.
+4. Notify operator: **`TiDB Cluster Created`**.
+
+## 2. Phase B — Compatibility Verification (Before Any Migration)
+1. **Strict Read-Only Probe (default):**
+   - Set `DB_HOST`, `DB_PORT` (`4000`), `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_DIALECT=tidb`, `DB_SSL=true`, `DB_SSL_CA_PATH` (or `DB_SSL_CA_PEM_BASE64`).
+   - Run: `npm run probe:tidb`
+   - Checks: `VERSION()`, `@@session.time_zone`, `@@tidb_enable_check_constraint`, `@@transaction_isolation`, `@@tidb_txn_mode`, `uploaded_rooms` FK referential actions.
+2. **Disposable Table Probe (separate authorization):**
+   - Run: `node ops/scripts/verify_tidb_compatibility.js --allow-disposable-probe`
+   - Verifies on temporary `_hds_probe_<hex>_*` tables (dropped in `finally`): `CHECK` XOR `INSERT`/`UPDATE` enforcement, `UNIQUE`, `FK ON DELETE RESTRICT`, `BIGINT` precision (`9007199254740993`), `JSON` UTF-8/float v2 round-trip, **2-connection `GET_LOCK(?, 1)` mutex contention**, and **2-connection `SELECT ... FOR UPDATE` + rollback isolation**.
+   - **Decision Gate:** If `tidb_enable_check_constraint` is `OFF` (TiDB default), do NOT force global vars without explicit cluster config approval; keep `assertUploadedRoomXor()` mandatory in `mysqlStoreRepository.js`.
+
+## 3. Phase C & D — Isolated Vercel Preview (Preserving `main` `322db54`)
+- Apply approved `database/tidb/001..003_*.sql` ONLY after explicit DDL approval (`004` stays **unapplied** until separately approved!).
+- Set **Preview-scoped** Vercel env vars ONLY on branch `feat/tidb-and-bankqr`:
+  - `NODE_ENV=production`
+  - `STORAGE_DRIVER=mysql`, `DB_ENABLED=true`, `DB_REQUIRE_SCHEMA=true`, `DB_DIALECT=tidb`
+  - `DB_HOST`, `DB_PORT=4000`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true`, `DB_SSL_VERIFY_IDENTITY=true`, `DB_SSL_CA_PEM_BASE64`
+  - `SESSION_SECRET` (new random >= 32 bytes, rotated from demo), `COOKIE_SECURE=true`
+  - `PAYOS_MODE=simulated`, `PAYOS_LIVE_ENABLED=false`
+  - `FEATURE_BANK_TRANSFER_QR=false`, `FEATURE_PRIVATE_ROOM_UPLOAD=false`, `FEATURE_AI_VISION=false`
+- **Connection Pool Note:** `dbPool.js` uses `FIXED_CONNECTION_LIMIT=10` per warm Function instance. Monitor active connections on TiDB Starter under concurrent serverless bursts.
+- Keep `https://homedecor-studio-demo.vercel.app` (`main` `322db54`) untouched as fallback until Preview passes Phase E/F persistent E2E (cold start + reload + Customer/Preview v1-v2/Admin).

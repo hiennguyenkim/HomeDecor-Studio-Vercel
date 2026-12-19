@@ -1,6 +1,7 @@
 -- DRAFT ONLY — NOT APPLIED, NOT IN database/migrations/
--- Unified Migration 004: Replaces the earlier PayOS-only draft so BOTH PayOS Live AND Bank Transfer QR
--- share one coherent, normalized, non-duplicative persistence schema on MySQL 8.4 InnoDB.
+-- Unified Migration 004 (TiDB Cloud Starter Adaptation): mirrors docs/proposed_migrations/004_*.sql
+-- so BOTH PayOS Live AND Bank Transfer QR share one coherent, normalized persistence schema.
+-- Rollback script: docs/proposed_migrations/004_down.sql (verify zero BANK_TRANSFER_QR/PAYOS_LIVE rows first).
 --
 -- Approval required BEFORE running:
 --   1. DBA / PO / Finance sign-off

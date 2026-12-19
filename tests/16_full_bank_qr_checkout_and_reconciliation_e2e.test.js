@@ -10,6 +10,9 @@ const { computeHmacSha256Hex } = require('../src/infra/cryptoSecurity');
 const { verifyEmvVietQrCrc } = require('../src/domain/vietQrAndBankRef');
 const { createMysqlStoreRepository } = require('../src/repositories/mysqlStoreRepository');
 const { probeTiDbCompatibility } = require('../ops/scripts/verify_tidb_compatibility');
+const { validateTiDbMigrations } = require('../ops/scripts/validate_tidb_migrations');
+const { createUnifiedPaymentVerificationEngine } = require('../src/services/unifiedPaymentVerificationEngine');
+const { parseGmailBankNotification } = require('../src/infra/gmailReconciliationAdapter');
 const vercelHandler = require('../api/index');
 
 const FIXTURES = JSON.parse(
@@ -465,5 +468,138 @@ describe('16 — HDS-VERCEL-FREE-02 (End-to-End Bank Transfer QR Checkout, Gmail
         }),
       /forbidden system or non-production schema/i
     );
+  });
+
+  it('16.8 Phase A audit: canonical orders->payments lock order, FOR UPDATE on bank_tx lookup, and payments-first atomic update', async () => {
+    const txQueries = [];
+    const fakeConn = {
+      async query(sql, params) {
+        txQueries.push(sql);
+        if (sql === 'START TRANSACTION' || sql === 'COMMIT' || sql === 'ROLLBACK' || sql.startsWith('SET SESSION')) {
+          return [{}];
+        }
+        if (sql.includes('SELECT order_id FROM payments WHERE payment_reference')) {
+          return [[{ order_id: 'o-lock-1' }]];
+        }
+        if (sql.includes('SELECT * FROM orders WHERE id = ? LIMIT 1 FOR UPDATE')) {
+          return [[{
+            id: 'o-lock-1', order_code: 'HDS-LOCK-1', user_id: 'u-1', status: 'PENDING', payment_method: 'BANK_TRANSFER_QR',
+            subtotal_amount_vnd: '100', discount_amount_vnd: '0', final_amount_vnd: '100',
+            shipping_recipient_name: 'A', shipping_phone: '0912345678', shipping_address: 'Addr', shipping_province: 'HCM',
+            reconciliation_status: 'NONE', is_late_payment: 0,
+          }]];
+        }
+        if (sql.includes('SELECT * FROM order_items')) return [[]];
+        if (sql.includes('SELECT * FROM payments WHERE order_id = ? LIMIT 1')) {
+          return [[{ id: 'p-lock-1', order_id: 'o-lock-1', method: 'BANK_TRANSFER_QR', provider_mode: 'BANK_QR_AUTO', status: 'PENDING', amount_vnd: '100', payment_reference: 'HDS261220K7M4P9XR' }]];
+        }
+        if (sql.includes('UPDATE payments SET status')) {
+          const dupErr = new Error('Duplicate entry');
+          dupErr.code = 'ER_DUP_ENTRY';
+          dupErr.errno = 1062;
+          throw dupErr;
+        }
+        return [[{ ok: 1 }]];
+      },
+      release() {},
+      destroy() {},
+    };
+    const fakePool = {
+      async query() { return [[]]; },
+      async getConnection() { return fakeConn; },
+      async end() {},
+    };
+    const repo = createMysqlStoreRepository({ pool: fakePool, allowUnmanagedPoolForUnitTests: true });
+    await repo.withTransaction(async (tx) => {
+      await tx.findAppliedBankTransactionById('FTLOCK1');
+      assert.match(txQueries.find((q) => q.includes('bank_payment_notifications')), /FOR UPDATE$/);
+
+      txQueries.length = 0;
+      const found = await tx.findPaymentIntentByReference('HDS261220K7M4P9XR');
+      assert.equal(found.order.id, 'o-lock-1');
+      assert.equal(txQueries[0].includes('FOR UPDATE'), false, 'initial ref lookup must not lock payments before orders');
+      const orderLockIdx = txQueries.findIndex((q) => q.includes('FROM orders WHERE id = ? LIMIT 1 FOR UPDATE'));
+      const payLockIdx = txQueries.findIndex((q) => q.includes('FROM payments WHERE order_id = ? LIMIT 1 FOR UPDATE'));
+      assert.equal(orderLockIdx >= 0 && payLockIdx > orderLockIdx, true, 'must lock orders BEFORE payments');
+
+      txQueries.length = 0;
+      await assert.rejects(
+        () =>
+          tx.applyBankTransferPayment({
+            orderId: 'o-lock-1',
+            paymentId: 'p-lock-1',
+            bankTransactionId: 'FTDUP1',
+            reconciliationSource: 'BANK_WEBHOOK',
+            occurredAtIso: '2026-12-20T03:30:00.000+07:00',
+          }),
+        (err) => err && err.code === 'DUPLICATE_PROVIDER_EVIDENCE_REF'
+      );
+      assert.equal(txQueries.some((q) => q.includes('UPDATE orders SET status')), false, 'must NOT update orders when payments UNIQUE check fails');
+    });
+  });
+
+  it('16.9 Phase A audit: concurrent duplicate preserves AUTO_MATCHED, masked Gmail account fails closed, and TiDB validator passes', async () => {
+    let manualReviewCalled = 0;
+    let recordedOutcome = null;
+    const engine = createUnifiedPaymentVerificationEngine({
+      expectedBankBin: '970436',
+      expectedAccountNumber: '0123456789',
+      store: {
+        async withTransaction(fn) {
+          return fn({
+            async findBankNotificationBySourceEventId() { return null; },
+            // Simulates snapshot-isolation race where Gate 4 saw null before winning tx committed
+            async findAppliedBankTransactionById() { return null; },
+            async findPaymentIntentByReference() {
+              return {
+                order: { id: 'o-race', status: 'PAID', reconciliationStatus: 'AUTO_MATCHED' },
+                payment: { id: 'p-race', method: 'BANK_TRANSFER_QR', status: 'PAID', amountVnd: '100000', expectedAmountVnd: '100000', transactionId: 'FT16RACE01' },
+              };
+            },
+            async markOrderManualReview() { manualReviewCalled += 1; },
+            async recordBankNotification(rec) { recordedOutcome = rec.outcome; },
+          });
+        },
+      },
+    });
+    const raceRes = await engine.processNormalizedEvent({
+      source: 'GMAIL_API',
+      sourceEventId: 'gmail:race-002',
+      bankTransactionId: 'FT16RACE01',
+      direction: 'INCOMING',
+      amountVnd: '100000',
+      paymentReference: 'HDS261220K7M4P9XR',
+      recipientAccountHash: engine.expectedRecipientHash,
+      senderTrusted: true,
+    });
+    assert.equal(raceRes.outcome, 'DUPLICATE_BANK_TX');
+    assert.equal(recordedOutcome, 'DUPLICATE_BANK_TX');
+    assert.equal(manualReviewCalled, 0, 'concurrent duplicate must NEVER overwrite AUTO_MATCHED to MANUAL_REVIEW');
+
+    // Masked account number in bank email snippet must NOT match full expected beneficiary hash
+    const maskedEvent = parseGmailBankNotification({
+      message: {
+        id: 'gmail-masked-acct-01',
+        snippet: 'TK: ****6789 +100,000 VND. ND: HDS261220K7M4P9XR. Ma GD: FT16MASKED1.',
+        payload: {
+          headers: [
+            { name: 'From', value: 'vcbalerts@synthetic-vcb.example' },
+            { name: 'Authentication-Results', value: 'mx.google.com; dkim=pass; spf=pass; dmarc=pass' },
+          ],
+        },
+      },
+      trustedSenders: ['vcbalerts@synthetic-vcb.example'],
+      expectedBankBin: '970436',
+      expectedAccountNumber: '0123456789',
+      parserId: 'vietcombank@v1',
+    });
+    assert.notEqual(maskedEvent.recipientAccountHash, engine.expectedRecipientHash);
+
+    const tidbValidation = validateTiDbMigrations();
+    assert.equal(tidbValidation.ok, true);
+    assert.equal(tidbValidation.totalCoreTables, 20);
+    assert.equal(tidbValidation.totalDraft004Tables, 1);
+    assert.equal(tidbValidation.rollback004.dropsNotificationsTable, true);
+    assert.equal(tidbValidation.warnings.some((w) => /tidb_enable_check_constraint=OFF/i.test(w)), true);
   });
 });

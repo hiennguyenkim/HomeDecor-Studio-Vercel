@@ -1449,8 +1449,9 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
       async findAppliedBankTransactionById(bankTransactionId) {
         const clean = String(bankTransactionId || '').trim().toUpperCase();
         if (!clean) return null;
+        const lockClause = inTransaction ? ' FOR UPDATE' : '';
         const rows = await exec(
-          "SELECT * FROM bank_payment_notifications WHERE bank_transaction_id = ? AND outcome = 'APPLIED' LIMIT 1",
+          `SELECT * FROM bank_payment_notifications WHERE bank_transaction_id = ? AND outcome = 'APPLIED' LIMIT 1${lockClause}`,
           [clean]
         );
         if (!Array.isArray(rows) || !rows[0]) return null;
@@ -1466,13 +1467,29 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
       async findPaymentIntentByReference(paymentReference) {
         const clean = String(paymentReference || '').trim().toUpperCase();
         if (!clean) return null;
-        const sql = inTransaction
-          ? 'SELECT * FROM payments WHERE payment_reference = ? LIMIT 1 FOR UPDATE'
-          : 'SELECT * FROM payments WHERE payment_reference = ? LIMIT 1';
-        const pRows = await exec(sql, [clean]);
-        if (!Array.isArray(pRows) || !pRows[0]) return null;
-        const bundle = await dao.findOrderById(pRows[0].order_id);
+        // Canonical lock order: ALWAYS lock `orders` FIRST, then `payments` SECOND
+        // to match transitionOrder() (cancel/refund) and eliminate AB/BA deadlocks.
+        const refLookup = await exec(
+          'SELECT order_id FROM payments WHERE payment_reference = ? LIMIT 1',
+          [clean]
+        );
+        if (!Array.isArray(refLookup) || !refLookup[0]) return null;
+        const orderId = refLookup[0].order_id;
+        const bundle = await dao.findOrderById(orderId);
         if (!bundle) return null;
+        const lockClause = inTransaction ? ' FOR UPDATE' : '';
+        const pRows = await exec(
+          `SELECT * FROM payments WHERE order_id = ? LIMIT 1${lockClause}`,
+          [orderId]
+        );
+        if (
+          !Array.isArray(pRows) ||
+          !pRows[0] ||
+          !pRows[0].payment_reference ||
+          String(pRows[0].payment_reference).trim().toUpperCase() !== clean
+        ) {
+          return null;
+        }
         return {
           order: bundle.order,
           payment: mapPaymentRow(pRows[0], bundle.order),
@@ -1536,16 +1553,8 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
 
       async applyBankTransferPayment({ orderId, paymentId, bankTransactionId, reconciliationSource, occurredAtIso }) {
         const cleanTx = String(bankTransactionId || '').trim().toUpperCase();
-        const orderRes = await exec(
-          "UPDATE orders SET status = 'PAID', reconciliation_status = 'AUTO_MATCHED', updated_at = NOW(3) WHERE id = ? AND status = 'PENDING'",
-          [orderId]
-        );
-        if (Number((orderRes && orderRes.affectedRows) || 0) !== 1) {
-          const conflict = new Error('Order is no longer PENDING for bank transfer settlement');
-          conflict.code = 'CONCURRENT_PAYMENT_CONFLICT';
-          conflict.statusCode = 409;
-          throw conflict;
-        }
+        // Update `payments` FIRST (holds UNIQUE transaction_id index) so a duplicate tx error
+        // NEVER leaves `orders.status='PAID'` paired with `payments.status='PENDING'`.
         try {
           const payRes = await exec(
             "UPDATE payments SET status = 'PAID', transaction_id = ?, reconciliation_source = ?, provider_sequence = provider_sequence + 1, provider_event_at = ?, paid_at = ?, updated_at = NOW(3) WHERE id = ? AND order_id = ? AND status = 'PENDING'",
@@ -1572,6 +1581,16 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
             throw dup;
           }
           throw err;
+        }
+        const orderRes = await exec(
+          "UPDATE orders SET status = 'PAID', reconciliation_status = 'AUTO_MATCHED', updated_at = NOW(3) WHERE id = ? AND status = 'PENDING'",
+          [orderId]
+        );
+        if (Number((orderRes && orderRes.affectedRows) || 0) !== 1) {
+          const conflict = new Error('Order is no longer PENDING for bank transfer settlement');
+          conflict.code = 'CONCURRENT_PAYMENT_CONFLICT';
+          conflict.statusCode = 409;
+          throw conflict;
         }
         return dao.findOrderById(orderId);
       },

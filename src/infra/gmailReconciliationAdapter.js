@@ -171,8 +171,6 @@ function parseGmailBankNotification({
   let recipientAccountHash = null;
   if (extractedAcct && expectedBankBin) {
     recipientAccountHash = hashRecipientAccount(expectedBankBin, extractedAcct);
-  } else if (expectedBankBin && expectedAccountNumber && extractedAcct === expectedAccountNumber) {
-    recipientAccountHash = hashRecipientAccount(expectedBankBin, expectedAccountNumber);
   }
 
   const payloadHash = crypto

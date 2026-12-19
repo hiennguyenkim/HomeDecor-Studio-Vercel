@@ -109,6 +109,20 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
 
       const { order, payment } = bundle;
 
+      // Cross-source concurrent duplicate guard: if another source already settled THIS exact
+      // payment with THIS exact bankTransactionId before our lock wait completed, return
+      // DUPLICATE_BANK_TX cleanly without overwriting AUTO_MATCHED -> MANUAL_REVIEW.
+      if (
+        payment.status === 'PAID' &&
+        payment.transactionId &&
+        String(payment.transactionId).trim().toUpperCase() === String(event.bankTransactionId).trim().toUpperCase()
+      ) {
+        return recordAndReturn(RECONCILIATION_OUTCOMES.DUPLICATE_BANK_TX, {
+          orderId: order.id,
+          bankTransactionId: String(event.bankTransactionId).trim().toUpperCase(),
+        });
+      }
+
       // Gate 7: Exact BigInt whole-VND amount match (partial or overpayment -> manual review)
       if (!event.amountVnd || !/^[1-9][0-9]*$/.test(String(event.amountVnd))) {
         await tx.markOrderManualReview(order.id, 'MANUAL_REVIEW');

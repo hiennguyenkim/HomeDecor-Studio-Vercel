@@ -41,6 +41,8 @@ async function probeTiDbCompatibility({ env = process.env, allowDisposableProbe 
     isTiDb: false,
     sessionTimeZone: null,
     tidbEnableCheckConstraint: null,
+    transactionIsolation: null,
+    tidbTxnMode: null,
     existingUploadedRoomsFk: [],
     disposableChecks: null,
     warnings: [],
@@ -67,12 +69,26 @@ async function probeTiDbCompatibility({ env = process.env, allowDisposableProbe 
         });
       }
 
-      // 2. Check actual @@tidb_enable_check_constraint (never modify globals!)
+      // 2. Check actual @@tidb_enable_check_constraint, @@transaction_isolation, @@tidb_txn_mode (never modify globals!)
       try {
         const [[chkVar]] = await lease.querySql('SELECT @@tidb_enable_check_constraint AS val');
         report.tidbEnableCheckConstraint = String(chkVar.val);
       } catch (err) {
         report.tidbEnableCheckConstraint = report.isTiDb
+          ? `ERROR:${err.code || err.message}`
+          : 'NOT_APPLICABLE_NON_TIDB';
+      }
+      try {
+        const [[isoVar]] = await lease.querySql('SELECT @@transaction_isolation AS iso');
+        report.transactionIsolation = String(isoVar.iso);
+      } catch (err) {
+        report.transactionIsolation = `ERROR:${err.code || err.message}`;
+      }
+      try {
+        const [[txnModeVar]] = await lease.querySql('SELECT @@tidb_txn_mode AS mode');
+        report.tidbTxnMode = String(txnModeVar.mode || '');
+      } catch (err) {
+        report.tidbTxnMode = report.isTiDb
           ? `ERROR:${err.code || err.message}`
           : 'NOT_APPLICABLE_NON_TIDB';
       }
@@ -106,9 +122,13 @@ async function probeTiDbCompatibility({ env = process.env, allowDisposableProbe 
           validInsertUserOk: false,
           validInsertGuestOk: false,
           getLockTimeout1Acquired: false,
+          getLockContentionBlockedSecondSession: false,
           getLockReleaseOk: false,
+          getLockReacquiredAfterReleaseOk: false,
           selectForUpdateOk: false,
+          txIsolationHidesUncommittedWrite: false,
           transactionRollbackOk: false,
+          bigIntExactRoundTripOk: false,
           jsonRoundTripOk: false,
           uniqueViolationRejected: false,
           fkDeleteRestrictRejected: false,
@@ -121,6 +141,8 @@ async function probeTiDbCompatibility({ env = process.env, allowDisposableProbe 
             `CREATE TABLE ${parentTable} (
               id VARCHAR(36) NOT NULL,
               code VARCHAR(64) NOT NULL,
+              amount_vnd BIGINT NOT NULL DEFAULT 0,
+              created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
               PRIMARY KEY (id),
               UNIQUE KEY uq_probe_parent_code (code)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
@@ -155,7 +177,16 @@ async function probeTiDbCompatibility({ env = process.env, allowDisposableProbe 
           }
 
           const parentId = crypto.randomUUID();
-          await lease.querySql(`INSERT INTO ${parentTable} (id, code) VALUES (?, ?)`, [parentId, 'PROBE-01']);
+          const bigVndSample = '9007199254740993'; // Exceeds JS Number.MAX_SAFE_INTEGER
+          await lease.querySql(
+            `INSERT INTO ${parentTable} (id, code, amount_vnd) VALUES (?, ?, ?)`,
+            [parentId, 'PROBE-01', bigVndSample]
+          );
+          const [[bigRow]] = await lease.querySql(
+            `SELECT amount_vnd FROM ${parentTable} WHERE id = ?`,
+            [parentId]
+          );
+          dc.bigIntExactRoundTripOk = String(bigRow && bigRow.amount_vnd) === bigVndSample;
 
           // UNIQUE test
           try {
@@ -240,30 +271,50 @@ async function probeTiDbCompatibility({ env = process.env, allowDisposableProbe 
               err.errno === 1451 || err.code === 'ER_ROW_IS_REFERENCED_2' || err.code === 'ER_ROW_IS_REFERENCED';
           }
 
-          // Advisory lock test (`GET_LOCK(?, 1)` per TiDB timeout range 1..3600)
+          // Advisory lock test across TWO physical connections (`GET_LOCK(?, 1)` per TiDB timeout range 1..3600)
           const [[lk]] = await lease.querySql('SELECT GET_LOCK(?, 1) AS locked', [lockName]);
           dc.getLockTimeout1Acquired = Number(lk && lk.locked) === 1;
-          if (dc.getLockTimeout1Acquired) {
-            const [[rl]] = await lease.querySql('SELECT RELEASE_LOCK(?) AS released', [lockName]);
-            dc.getLockReleaseOk = Number(rl && rl.released) === 1;
-          }
-
-          // SELECT ... FOR UPDATE + ROLLBACK test
-          await lease.querySql('START TRANSACTION');
+          let lease2 = null;
           try {
-            const [lockedRows] = await lease.querySql(
-              `SELECT id FROM ${parentTable} WHERE id = ? FOR UPDATE`,
-              [parentId]
-            );
-            dc.selectForUpdateOk = Array.isArray(lockedRows) && lockedRows.length === 1;
-            await lease.querySql(`UPDATE ${parentTable} SET code = 'ROLLED-BACK' WHERE id = ?`, [parentId]);
-            await lease.querySql('ROLLBACK');
-          } catch (txErr) {
-            await lease.querySql('ROLLBACK').catch(() => {});
-            throw txErr;
+            lease2 = await acquirePoolConnection(pool, { acquireTimeoutMs: 8000 });
+            if (dc.getLockTimeout1Acquired) {
+              const [[lk2Blocked]] = await lease2.querySql('SELECT GET_LOCK(?, 1) AS locked', [lockName]);
+              dc.getLockContentionBlockedSecondSession = Number(lk2Blocked && lk2Blocked.locked) === 0;
+              const [[rl]] = await lease.querySql('SELECT RELEASE_LOCK(?) AS released', [lockName]);
+              dc.getLockReleaseOk = Number(rl && rl.released) === 1;
+              const [[lk2Reacq]] = await lease2.querySql('SELECT GET_LOCK(?, 1) AS locked', [lockName]);
+              dc.getLockReacquiredAfterReleaseOk = Number(lk2Reacq && lk2Reacq.locked) === 1;
+              if (dc.getLockReacquiredAfterReleaseOk) {
+                await lease2.querySql('SELECT RELEASE_LOCK(?) AS released', [lockName]);
+              }
+            }
+
+            // SELECT ... FOR UPDATE + uncommitted isolation visibility + ROLLBACK test across 2 connections
+            await lease.querySql('START TRANSACTION');
+            try {
+              const [lockedRows] = await lease.querySql(
+                `SELECT id FROM ${parentTable} WHERE id = ? FOR UPDATE`,
+                [parentId]
+              );
+              dc.selectForUpdateOk = Array.isArray(lockedRows) && lockedRows.length === 1;
+              await lease.querySql(`UPDATE ${parentTable} SET code = 'ROLLED-BACK' WHERE id = ?`, [parentId]);
+              const [[peerRead]] = await lease2.querySql(
+                `SELECT code FROM ${parentTable} WHERE id = ?`,
+                [parentId]
+              );
+              dc.txIsolationHidesUncommittedWrite = Boolean(peerRead && peerRead.code === 'PROBE-01');
+              await lease.querySql('ROLLBACK');
+            } catch (txErr) {
+              await lease.querySql('ROLLBACK').catch(() => {});
+              throw txErr;
+            }
+            const [[afterRb]] = await lease.querySql(`SELECT code FROM ${parentTable} WHERE id = ?`, [parentId]);
+            dc.transactionRollbackOk = Boolean(afterRb && afterRb.code === 'PROBE-01');
+          } finally {
+            if (lease2 && !lease2.isClosed()) {
+              lease2.releaseOnce();
+            }
           }
-          const [[afterRb]] = await lease.querySql(`SELECT code FROM ${parentTable} WHERE id = ?`, [parentId]);
-          dc.transactionRollbackOk = Boolean(afterRb && afterRb.code === 'PROBE-01');
         } finally {
           await lease.querySql(`DROP TABLE IF EXISTS ${childTable}`).catch(() => {});
           await lease.querySql(`DROP TABLE IF EXISTS ${parentTable}`).catch(() => {});
