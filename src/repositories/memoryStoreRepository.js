@@ -817,6 +817,7 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
           throw Object.assign(new Error('Order or payment intent mismatch'), { code: 'PAYMENT_INTENT_MISMATCH' });
         }
         const cleanTx = String(bankTransactionId || '').trim().toUpperCase();
+        // Mirror MySQL/TiDB contract: check UNIQUE transaction_id and PENDING states BEFORE mutating order/payment.
         for (const [otherOrderId, otherPayment] of targetState.payments.entries()) {
           if (otherOrderId !== orderId && otherPayment.transactionId === cleanTx) {
             throw Object.assign(new Error('Duplicate bank transaction_id'), {
@@ -824,6 +825,12 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
               statusCode: 409,
             });
           }
+        }
+        if (payment.status !== 'PENDING' || order.status !== 'PENDING') {
+          throw Object.assign(new Error('Order or payment intent is no longer PENDING for settlement'), {
+            code: 'CONCURRENT_PAYMENT_CONFLICT',
+            statusCode: 409,
+          });
         }
         const nowIso = occurredAtIso || formatUtcPlus7Iso(new Date());
         order.status = 'PAID';

@@ -556,6 +556,24 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
         new Date(o.expiresAt).getTime() <= nowMs
       ) {
         if (
+          o.paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR &&
+          (o.reconciliationStatus === 'MANUAL_REVIEW' || o.reconciliationStatus === 'MISMATCH_AMOUNT')
+        ) {
+          // Do NOT blindly cancel and restore stock while a late or mismatched incoming transfer awaits Admin review.
+          await repository.appendAuditLog({
+            actorUserId: null,
+            actorRole: 'SYSTEM_CRON',
+            action: 'BANK_QR_EXPIRY_DEFERRED_MANUAL_REVIEW',
+            entityType: 'ORDER',
+            entityId: o.id,
+            correlationId,
+            metadata: { orderCode: o.orderCode, reconciliationStatus: o.reconciliationStatus },
+          });
+          deferredForManualReviewIds.push(o.id);
+          continue;
+        }
+
+        if (
           o.paymentMethod === PAYMENT_METHODS.PAYOS &&
           config &&
           config.payments &&
@@ -587,13 +605,22 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
           }
         }
 
-        await transitionOrder(o.id, {
-          toStatus: ORDER_STATUSES.CANCELLED,
-          cancellationReason: 'CRON_TIMEOUT_15M',
-          actor: { id: null, role: 'SYSTEM_CRON' },
-          correlationId,
-        });
-        expiredIds.push(o.id);
+        try {
+          await transitionOrder(o.id, {
+            toStatus: ORDER_STATUSES.CANCELLED,
+            cancellationReason: 'CRON_TIMEOUT_15M',
+            actor: { id: null, role: 'SYSTEM_CRON' },
+            correlationId,
+          });
+          expiredIds.push(o.id);
+        } catch (err) {
+          // Concurrent bank payment or customer cancel may settle the order between listAllOrders() and tx lock.
+          if (err && err.code === 'ILLEGAL_TRANSITION') {
+            deferredForManualReviewIds.push(o.id);
+            continue;
+          }
+          throw err;
+        }
       }
     }
     return {

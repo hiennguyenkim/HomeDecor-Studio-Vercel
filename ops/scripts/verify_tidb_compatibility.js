@@ -30,7 +30,18 @@ async function probeTiDbCompatibility({ env = process.env, allowDisposableProbe 
     });
   }
 
-  const pool = createDatabasePool(config.db);
+  const pool = createDatabasePool({
+    host: config.db.host,
+    port: config.db.port,
+    user: config.db.user,
+    password: config.db.password,
+    database: config.db.database,
+    connectTimeout: config.db.connectTimeoutMs,
+    ssl: config.db.ssl,
+    sslCaPem: config.db.sslCaPem,
+    sslCaPath: config.db.sslCaPath,
+    sslVerifyIdentity: config.db.sslVerifyIdentity,
+  });
   const report = {
     ok: false,
     mode: allowDisposableProbe ? 'READ_PLUS_DISPOSABLE_PROBE' : 'READ_ONLY',

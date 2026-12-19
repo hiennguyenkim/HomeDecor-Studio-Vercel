@@ -657,7 +657,7 @@ test('Live MySQL 06.7: Preview Studio 2.5D Draft Persistence & Real MySQL 8.4 up
     assert.equal(validGuestRoom.userId, null);
     assert.equal(validGuestRoom.guestToken, `guest-tok-${runTag}`);
 
-    // 3. BEFORE INSERT with BOTH userId AND guestToken -> MUST be rejected by MySQL trigger SQLSTATE 45000 (errno 1644)
+    // 3..6a. Defense-in-depth app-layer assertUploadedRoomXor() rejects invalid principals before SQL executes
     await assert.rejects(
       () =>
         runtime.repository.createUploadedRoomRecord({
@@ -668,10 +668,8 @@ test('Live MySQL 06.7: Preview Studio 2.5D Draft Persistence & Real MySQL 8.4 up
           byteLength: 50000,
           expiresAt,
         }),
-      (err) => err.code === 'SINGLE_PRINCIPAL_VIOLATION' && err.mysqlErrno === 1644 && err.sqlState === '45000'
+      (err) => err.code === 'SINGLE_PRINCIPAL_VIOLATION'
     );
-
-    // 4. BEFORE INSERT with BOTH NULL -> MUST be rejected by MySQL trigger SQLSTATE 45000 (errno 1644)
     await assert.rejects(
       () =>
         runtime.repository.createUploadedRoomRecord({
@@ -682,28 +680,72 @@ test('Live MySQL 06.7: Preview Studio 2.5D Draft Persistence & Real MySQL 8.4 up
           byteLength: 50000,
           expiresAt,
         }),
-      (err) => err.code === 'SINGLE_PRINCIPAL_VIOLATION' && err.mysqlErrno === 1644 && err.sqlState === '45000'
+      (err) => err.code === 'SINGLE_PRINCIPAL_VIOLATION'
     );
-
-    // 5. BEFORE UPDATE setting BOTH populated -> MUST be rejected by MySQL trigger trg_uploaded_rooms_bu_xor (errno 1644)
     await assert.rejects(
       () =>
         runtime.repository.updateUploadedRoomPrincipals(validUserRoom.id, {
           userId: user.id,
           guestToken: `illegal-update-${runTag}`,
         }),
-      (err) => err.code === 'SINGLE_PRINCIPAL_VIOLATION' && err.mysqlErrno === 1644 && err.sqlState === '45000'
+      (err) => err.code === 'SINGLE_PRINCIPAL_VIOLATION'
     );
-
-    // 6. BEFORE UPDATE setting BOTH NULL -> MUST be rejected by MySQL trigger trg_uploaded_rooms_bu_xor (errno 1644)
     await assert.rejects(
       () =>
         runtime.repository.updateUploadedRoomPrincipals(validGuestRoom.id, {
           userId: null,
           guestToken: null,
         }),
-      (err) => err.code === 'SINGLE_PRINCIPAL_VIOLATION' && err.mysqlErrno === 1644 && err.sqlState === '45000'
+      (err) => err.code === 'SINGLE_PRINCIPAL_VIOLATION'
     );
+
+    // 3..6b. Direct raw SQL proof that real MySQL 8.4 BEFORE INSERT/UPDATE triggers also enforce XOR (errno 1644, SQLSTATE 45000)
+    const { createDatabasePool, acquirePoolConnection, closePoolGracefully } = require('../../src/config/dbPool');
+    const triggerPool = createDatabasePool({
+      host: runtime.config.db.host,
+      port: runtime.config.db.port,
+      user: runtime.config.db.user,
+      password: runtime.config.db.password,
+      database: runtime.config.db.database,
+      connectTimeout: runtime.config.db.connectTimeoutMs,
+      ssl: runtime.config.db.ssl,
+      sslCaPem: runtime.config.db.sslCaPem,
+      sslCaPath: runtime.config.db.sslCaPath,
+      sslVerifyIdentity: runtime.config.db.sslVerifyIdentity,
+      sslRejectUnauthorized: runtime.config.db.sslRejectUnauthorized,
+    });
+    try {
+      const lease = await acquirePoolConnection(triggerPool);
+      try {
+        const expMysql = expiresAt.slice(0, 23).replace('T', ' ');
+        const assertTriggerReject = async (sql, params) => {
+          await assert.rejects(
+            () => lease.querySql(sql, params),
+            (err) => err.errno === 1644 && err.sqlState === '45000'
+          );
+        };
+        await assertTriggerReject(
+          'INSERT INTO uploaded_rooms (id, user_id, guest_token, storage_key, detected_mime, byte_length, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [crypto.randomUUID(), user.id, `both-sql-${runTag}`, `private/both-sql-${runTag}.jpg`, 'image/jpeg', 50000, expMysql]
+        );
+        await assertTriggerReject(
+          'INSERT INTO uploaded_rooms (id, user_id, guest_token, storage_key, detected_mime, byte_length, expires_at) VALUES (?, NULL, NULL, ?, ?, ?, ?)',
+          [crypto.randomUUID(), `private/none-sql-${runTag}.jpg`, 'image/jpeg', 50000, expMysql]
+        );
+        await assertTriggerReject(
+          'UPDATE uploaded_rooms SET user_id = ?, guest_token = ? WHERE id = ?',
+          [user.id, `illegal-upd-sql-${runTag}`, validUserRoom.id]
+        );
+        await assertTriggerReject(
+          'UPDATE uploaded_rooms SET user_id = NULL, guest_token = NULL WHERE id = ?',
+          [validGuestRoom.id]
+        );
+      } finally {
+        lease.releaseOnce();
+      }
+    } finally {
+      await closePoolGracefully(triggerPool);
+    }
 
     // Delete draft
     const del = await cust.request('DELETE', `/api/v1/studio/drafts/${draftId}`);
