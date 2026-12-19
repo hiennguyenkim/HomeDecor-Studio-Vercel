@@ -32,6 +32,10 @@ CREATE TABLE IF NOT EXISTS uploaded_rooms (
   UNIQUE KEY uq_uploaded_rooms_storage_key (storage_key),
   KEY idx_uploaded_rooms_expires (expires_at),
   CONSTRAINT chk_uploaded_rooms_size CHECK (byte_length > 0 AND byte_length <= 5000000),
+  -- TiDB Candidate DB-Level XOR Constraint (verify live with @@tidb_enable_check_constraint = ON
+  -- and TiDB FK-column CHECK compatibility when cluster is provisioned; app-layer assertUploadedRoomXor()
+  -- in mysqlStoreRepository.js remains enforced as defense-in-depth).
+  CONSTRAINT chk_uploaded_rooms_xor CHECK ((user_id IS NULL) <> (guest_token IS NULL)),
   CONSTRAINT fk_uploaded_rooms_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

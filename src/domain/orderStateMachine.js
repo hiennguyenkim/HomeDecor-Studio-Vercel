@@ -30,7 +30,10 @@ const ORDER_STATUSES = Object.freeze({
 const PAYMENT_METHODS = Object.freeze({
   COD: 'COD',
   PAYOS: 'PAYOS',
+  BANK_TRANSFER_QR: 'BANK_TRANSFER_QR',
 });
+
+const PREPAID_METHODS = Object.freeze([PAYMENT_METHODS.PAYOS, PAYMENT_METHODS.BANK_TRANSFER_QR]);
 
 const TERMINAL_ORDER_STATUSES = Object.freeze([
   ORDER_STATUSES.COMPLETED,
@@ -42,7 +45,7 @@ const TRANSITION_MATRIX = Object.freeze([
     id: 'T1',
     fromStatus: ORDER_STATUSES.PENDING,
     toStatus: ORDER_STATUSES.PAID,
-    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.PAYOS]),
+    allowedPaymentMethods: PREPAID_METHODS,
     requiresTrackingCode: false,
     requiresLateWebhookFlag: false,
   }),
@@ -58,7 +61,7 @@ const TRANSITION_MATRIX = Object.freeze([
     id: 'T3',
     fromStatus: ORDER_STATUSES.PENDING,
     toStatus: ORDER_STATUSES.CANCELLED,
-    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.COD, PAYMENT_METHODS.PAYOS]),
+    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.COD, PAYMENT_METHODS.PAYOS, PAYMENT_METHODS.BANK_TRANSFER_QR]),
     requiresTrackingCode: false,
     requiresLateWebhookFlag: false,
   }),
@@ -66,7 +69,7 @@ const TRANSITION_MATRIX = Object.freeze([
     id: 'T4',
     fromStatus: ORDER_STATUSES.PAID,
     toStatus: ORDER_STATUSES.SHIPPING,
-    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.PAYOS]),
+    allowedPaymentMethods: PREPAID_METHODS,
     requiresTrackingCode: true,
     requiresLateWebhookFlag: false,
   }),
@@ -74,7 +77,7 @@ const TRANSITION_MATRIX = Object.freeze([
     id: 'T5',
     fromStatus: ORDER_STATUSES.PAID,
     toStatus: ORDER_STATUSES.REFUNDED,
-    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.PAYOS]),
+    allowedPaymentMethods: PREPAID_METHODS,
     requiresTrackingCode: false,
     requiresLateWebhookFlag: false,
   }),
@@ -82,7 +85,7 @@ const TRANSITION_MATRIX = Object.freeze([
     id: 'T6',
     fromStatus: ORDER_STATUSES.SHIPPING,
     toStatus: ORDER_STATUSES.COMPLETED,
-    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.COD, PAYMENT_METHODS.PAYOS]),
+    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.COD, PAYMENT_METHODS.PAYOS, PAYMENT_METHODS.BANK_TRANSFER_QR]),
     requiresTrackingCode: false,
     requiresLateWebhookFlag: false,
   }),
@@ -90,7 +93,7 @@ const TRANSITION_MATRIX = Object.freeze([
     id: 'T7',
     fromStatus: ORDER_STATUSES.SHIPPING,
     toStatus: ORDER_STATUSES.REFUNDED,
-    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.COD, PAYMENT_METHODS.PAYOS]),
+    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.COD, PAYMENT_METHODS.PAYOS, PAYMENT_METHODS.BANK_TRANSFER_QR]),
     requiresTrackingCode: false,
     requiresLateWebhookFlag: false,
   }),
@@ -98,7 +101,7 @@ const TRANSITION_MATRIX = Object.freeze([
     id: 'T8',
     fromStatus: ORDER_STATUSES.CANCELLED,
     toStatus: ORDER_STATUSES.REFUNDED,
-    allowedPaymentMethods: Object.freeze([PAYMENT_METHODS.PAYOS]),
+    allowedPaymentMethods: PREPAID_METHODS,
     requiresTrackingCode: false,
     requiresLateWebhookFlag: true,
   }),
@@ -170,7 +173,7 @@ function evaluateOrderTransition({
   if (
     fromStatus === ORDER_STATUSES.REFUNDED &&
     toStatus === ORDER_STATUSES.REFUNDED &&
-    paymentMethod === PAYMENT_METHODS.PAYOS &&
+    PREPAID_METHODS.includes(paymentMethod) &&
     isLateWebhook === true
   ) {
     return Object.freeze({
@@ -187,7 +190,7 @@ function evaluateOrderTransition({
   if (
     fromStatus === ORDER_STATUSES.PAID &&
     toStatus === ORDER_STATUSES.PAID &&
-    paymentMethod === PAYMENT_METHODS.PAYOS
+    PREPAID_METHODS.includes(paymentMethod)
   ) {
     return Object.freeze({
       valid: true,

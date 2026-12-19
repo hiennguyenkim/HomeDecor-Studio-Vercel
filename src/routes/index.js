@@ -102,6 +102,10 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/webhooks/payos', apiController.handlePayOsWebhook);
   router.post('/api/v1/webhooks/payos/v2', apiController.handlePayOsOfficialWebhook);
 
+  // Event-driven Bank Transfer QR & Gmail Pub/Sub endpoints (fail-closed OFF until configured; CSRF-exempt, rawBody preserved)
+  router.post('/api/v1/webhooks/bank', apiController.handleBankWebhook);
+  router.post('/api/v1/webhooks/gmail-pubsub', apiController.handleGmailPubSubPush);
+
   // Preview Your Space Studio
   router.get('/api/v1/studio/presets', apiController.getStudioPresets);
   router.post('/api/v1/studio/fit-check', apiController.runWallFitCheck);

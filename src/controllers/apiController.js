@@ -3,6 +3,8 @@
 const crypto = require('node:crypto');
 const { z } = require('zod');
 const { AppError } = require('../middlewares/errorHandler');
+const { parseAndVerifyBankWebhook } = require('../infra/bankWebhookAdapter');
+const { validateGmailPubSubPush } = require('../infra/gmailReconciliationAdapter');
 
 function hashGuestToken(sessionId) {
   if (!sessionId) return null;
@@ -758,6 +760,84 @@ function createApiController({
           correlationId: req.correlationId,
         });
         return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    // --- Event-driven Bank Transfer QR Webhooks (fail-closed until configured & migration 004 approved) ---
+    handleBankWebhook(req, res, next) {
+      try {
+        const webhookSecret = config && config.payments ? config.payments.bankWebhookSecret : null;
+        if (!webhookSecret) {
+          throw new AppError('Bank webhook endpoint is disabled (BANK_WEBHOOK_SECRET not configured)', {
+            statusCode: 503,
+            code: 'BANK_WEBHOOK_DISABLED',
+            publicMessage: 'Kênh nhận biến động ngân hàng chưa được cấu hình.',
+          });
+        }
+        const sig = req.get('x-bank-signature') || req.get('x-sepay-signature') || req.get('x-webhook-signature') || '';
+        const rawBody = typeof req.rawBody === 'string' ? req.rawBody : '';
+        const normalized = parseAndVerifyBankWebhook({
+          rawBody,
+          signatureHeader: sig,
+          webhookSecret,
+        });
+        if (!config.features || !config.features.bankTransferQr) {
+          return res.status(202).json({
+            accepted: false,
+            queued: false,
+            reason: 'FEATURE_BANK_TRANSFER_QR_OFF_PENDING_MIGRATION_004',
+            sourceEventId: normalized.sourceEventId,
+            direction: normalized.direction,
+          });
+        }
+        return res.status(202).json({
+          accepted: true,
+          mode: 'EVENT_DRIVEN_VERIFICATION_READY',
+          sourceEventId: normalized.sourceEventId,
+          direction: normalized.direction,
+          hasPaymentReference: Boolean(normalized.paymentReference),
+        });
+      } catch (err) {
+        if (err && err.statusCode) {
+          return next(
+            new AppError(err.message, {
+              statusCode: err.statusCode,
+              code: err.code || 'BANK_WEBHOOK_ERROR',
+              publicMessage: err.message,
+            })
+          );
+        }
+        return next(err);
+      }
+    },
+
+    handleGmailPubSubPush(req, res, next) {
+      try {
+        const expectedEmail = config && config.payments ? config.payments.gmailPubSubExpectedEmail : null;
+        if (!expectedEmail) {
+          throw new AppError('Gmail Pub/Sub push endpoint is disabled (GMAIL_PUBSUB_EXPECTED_EMAIL not configured)', {
+            statusCode: 503,
+            code: 'GMAIL_PUBSUB_DISABLED',
+            publicMessage: 'Kênh thông báo Gmail Pub/Sub chưa được cấu hình.',
+          });
+        }
+        const check = validateGmailPubSubPush({ body: req.body, expectedEmailAddress: expectedEmail });
+        if (!check.valid) {
+          const status = check.reason === 'PUBSUB_MAILBOX_MISMATCH' ? 403 : 400;
+          throw new AppError(`Invalid Gmail Pub/Sub notification (${check.reason})`, {
+            statusCode: status,
+            code: check.reason,
+            publicMessage: 'Thông báo Gmail Pub/Sub không hợp lệ.',
+          });
+        }
+        return res.status(200).json({
+          accepted: true,
+          mode: 'EVENT_DRIVEN_READONLY_MAILBOX',
+          historyId: check.historyId,
+          messageId: check.messageId,
+        });
       } catch (err) {
         return next(err);
       }
