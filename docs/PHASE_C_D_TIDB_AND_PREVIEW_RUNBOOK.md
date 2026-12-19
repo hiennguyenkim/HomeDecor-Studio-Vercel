@@ -27,11 +27,12 @@
 - Set **Preview-scoped** Vercel env vars ONLY on branch `feat/tidb-and-bankqr`:
   - `NODE_ENV=production`
   - `STORAGE_DRIVER=mysql`, `DB_ENABLED=true`, `DB_REQUIRE_SCHEMA=true`, `DB_DIALECT=tidb`
-  - `DB_HOST`, `DB_PORT=4000`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true`, `DB_SSL_VERIFY_IDENTITY=true`, `DB_SSL_CA_PEM_BASE64`
-  - `SESSION_SECRET` (new random >= 32 bytes, rotated from demo), `COOKIE_SECURE=true`
+  - `DB_HOST`, `DB_PORT=4000`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_CONNECTION_LIMIT=2`, `DB_SSL=true`, `DB_SSL_VERIFY_IDENTITY=true`, `DB_SSL_CA_PEM_BASE64`
+  - `TRUST_PROXY=1`, `SESSION_SECRET` (new random >= 32 bytes, rotated from demo), `COOKIE_SECURE=true`
   - `PAYOS_MODE=simulated`, `PAYOS_LIVE_ENABLED=false`
   - `FEATURE_BANK_TRANSFER_QR=false`, `FEATURE_PRIVATE_ROOM_UPLOAD=false`, `FEATURE_AI_VISION=false`
-- **Connection Pool Note:** `dbPool.js` uses `FIXED_CONNECTION_LIMIT=10` per warm Function instance. Monitor active connections on TiDB Starter under concurrent serverless bursts.
+- **Connection Pool Note:** Each warm Vercel Function instance creates **two** pools: `repository` (`dbPool.js` `FIXED_CONNECTION_LIMIT=10`) + `mysqlReadinessService` (`DB_CONNECTION_LIMIT`, recommended `2` on Preview). Worst-case = `12` connections per warm instance (`20` if left at default `10`) — monitor active connections on TiDB Starter under concurrent bursts.
+- **Verified Pre-Cloud Audit (commit `875aab7`+):** `mysqlTls.js` handles DNS SAN (`*.prod.aws.tidbcloud.com`) & TLS 1.3 resumption; `csrfMiddleware.js` exempts `/api/v1/webhooks/*` (both `bank` & `gmail-pubsub`); `dbPool.js` enforces `SET SESSION time_zone = '+07:00'` on every acquired connection; `0` unguarded `FULLTEXT`, `SKIP LOCKED`, `CREATE TRIGGER`, or `GET_LOCK(..., 0)` remain outside `DB_DIALECT=mysql`.
 - Keep `https://homedecor-studio-demo.vercel.app` (`main` `322db54`) untouched as fallback until Preview passes Phase F persistent E2E (cold start + reload + Customer/Preview v1-v2/Admin).
 
 ## 4. Mốc 2 — Bank Transfer QR & Draft Migration `004` (Separately Gated)
