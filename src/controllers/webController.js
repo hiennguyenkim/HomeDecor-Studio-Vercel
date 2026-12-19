@@ -46,10 +46,16 @@ function escapeXml(str) {
 }
 
 function resolvePublicOrigin(req, config) {
+  if (config && config.server && config.server.appBaseUrl) {
+    return config.server.appBaseUrl;
+  }
   const hostHeader = String(req.get('host') || '').trim();
   if (/^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/i.test(hostHeader)) {
     const proto = req.protocol === 'https' ? 'https' : 'http';
     return `${proto}://${hostHeader}`;
+  }
+  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.vercel\.app$/i.test(hostHeader)) {
+    return `https://${hostHeader}`;
   }
   const port = config && config.server && config.server.port ? config.server.port : 3000;
   return `http://127.0.0.1:${port}`;
@@ -262,7 +268,7 @@ function createWebController({
           idempotencyKey: req.body.idempotencyKey || '',
           correlationId: req.correlationId,
         });
-        return res.redirect(`/orders/${result.order.id}`);
+        return res.redirect(303, `/orders/${result.order.id}`);
       } catch (err) {
         try {
           const cart = await cartService.buildCartSummary(req.user.id);
@@ -479,7 +485,7 @@ function createWebController({
         const guestSid = req.session.sessionId;
         await req.regenerateSession({ userId: user.id });
         await cartService.mergeGuestCartOnLogin(guestSid, user.id);
-        return res.redirect(user.role === 'ADMIN' ? '/admin' : '/');
+        return res.redirect(303, user.role === 'ADMIN' ? '/admin' : '/');
       } catch (err) {
         return res.status(err.statusCode || 401).render('login', {
           title: 'Đăng Nhập — HomeDecor Studio',
@@ -523,7 +529,7 @@ function createWebController({
         const guestSid = req.session.sessionId;
         await req.regenerateSession({ userId: user.id });
         await cartService.mergeGuestCartOnLogin(guestSid, user.id);
-        return res.redirect('/');
+        return res.redirect(303, '/');
       } catch (err) {
         return res.status(err.statusCode || 400).render('register', {
           title: 'Đăng Ký — HomeDecor Studio',
@@ -541,7 +547,7 @@ function createWebController({
     async handleWebLogout(req, res, next) {
       try {
         await req.destroySession();
-        return res.redirect('/');
+        return res.redirect(303, '/');
       } catch (err) {
         return next(err);
       }
@@ -577,8 +583,8 @@ function createWebController({
           { path: '/catalog', priority: '0.9', changefreq: 'daily' },
           { path: '/combos', priority: '0.8', changefreq: 'weekly' },
           { path: '/studio', priority: '0.8', changefreq: 'weekly' },
-          { path: '/privacy', priority: '0.3', changefreq: 'monthly' },
-          { path: '/terms', priority: '0.3', changefreq: 'monthly' },
+          { path: '/chinh-sach-bao-mat', priority: '0.3', changefreq: 'monthly' },
+          { path: '/dieu-khoan', priority: '0.3', changefreq: 'monthly' },
         ];
         const productEntries = products.map((p) => ({
           path: `/products/${encodeURIComponent(p.id)}`,

@@ -82,6 +82,8 @@
                     aria-label="Giảm số lượng"
                   >-</button>
                   <input
+                    id="cart-qty-<%= item.cartItemId %>"
+                    name="qty_<%= item.cartItemId %>"
                     type="number"
                     class="input qty-direct-input"
                     min="1"
