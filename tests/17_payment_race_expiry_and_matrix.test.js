@@ -4,6 +4,11 @@ const { describe, it, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { createRuntime } = require('../src/server');
 const { computeHmacSha256Hex } = require('../src/infra/cryptoSecurity');
+const {
+  CORE_TIDB_FILES,
+  loadCorePlan,
+  assertAuthorizedTiDbCoreTarget,
+} = require('../ops/scripts/apply_tidb_core_migrations');
 
 const WEBHOOK_SECRET = 'hds-free03-bank-webhook-secret-32c!';
 const BANK_BIN = '970436';
@@ -329,5 +334,33 @@ describe('17 — HDS-VERCEL-FREE-03 (Payment State Matrix, Cancel-vs-Pay Race, E
     assert.equal(expRes.deferredForManualReviewCount, 1);
     assert.equal(expRes.deferredForManualReviewIds[0], ordA.order.id);
     assert.equal((await rt.repository.findOrderById(ordA.order.id)).order.status, 'PAID');
+  });
+
+  it('17.6 Mốc 1 TiDB core migrator strictly includes 001..003, hard-excludes 004, and blocks unauthorized/existing schemas', () => {
+    const plan = loadCorePlan();
+    assert.equal(plan.ok, true);
+    assert.deepEqual(
+      plan.coreMigrations.map((m) => m.file),
+      [...CORE_TIDB_FILES]
+    );
+    assert.equal(plan.excluded.includes('004_unified_payments_bank_qr_and_payos_live.sql'), true);
+    assert.ok(plan.seed.statementCount >= 70, 'seed must include categories, products, combos, and 47 asset slots');
+
+    assert.throws(
+      () => assertAuthorizedTiDbCoreTarget({ DB_NAME: 'hds_vercel_preview', ALLOW_TIDB_CORE_MIGRATIONS: 'true' }, false),
+      (err) => err && err.code === 'TIDB_CORE_APPLY_NOT_ALLOWED'
+    );
+    assert.throws(
+      () => assertAuthorizedTiDbCoreTarget({ DB_NAME: 'hds_rc_disposable_test', ALLOW_TIDB_CORE_MIGRATIONS: 'true', DB_SSL: 'true' }, true),
+      (err) => err && err.code === 'TIDB_CORE_SCHEMA_FORBIDDEN'
+    );
+    assert.throws(
+      () => assertAuthorizedTiDbCoreTarget({ DB_NAME: 'homedecor_academic_demo', ALLOW_TIDB_CORE_MIGRATIONS: 'true', DB_SSL: 'true' }, true),
+      (err) => err && err.code === 'TIDB_CORE_SCHEMA_FORBIDDEN'
+    );
+    assert.throws(
+      () => assertAuthorizedTiDbCoreTarget({ DB_NAME: 'hds_vercel_preview', ALLOW_TIDB_CORE_MIGRATIONS: 'true', DB_SSL: 'false' }, true),
+      (err) => err && err.code === 'TIDB_CORE_TLS_REQUIRED'
+    );
   });
 });

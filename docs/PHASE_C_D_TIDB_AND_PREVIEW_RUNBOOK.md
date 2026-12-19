@@ -18,8 +18,12 @@
    - Verifies on temporary `_hds_probe_<hex>_*` tables (dropped in `finally`): `CHECK` XOR `INSERT`/`UPDATE` enforcement, `UNIQUE`, `FK ON DELETE RESTRICT`, `BIGINT` precision (`9007199254740993`), `JSON` UTF-8/float v2 round-trip, **2-connection `GET_LOCK(?, 1)` mutex contention**, and **2-connection `SELECT ... FOR UPDATE` + rollback isolation**.
    - **Decision Gate:** If `tidb_enable_check_constraint` is `OFF` (TiDB default), do NOT force global vars without explicit cluster config approval; keep `assertUploadedRoomXor()` mandatory in `mysqlStoreRepository.js`.
 
-## 3. Phase C & D — Isolated Vercel Preview (Preserving `main` `322db54`)
-- Apply approved `database/tidb/001..003_*.sql` ONLY after explicit DDL approval (`004` stays **unapplied** until separately approved!).
+## 3. Phase C & D — Mốc 1: Persistent Product (TiDB `001..003`, NO `004`, Preserving `main` `322db54`)
+- Preview plan (zero DB connection): `npm run migrate:tidb:core`
+- Apply ONLY after explicit DDL approval on a newly created dedicated TiDB database (`004` is **hard-excluded** by the script!):
+  - Set `ALLOW_TIDB_CORE_MIGRATIONS=true` + TiDB TLS env vars (`DB_SSL_CA_PATH` or `DB_SSL_CA_PEM_BASE64`).
+  - Run: `node ops/scripts/apply_tidb_core_migrations.js --allow-tidb-core-apply --seed`
+  - Confirms exact `20` tables, `0` triggers, `categories=4`, `products=20`, `combos=6`, `asset_slots=47`.
 - Set **Preview-scoped** Vercel env vars ONLY on branch `feat/tidb-and-bankqr`:
   - `NODE_ENV=production`
   - `STORAGE_DRIVER=mysql`, `DB_ENABLED=true`, `DB_REQUIRE_SCHEMA=true`, `DB_DIALECT=tidb`
@@ -28,4 +32,8 @@
   - `PAYOS_MODE=simulated`, `PAYOS_LIVE_ENABLED=false`
   - `FEATURE_BANK_TRANSFER_QR=false`, `FEATURE_PRIVATE_ROOM_UPLOAD=false`, `FEATURE_AI_VISION=false`
 - **Connection Pool Note:** `dbPool.js` uses `FIXED_CONNECTION_LIMIT=10` per warm Function instance. Monitor active connections on TiDB Starter under concurrent serverless bursts.
-- Keep `https://homedecor-studio-demo.vercel.app` (`main` `322db54`) untouched as fallback until Preview passes Phase E/F persistent E2E (cold start + reload + Customer/Preview v1-v2/Admin).
+- Keep `https://homedecor-studio-demo.vercel.app` (`main` `322db54`) untouched as fallback until Preview passes Phase F persistent E2E (cold start + reload + Customer/Preview v1-v2/Admin).
+
+## 4. Mốc 2 — Bank Transfer QR & Draft Migration `004` (Separately Gated)
+- Only AFTER Mốc 1 persistent E2E passes AND separate PO/DBA approval of `004_unified_payments_bank_qr_and_payos_live.sql` + `004_down.sql`.
+- Keep real bank credentials, personal Gmail OAuth, and `PAYOS_MODE=live` OFF until authorized adult/merchant owner approval.
