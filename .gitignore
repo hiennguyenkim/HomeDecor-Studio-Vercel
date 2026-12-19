@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+/public/
+/.vercel/
+
+# Local environment & secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+*.cred.xml
+*.secret
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+
+# Runtime storage, backups & temporary uploads
+logs/
+*.log
+tmp/
+uploads/
+private_uploads/
+temp_rooms/
+backups/
+*.sql.bak
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

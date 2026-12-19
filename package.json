@@ -1,0 +1,32 @@
+{
+  "name": "homedecor-studio-prod-rc",
+  "version": "1.0.0-rc.1",
+  "private": true,
+  "description": "HomeDecor Studio — HDS-FULL-PRODUCT-01 Production Release Candidate (Isolated Workspace)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/prepare-vercel-static.js",
+    "start": "node src/server.js",
+    "worker": "node src/worker.js",
+    "worker:once": "node src/worker.js --once",
+    "migrate:dry-run": "node database/migrate.js --dry-run",
+    "verify:odg06": "node ops/scripts/verify_odg06_assets.js",
+    "test": "node --test tests/01_unit_runtime_and_security.test.js tests/02_unit_frozen_domain_and_sql_contracts.test.js tests/03_integration_auth_catalog_cart_checkout.test.js tests/04_integration_webhooks_outbox_studio_admin.test.js tests/05_concurrency_load_and_resilience.test.js tests/06_production_readiness_and_ops.test.js tests/07_zero_ddl_wave_a_b_qualification.test.js tests/08_defect_closure_def01_to_def10.test.js tests/09_hds_final03_features.test.js tests/10_hds_final04_handover.test.js tests/11_hds_final05_draft_v2_and_ui.test.js tests/12_vercel_adapter_and_tls_env.test.js tests/13_bank_transfer_qr_and_reconciliation.test.js tests/14_tidb_compatibility_and_gmail_parsers.test.js",
+    "test:unit": "node --test tests/01_unit_runtime_and_security.test.js tests/02_unit_frozen_domain_and_sql_contracts.test.js tests/06_production_readiness_and_ops.test.js",
+    "test:integration": "node --test tests/03_integration_auth_catalog_cart_checkout.test.js tests/04_integration_webhooks_outbox_studio_admin.test.js tests/07_zero_ddl_wave_a_b_qualification.test.js",
+    "test:resilience": "node --test tests/05_concurrency_load_and_resilience.test.js",
+    "test:live-mysql": "node --test tests/live_mysql84/06_live_mysql84_qualification.test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "3.0.3",
+    "ejs": "3.1.10",
+    "express": "4.22.3",
+    "fabric": "7.4.0",
+    "helmet": "7.2.0",
+    "mysql2": "3.27.0",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "program": "HDS-FULL-PRODUCT-01 / HDS-FINAL-01",
+  "workspace": "hds-prod-release-candidate",
+  "updatedAtUtc7": "2026-12-18T20:00:00+07:00",
+  "status": {
+    "goldRcDemoReady": "ACCEPTED / DEMO READY",
+    "hdsFinal01EngineeringDeliverables": "COMPLETE_IN_ISOLATED_RC",
+    "productionCandidateImplementationComplete": "BLOCKED_ON_EXTERNAL_INPUTS",
+    "productionRelease": "NOT_YET_ACHIEVED"
+  },
+  "dependenciesPinned": {
+    "ejs": "3.1.10",
+    "express": "4.22.3",
+    "helmet": "7.2.0",
+    "mysql2": "3.27.0",
+    "zod": "4.6.7"
+  },
+  "databaseArtifacts": {
+    "engine": "MySQL 8.4 InnoDB utf8mb4_unicode_ci (+07:00)",
+    "tableCount": 20,
+    "triggerCount": 2,
+    "migrations": [
+      {
+        "file": "database/migrations/001_core_catalog_and_users.sql",
+        "sha256": "79143d82ae96683cc329ab130c04f0ce45db14d5d80167e4a37693d799bd18ec"
+      },
+      {
+        "file": "database/migrations/002_cart_orders_payments_inventory.sql",
+        "sha256": "1b8cf9dba4264db388f7b1874ab098b98f36ceddf5ec12996e2ea2559488cc68"
+      },
+      {
+        "file": "database/migrations/003_preview_outbox_audit_assets.sql",
+        "sha256": "f0a8a818d21029a69a7269e54fa8d3396da43a58056cb74b6a08a08340c8411a"
+      }
+    ],
+    "rollbacks": [
+      {
+        "file": "database/rollbacks/003_down.sql",
+        "sha256": "461da28ba025c3f3d76c1bd9ae9158cc8ae8587fe5ab84b376dc477f8ed7a067"
+      },
+      {
+        "file": "database/rollbacks/002_down.sql",
+        "sha256": "7b37bc1dde216ba8b5a3e98ab7a8e5bf7391564029fea92ff6a4b0bc1786c28c"
+      },
+      {
+        "file": "database/rollbacks/001_down.sql",
+        "sha256": "c99cd2c270bcf749a279514b0382eed277851c2d67868b22624c307893104846"
+      }
+    ],
+    "seed": {
+      "file": "database/seeds/001_canonical_catalog_seed.sql",
+      "sha256": "f8d89260b5ff952fcc748550725255adaae4713f2deb5b2b7f09d290edd23deb"
+    }
+  },
+  "productionOpsDeliverables": [
+    "Dockerfile",
+    ".dockerignore",
+    "ops/nginx/homedecor-studio.conf",
+    "ops/systemd/homedecor-studio.service",
+    "ops/monitoring/alerts.yml",
+    "ops/scripts/backup_mysql.ps1",
+    "ops/scripts/restore_mysql.ps1",
+    "ops/scripts/backup_mysql.sh",
+    "ops/scripts/restore_mysql.sh",
+    "ops/scripts/verify_odg06_assets.js",
+    "src/infra/payosLiveAdapter.js",
+    "src/services/reconciliationService.js"
+  ],
+  "externalBlockersOpen": [
+    {
+      "id": "BLK-01-ODG06",
+      "owner": "PO / Design / Legal",
+      "status": "BLOCKED",
+      "detail": "0/47 commercial licensed 2.5D assets supplied; UI uses unqualified schematic placeholders."
+    },
+    {
+      "id": "BLK-02-PAYOS-LIVE-FINANCE",
+      "owner": "PO / Finance",
+      "status": "BLOCKED",
+      "detail": "PayOS Live adapter & reconciliation engine implemented and fail-closed; live merchant credentials, webhook activation, and Finance signoff pending."
+    },
+    {
+      "id": "BLK-03-PO-DECISIONS",
+      "owner": "PO",
+      "status": "BLOCKED",
+      "detail": "PO-PROD-01..10, T9 (COMPLETED -> REFUNDED, locked 409), and CANCELLED -> PAID (locked 409) await explicit signed PO decisions."
+    },
+    {
+      "id": "BLK-04-LEGAL-LAW-91-2025",
+      "owner": "Legal / PO",
+      "status": "BLOCKED",
+      "detail": "Consent ledger, DSAR export, and withdrawal endpoints implemented; formal Legal signoff on Law 91/2025/QH15 & Decree 356/2025/ND-CP pending."
+    },
+    {
+      "id": "BLK-05-PROD-INFRA-AND-DDL",
+      "owner": "Ops / DBA / PO",
+      "status": "BLOCKED",
+      "detail": "Dockerfile, Nginx Condition A, systemd SIGTERM, alerts, and backup/restore scripts delivered; live Linux host SIGTERM test, live Reverse Proxy test, Final Production DDL approval, and Production Root promotion authorization pending."
+    }
+  ]
+}

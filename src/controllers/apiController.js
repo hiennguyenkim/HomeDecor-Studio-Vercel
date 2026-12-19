@@ -1,0 +1,770 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const { z } = require('zod');
+const { AppError } = require('../middlewares/errorHandler');
+
+function hashGuestToken(sessionId) {
+  if (!sessionId) return null;
+  return crypto.createHash('sha256').update(`hds-guest-room:${String(sessionId)}`, 'utf8').digest('hex');
+}
+
+const boundedIdArraySchema = z.array(z.string().trim().min(1).max(64)).max(100);
+
+function createApiController({
+  authService,
+  catalogService,
+  cartService,
+  checkoutAndOrderService,
+  paymentGatewayService,
+  outboxWorkerService,
+  previewStudioService,
+  reconciliationService,
+  adminService,
+  config,
+}) {
+  return Object.freeze({
+    // --- Auth ---
+    async register(req, res, next) {
+      try {
+        const user = await authService.register(req.body, { correlationId: req.correlationId });
+        const guestSid = req.session.sessionId;
+        await req.regenerateSession({ userId: user.id });
+        const mergeResult = await cartService.mergeGuestCartOnLogin(guestSid, user.id);
+        return res.status(201).json({
+          user,
+          csrfToken: req.session.csrfToken,
+          guestCartMerge: mergeResult,
+        });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async login(req, res, next) {
+      try {
+        const user = await authService.authenticate(req.body, { correlationId: req.correlationId });
+        const guestSid = req.session.sessionId;
+        await req.regenerateSession({ userId: user.id });
+        const mergeResult = await cartService.mergeGuestCartOnLogin(guestSid, user.id);
+        return res.status(200).json({
+          user,
+          csrfToken: req.session.csrfToken,
+          guestCartMerge: mergeResult,
+        });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async logout(req, res, next) {
+      try {
+        await req.destroySession();
+        return res.status(200).json({ loggedOut: true });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    getMe(req, res) {
+      return res.status(200).json({
+        authenticated: Boolean(req.user),
+        user: req.user || null,
+        csrfToken: req.session.csrfToken,
+      });
+    },
+
+    async updateProfile(req, res, next) {
+      try {
+        const updated = await authService.updateProfile(req.user.id, req.body, { correlationId: req.correlationId });
+        return res.status(200).json({ user: updated });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async changePassword(req, res, next) {
+      try {
+        const result = await authService.changePassword(req.user.id, req.body, {
+          correlationId: req.correlationId,
+          currentSessionId: req.session ? req.session.sessionId : null,
+        });
+        // DEF-05: Rotate active session & revoke all other sessions for this account
+        let csrfToken = req.session ? req.session.csrfToken : null;
+        if (typeof req.regenerateSession === 'function') {
+          const rotated = await req.regenerateSession({ userId: req.user.id });
+          csrfToken = rotated.csrfToken;
+        }
+        if (authService && typeof authService.revokeOtherSessions === 'function') {
+          await authService.revokeOtherSessions(req.user.id, {
+            exceptSessionId: req.session ? req.session.sessionId : null,
+          });
+        }
+        return res.status(200).json({ ...result, csrfToken });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    // --- Catalog, Combos & ODG-06 Asset Readiness ---
+    async listCategories(req, res, next) {
+      try {
+        return res.status(200).json({ categories: await catalogService.listCategories() });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async searchProducts(req, res, next) {
+      try {
+        const result = await catalogService.searchProducts(req.query);
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async getProduct(req, res, next) {
+      try {
+        const product = await catalogService.getProductById(req.params.id);
+        return res.status(200).json({ product });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async listCombos(req, res, next) {
+      try {
+        return res.status(200).json(await catalogService.listCuratedCombos({ style: req.query.style || '' }));
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async getAssetReadiness(req, res, next) {
+      try {
+        return res.status(200).json(await catalogService.getAssetReadinessSummary());
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    // --- Cart ---
+    async getCart(req, res, next) {
+      try {
+        return res.status(200).json({ cart: await cartService.buildCartSummary(req.user.id) });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async addCartItem(req, res, next) {
+      try {
+        const result = await cartService.addRetailItem(req.user.id, {
+          productId: req.body.productId,
+          quantity: req.body.quantity ?? 1,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async addGuestCartItem(req, res, next) {
+      try {
+        const result = await cartService.addGuestCartItem(req.session.sessionId, {
+          productId: req.body.productId,
+          quantity: req.body.quantity ?? 1,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async updateCartItem(req, res, next) {
+      try {
+        const result = await cartService.updateRetailItemQuantity(req.user.id, req.params.itemId, {
+          mode: req.body.mode || 'update',
+          quantity: req.body.quantity,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async removeCartItem(req, res, next) {
+      try {
+        const result = await cartService.removeCartItem(req.user.id, req.params.itemId);
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async addComboToCart(req, res, next) {
+      try {
+        const result = await cartService.addCuratedCombo(req.user.id, req.body.comboId);
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async removeComboFromCart(req, res, next) {
+      try {
+        const result = await cartService.removeComboInstance(req.user.id, {
+          comboInstanceId: req.params.comboInstanceId || req.body.comboInstanceId || null,
+          comboId: req.body.comboId || null,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    // --- Checkout & Orders ---
+    async checkout(req, res, next) {
+      try {
+        const idempotencyKey = req.get('idempotency-key') || (req.body && req.body.idempotencyKey) || '';
+        const result = await checkoutAndOrderService.checkout(req.user.id, req.body, {
+          idempotencyKey,
+          correlationId: req.correlationId,
+        });
+        return res.status(result.replayed ? 200 : 201).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async listOrders(req, res, next) {
+      try {
+        return res.status(200).json({ orders: await checkoutAndOrderService.listUserOrders(req.user.id) });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async getOrder(req, res, next) {
+      try {
+        const bundle = await checkoutAndOrderService.getOrderForActor(req.params.id, req.user);
+        return res.status(200).json(bundle);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async cancelMyOrder(req, res, next) {
+      try {
+        const result = await checkoutAndOrderService.transitionOrder(req.params.id, {
+          toStatus: 'CANCELLED',
+          cancellationReason: 'CUSTOMER_REQUEST',
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    // --- PayOS Webhook (Official v2 `data` envelope & Simulated Sandbox, HMAC-SHA256 verified, CSRF-exempt) ---
+    async handlePayOsWebhook(req, res, next) {
+      try {
+        const signatureHeader = req.get('x-payos-signature') || '';
+        const isOfficialEnvelope =
+          !signatureHeader &&
+          req.body &&
+          typeof req.body === 'object' &&
+          (Object.prototype.hasOwnProperty.call(req.body, 'data') ||
+            Object.prototype.hasOwnProperty.call(req.body, 'signature'));
+        if (isOfficialEnvelope) {
+          const result = await paymentGatewayService.processPayOsOfficialWebhook({
+            payload: req.body,
+            correlationId: req.correlationId,
+          });
+          return res.status(200).json(result);
+        }
+        const result = await paymentGatewayService.processPayOsWebhook({
+          rawBody: req.rawBody || JSON.stringify(req.body || {}),
+          payload: req.body,
+          signatureHeader,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async handlePayOsOfficialWebhook(req, res, next) {
+      try {
+        const result = await paymentGatewayService.processPayOsOfficialWebhook({
+          payload: req.body,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    // --- Preview Your Space Studio ---
+    getStudioPresets(req, res) {
+      return res.status(200).json(previewStudioService.getStudioPresets());
+    },
+
+    runWallFitCheck(req, res, next) {
+      try {
+        const result = previewStudioService.runWallFitCheck(req.body);
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    computeCanvasLayout(req, res, next) {
+      try {
+        if (req.body && Array.isArray(req.body.items) && req.body.items.length > 100) {
+          throw new AppError('Max 100 canvas items allowed', { statusCode: 400, code: 'ARRAY_LIMIT_EXCEEDED', publicMessage: 'Tối đa 100 vật thể trên canvas.' });
+        }
+        const result = previewStudioService.computeLayout(req.body);
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async listDrafts(req, res, next) {
+      try {
+        return res.status(200).json({ drafts: await previewStudioService.listUserDrafts(req.user.id) });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async saveDraft(req, res, next) {
+      try {
+        const saved = await previewStudioService.saveDraft(
+          req.user.id,
+          { id: req.params.id || req.body.id || null, name: req.body.name, draft: req.body.draft },
+          { correlationId: req.correlationId }
+        );
+        return res.status(req.params.id ? 200 : 201).json({ draft: saved });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async deleteDraft(req, res, next) {
+      try {
+        const result = await previewStudioService.deleteDraft(req.user.id, req.params.id, {
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async handoffCanvas(req, res, next) {
+      try {
+        const items = req.body && req.body.items;
+        if (Array.isArray(items) && items.length > 100) {
+          throw new AppError('Max 100 canvas items allowed', { statusCode: 400, code: 'ARRAY_LIMIT_EXCEEDED', publicMessage: 'Tối đa 100 vật thể.' });
+        }
+        const addToCart = Boolean(req.body && req.body.addToCart);
+        if (addToCart && !req.user) {
+          throw new AppError('Login required to add handoff items to cart', {
+            statusCode: 401,
+            code: 'AUTH_REQUIRED',
+            publicMessage: 'Vui lòng đăng nhập để thêm sản phẩm từ Studio vào giỏ hàng.',
+          });
+        }
+        const result = await previewStudioService.handoffCanvasToCart(req.user ? req.user.id : null, items, {
+          addToCart,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async validateRoomUpload(req, res, next) {
+      try {
+        const base64 = req.body && typeof req.body.imageBase64 === 'string' ? req.body.imageBase64 : '';
+        if (!base64 || base64.length > 7_000_000) {
+          throw new AppError('Invalid base64 upload payload', {
+            statusCode: 400,
+            code: 'INVALID_UPLOAD_PAYLOAD',
+            publicMessage: 'Dữ liệu ảnh tải lên không hợp lệ hoặc vượt giới hạn 5,000,000 bytes.',
+          });
+        }
+        const buffer = Buffer.from(base64, 'base64');
+        const record = await previewStudioService.validateAndRegisterRoomUpload({
+          userId: req.user ? req.user.id : null,
+          guestToken: req.user ? null : hashGuestToken(req.session && req.session.sessionId),
+          buffer,
+          declaredMimeType: req.body.declaredMimeType || null,
+          filename: req.body.filename || 'room.jpg',
+          widthPx: req.body.widthPx,
+          heightPx: req.body.heightPx,
+          persistPrivateFile: false,
+          correlationId: req.correlationId,
+        });
+        return res.status(201).json({ upload: record });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async uploadPrivateRoom(req, res, next) {
+      try {
+        const base64 = req.body && typeof req.body.imageBase64 === 'string' ? req.body.imageBase64 : '';
+        if (!base64 || base64.length > 7_000_000) {
+          throw new AppError('Invalid base64 upload payload', {
+            statusCode: 400,
+            code: 'INVALID_UPLOAD_PAYLOAD',
+            publicMessage: 'Dữ liệu ảnh tải lên không hợp lệ hoặc vượt giới hạn 5,000,000 bytes.',
+          });
+        }
+        const buffer = Buffer.from(base64, 'base64');
+        const record = await previewStudioService.validateAndRegisterRoomUpload({
+          userId: req.user ? req.user.id : null,
+          guestToken: req.user ? null : hashGuestToken(req.session && req.session.sessionId),
+          buffer,
+          declaredMimeType: req.body.declaredMimeType || null,
+          filename: req.body.filename || 'room.jpg',
+          widthPx: req.body.widthPx,
+          heightPx: req.body.heightPx,
+          persistPrivateFile: true,
+          correlationId: req.correlationId,
+        });
+        return res.status(201).json({ upload: record });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async previewPrivateRoom(req, res, next) {
+      try {
+        const { record, buffer } = await previewStudioService.readPrivateRoomUpload(req.params.id, {
+          user: req.user || null,
+          guestToken: req.session ? hashGuestToken(req.session.sessionId) : null,
+        });
+        res.setHeader('Content-Type', record.detectedMime || 'application/octet-stream');
+        res.setHeader('Cache-Control', 'private, no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.status(200).send(buffer);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async deletePrivateRoom(req, res, next) {
+      try {
+        const result = await previewStudioService.deletePrivateRoomUpload(req.params.id, {
+          user: req.user || null,
+          guestToken: req.session ? hashGuestToken(req.session.sessionId) : null,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    // --- Admin Operations ---
+    async getAdminDashboard(req, res, next) {
+      try {
+        return res.status(200).json(await adminService.getDashboardOverview());
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminCreateProduct(req, res, next) {
+      try {
+        const product = await adminService.createProduct(req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(201).json({ product });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminUpdateProduct(req, res, next) {
+      try {
+        const product = await adminService.updateProduct(req.params.productId, req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ product });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminListCategories(req, res, next) {
+      try {
+        const categories = await adminService.listCategoriesWithCounts();
+        return res.status(200).json({ categories });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminCreateCategory(req, res, next) {
+      try {
+        const category = await adminService.createCategory(req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(201).json({ category });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminUpdateCategory(req, res, next) {
+      try {
+        const category = await adminService.updateCategory(req.params.categoryId, req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ category });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminListCustomers(req, res, next) {
+      try {
+        const customers = await adminService.listCustomers({
+          q: typeof req.query.q === 'string' ? req.query.q.trim() : '',
+          role: typeof req.query.role === 'string' ? req.query.role.trim().toUpperCase() : '',
+        });
+        return res.status(200).json({ customers });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminGetCustomer(req, res, next) {
+      try {
+        const detail = await adminService.getCustomerDetail(req.params.customerId);
+        return res.status(200).json(detail);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminAdjustStock(req, res, next) {
+      try {
+        const resAdj = await adminService.adjustProductInventory(
+          {
+            productId: req.params.productId,
+            deltaQuantity: req.body.deltaQuantity,
+            note: req.body.note,
+          },
+          { actor: req.user, correlationId: req.correlationId }
+        );
+        return res.status(200).json(resAdj);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminToggleProductSoftDelete(req, res, next) {
+      try {
+        const isDeleted = req.body && (req.body.isDeleted === true || req.body.isDeleted === 'true');
+        const product = await adminService.setProductSoftDeleted(req.params.productId, isDeleted, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ product });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminManualPaymentReconcile(req, res, next) {
+      try {
+        const result = await paymentGatewayService.manualReconcilePayOsPayment(
+          req.params.orderId,
+          {
+            reason: req.body && req.body.reason,
+            providerEvidenceRef: req.body && req.body.providerEvidenceRef,
+            expectedAmountVnd: req.body && req.body.expectedAmountVnd,
+            expectedOrderCode: req.body && req.body.expectedOrderCode,
+            expectedPaymentId: req.body && req.body.expectedPaymentId,
+          },
+          { actor: req.user, correlationId: req.correlationId }
+        );
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminVerifyProviderPaymentStatus(req, res, next) {
+      try {
+        const result = await reconciliationService.verifyProviderPaymentStatus(req.params.orderId);
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminListAuditLogs(req, res, next) {
+      try {
+        const logs = await adminService.listAuditLogsFiltered({
+          action: req.query.action || null,
+          actorRole: req.query.actorRole || null,
+          entityType: req.query.entityType || null,
+          entityId: req.query.entityId || null,
+          limit: req.query.limit || 60,
+        });
+        return res.status(200).json({ auditLogs: logs });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminTransitionOrder(req, res, next) {
+      try {
+        const result = await adminService.transitionOrderAsAdmin(req.params.orderId, req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminExpirePayOsOrders(req, res, next) {
+      try {
+        const nowMs = req.body && req.body.simulateNowMs ? Number(req.body.simulateNowMs) : Date.now();
+        const result = await checkoutAndOrderService.expireOverduePayOsOrders({
+          nowMs,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminDrainOutbox(req, res, next) {
+      try {
+        const results = await outboxWorkerService.drainPending({ maxEvents: 50 });
+        return res.status(200).json({ processed: results });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminReplayOutboxDlq(req, res, next) {
+      try {
+        const replayed = await adminService.replayDeadLetterOutbox(req.params.outboxId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ outboxEvent: replayed });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminBatchCheckProducts(req, res, next) {
+      try {
+        const parsed = boundedIdArraySchema.safeParse(req.body && req.body.productIds);
+        if (!parsed.success) {
+          throw new AppError('productIds must be an array of at most 100 valid IDs', {
+            statusCode: 400,
+            code: 'INVALID_BATCH_INPUT',
+            publicMessage: 'Danh sách mã sản phẩm tối đa 100 phần tử.',
+          });
+        }
+        return res.status(200).json({ count: parsed.data.length, configMode: config.storage.driver });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async exportPrivacyData(req, res, next) {
+      try {
+        const exportDoc = await authService.exportPersonalData(req.user.id, {
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(exportDoc);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async withdrawPrivacyConsent(req, res, next) {
+      try {
+        const result = await authService.withdrawPrivacyConsent(req.user.id, {
+          reason: req.body && req.body.reason,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminGetReconciliationReport(req, res, next) {
+      try {
+        const report = await reconciliationService.generateSettlementReport({
+          fromIso: req.query.from || null,
+          toIso: req.query.to || null,
+        });
+        if (String(req.query.format || '').toLowerCase() === 'csv') {
+          const csv = reconciliationService.formatSettlementReportAsCsv(report);
+          res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+          res.setHeader('Content-Disposition', 'attachment; filename="homedecor-reconciliation-report.csv"');
+          return res.status(200).send(csv);
+        }
+        return res.status(200).json(report);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminResolveReconciliation(req, res, next) {
+      try {
+        const resolved = await reconciliationService.resolveReconciliationCase(req.params.orderId, {
+          resolutionNote: req.body && req.body.resolutionNote,
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(resolved);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminPurgeExpiredRoomUploads(req, res, next) {
+      try {
+        const result = await previewStudioService.purgeExpiredUploads({
+          nowIso: req.body && req.body.simulateNowIso ? String(req.body.simulateNowIso) : undefined,
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+  });
+}
+
+module.exports = Object.freeze({
+  createApiController,
+});

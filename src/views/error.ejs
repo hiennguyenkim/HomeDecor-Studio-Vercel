@@ -1,0 +1,14 @@
+<%- include('partials/header', { title: (typeof statusCode !== 'undefined' ? statusCode : 500) + ' — ' + (typeof appName !== 'undefined' ? appName : 'HomeDecor Studio'), cartCount: typeof cartCount !== 'undefined' ? cartCount : 0, seo: { robots: 'noindex, nofollow', description: 'Trang thông báo lỗi từ HomeDecor Studio.' } }) %>
+
+<section class="card auth-card">
+  <span class="badge badge-danger">HTTP <%= typeof statusCode !== 'undefined' ? statusCode : 500 %> — <%= typeof code !== 'undefined' ? code : 'ERROR' %></span>
+  <h1>Đã xảy ra sự cố</h1>
+  <p class="lead"><%= typeof message !== 'undefined' ? message : 'Không thể xử lý yêu cầu của bạn.' %></p>
+  <p class="muted">Mã truy vết (Correlation ID): <span class="mono"><%= typeof correlationId !== 'undefined' ? correlationId : 'N/A' %></span></p>
+  <div class="card-actions">
+    <a class="btn btn-primary" href="/">Quay về trang chủ</a>
+    <a class="btn btn-secondary" href="/catalog">Xem danh mục</a>
+  </div>
+</section>
+
+<%- include('partials/footer') %>

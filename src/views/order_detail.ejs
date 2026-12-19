@@ -1,0 +1,130 @@
+<%- include('partials/header', { title, cartCount }) %>
+
+<p><a href="/orders">← Quay lại danh sách đơn hàng</a></p>
+
+<section class="grid-2">
+  <div class="card">
+    <div class="card-meta-row">
+      <span class="badge badge-dark mono"><%= bundle.order.orderCode %></span>
+      <span class="badge <%= bundle.order.status === 'COMPLETED' || bundle.order.status === 'PAID' ? 'badge-sage' : bundle.order.status === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>">
+        <%= bundle.order.status %>
+      </span>
+    </div>
+    <h1>Chi tiết đơn hàng</h1>
+    <p class="muted mono">ID: <%= bundle.order.id %> · Tạo lúc: <%= bundle.order.createdAt %></p>
+
+    <h3>Thông tin giao hàng</h3>
+    <ul>
+      <li>Người nhận: <strong><%= bundle.order.shippingRecipientName %></strong></li>
+      <li>Số điện thoại: <strong class="mono"><%= bundle.order.shippingPhone %></strong></li>
+      <li>Địa chỉ: <strong><%= bundle.order.shippingAddress %>, <%= bundle.order.shippingProvince %></strong></li>
+      <% if (bundle.order.trackingCode) { %>
+        <li>Mã vận đơn: <strong class="mono"><%= bundle.order.trackingCode %></strong></li>
+      <% } %>
+      <% if (bundle.order.cancellationReason) { %>
+        <li>Lý do hủy: <strong class="mono"><%= bundle.order.cancellationReason %></strong></li>
+      <% } %>
+    </ul>
+
+    <% if (bundle.order.status === 'PENDING') { %>
+      <div class="card-actions">
+        <button
+          type="button"
+          class="btn btn-danger"
+          data-action="cancel-order"
+          data-order-id="<%= bundle.order.id %>"
+        >
+          Hủy đơn hàng (Hoàn tồn kho nguyên tử)
+        </button>
+      </div>
+    <% } %>
+  </div>
+
+  <div class="card">
+    <h2>Thanh toán &amp; Đối soát</h2>
+    <% if (bundle.payment) { %>
+      <ul>
+        <li>Phương thức: <strong><%= bundle.order.paymentMethod %></strong></li>
+        <li>Nhà cung cấp: <strong class="mono"><%= bundle.payment.providerMode %></strong></li>
+        <li>Trạng thái thanh toán: <span class="badge"><%= bundle.payment.status %></span></li>
+        <li>Số tiền: <strong><%= bundle.payment.amountFormatted %></strong></li>
+        <% if (bundle.payment.checkoutUrl) { %>
+          <li>URL thanh toán mô phỏng: <span class="mono"><%= bundle.payment.checkoutUrl %></span></li>
+        <% } %>
+        <% if (bundle.order.expiresAt) { %>
+          <li>Hạn thanh toán (TTL 15 phút): <span class="mono"><%= bundle.order.expiresAt %></span></li>
+        <% } %>
+        <% if (bundle.order.isLatePayment) { %>
+          <li><span class="badge badge-danger">LATE PAYMENT — ĐÃ GẮN CỜ ĐỐI SOÁT THỦ CÔNG (T8)</span></li>
+        <% } %>
+      </ul>
+    <% } %>
+
+    <h3>Tổng giá trị bất biến (6 Snapshots — ADR-LOCK-05)</h3>
+    <div class="card-meta-row"><span>Tạm tính:</span><strong><%= bundle.order.subtotalFormatted %></strong></div>
+    <div class="card-meta-row"><span>Chiết khấu:</span><strong>-<%= bundle.order.discountFormatted %></strong></div>
+    <div class="card-meta-row"><span>Tổng thanh toán:</span><span class="price-text"><%= bundle.order.finalAmountFormatted %></span></div>
+  </div>
+</section>
+
+<section class="section table-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>Sản phẩm (Snapshot)</th>
+        <th>SL</th>
+        <th>Đơn giá gốc</th>
+        <th>Giảm phân bổ</th>
+        <th>Thành tiền dòng</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% bundle.items.forEach(function(it) { %>
+        <tr>
+          <td>
+            <strong><%= it.productNameSnapshot %></strong>
+            <% if (it.comboId) { %>
+              <span class="badge badge-dark"><%= it.comboId %></span>
+            <% } %>
+          </td>
+          <td><%= it.quantity %></td>
+          <td><%= it.unitPriceFormatted %></td>
+          <td>-<%= it.discountFormatted %></td>
+          <td><strong><%= it.finalLineTotalFormatted %></strong></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</section>
+
+<section class="section card">
+  <h2>Lịch sử trạng thái &amp; Kiểm toán đơn hàng (Timeline)</h2>
+  <% if (typeof orderTimeline !== 'undefined' && orderTimeline && orderTimeline.length > 0) { %>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Thời điểm (+07:00)</th>
+            <th>Sự kiện</th>
+            <th>Tác nhân</th>
+            <th>Chi tiết</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% orderTimeline.forEach(function(ev) { %>
+            <tr>
+              <td class="mono"><%= ev.createdAt %></td>
+              <td class="mono"><strong><%= ev.action %></strong></td>
+              <td><%= ev.actorRole %></td>
+              <td class="mono"><%= ev.metadata ? JSON.stringify(ev.metadata) : '—' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } else { %>
+    <p class="muted">Đơn hàng đang ở trạng thái khởi tạo (<%= bundle.order.status %>).</p>
+  <% } %>
+</section>
+
+<%- include('partials/footer') %>

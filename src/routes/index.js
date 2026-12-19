@@ -1,0 +1,156 @@
+'use strict';
+
+const express = require('express');
+const { requireAuth, requireAdmin } = require('../middlewares/authMiddleware');
+const { createRateLimitMiddleware } = require('../middlewares/rateLimitMiddleware');
+
+function createRouter({ healthController, apiController, webController, config, metrics }) {
+  const router = express.Router();
+
+  const authRateLimit = createRateLimitMiddleware({
+    enabled: config.server.rateLimitEnabled,
+    windowMs: 15 * 60 * 1000,
+    maxRequests: 20,
+    keyPrefix: 'auth',
+    metrics,
+  });
+
+  const checkoutUploadRateLimit = createRateLimitMiddleware({
+    enabled: config.server.rateLimitEnabled,
+    windowMs: 60 * 1000,
+    maxRequests: 10,
+    keyPrefix: 'checkout_upload',
+    metrics,
+  });
+
+  // --- Health & Observability ---
+  router.get('/health/live', healthController.getLiveness);
+  router.get('/health/ready', healthController.getReadiness);
+  router.get('/api/v1/metrics', healthController.getMetrics);
+
+  // --- Storefront SSR Web Pages ---
+  router.get('/', webController.renderHome);
+  router.get('/catalog', webController.renderCatalog);
+  router.get('/products/:id', webController.renderProductDetail);
+  router.get('/combos', webController.renderCombos);
+  router.get('/studio', webController.renderStudio);
+
+  router.get('/auth/login', webController.renderLogin);
+  router.post('/auth/login', authRateLimit, webController.handleWebLogin);
+  router.get('/auth/register', webController.renderRegister);
+  router.post('/auth/register', authRateLimit, webController.handleWebRegister);
+  router.post('/auth/logout', webController.handleWebLogout);
+
+  router.get('/cart', requireAuth, webController.renderCart);
+  router.get('/checkout', requireAuth, webController.renderCheckout);
+  router.post('/checkout', requireAuth, checkoutUploadRateLimit, webController.handleWebCheckout);
+  router.get('/orders', requireAuth, webController.renderOrders);
+  router.get('/tai-khoan/don-hang', requireAuth, webController.renderOrders);
+  router.get('/orders/:id', requireAuth, webController.renderOrderDetail);
+  router.get('/account', requireAuth, webController.renderAccount);
+  router.get('/tai-khoan', requireAuth, webController.renderAccount);
+  router.get('/tra-cuu-don-hang', webController.renderOrderLookup);
+  router.get('/privacy', webController.renderPrivacy);
+  router.get('/chinh-sach-bao-mat', webController.renderPrivacy);
+  router.get('/terms', webController.renderTerms);
+  router.get('/dieu-khoan', webController.renderTerms);
+  router.get('/payos/return', webController.renderPayOsCallback);
+  router.get('/payos/cancel', webController.renderPayOsCallback);
+
+  router.get('/robots.txt', webController.renderRobotsTxt);
+  router.get('/sitemap.xml', webController.renderSitemapXml);
+
+  router.get('/admin', requireAdmin, webController.renderAdmin);
+  router.get('/admin/customers', requireAdmin, webController.renderAdminCustomers);
+  router.get('/admin/customers/:customerId', requireAdmin, webController.renderAdminCustomerDetail);
+
+  // --- REST API v1 ---
+  // Auth
+  router.post('/api/v1/auth/register', authRateLimit, apiController.register);
+  router.post('/api/v1/auth/login', authRateLimit, apiController.login);
+  router.post('/api/v1/auth/logout', apiController.logout);
+  router.get('/api/v1/auth/me', apiController.getMe);
+  router.patch('/api/v1/auth/profile', requireAuth, apiController.updateProfile);
+  router.post('/api/v1/auth/password', requireAuth, apiController.changePassword);
+  router.get('/api/v1/auth/privacy-export', requireAuth, apiController.exportPrivacyData);
+  router.post('/api/v1/auth/consent/withdraw', requireAuth, apiController.withdrawPrivacyConsent);
+
+  // Catalog, Combos & ODG-06 Asset Readiness
+  router.get('/api/v1/categories', apiController.listCategories);
+  router.get('/api/v1/products', apiController.searchProducts);
+  router.get('/api/v1/products/:id', apiController.getProduct);
+  router.get('/api/v1/combos', apiController.listCombos);
+  router.get('/api/v1/assets/readiness', apiController.getAssetReadiness);
+
+  // Cart
+  router.get('/api/v1/cart', requireAuth, apiController.getCart);
+  router.post('/api/v1/cart/items', requireAuth, apiController.addCartItem);
+  router.post('/api/v1/cart/guest-items', apiController.addGuestCartItem);
+  router.patch('/api/v1/cart/items/:itemId', requireAuth, apiController.updateCartItem);
+  router.delete('/api/v1/cart/items/:itemId', requireAuth, apiController.removeCartItem);
+  router.post('/api/v1/cart/combos', requireAuth, apiController.addComboToCart);
+  router.delete('/api/v1/cart/combos/:comboInstanceId', requireAuth, apiController.removeComboFromCart);
+  router.post('/api/v1/cart/combos/remove-lifo', requireAuth, apiController.removeComboFromCart);
+
+  // Checkout & Orders
+  router.post('/api/v1/checkout', requireAuth, checkoutUploadRateLimit, apiController.checkout);
+  router.get('/api/v1/orders', requireAuth, apiController.listOrders);
+  router.get('/api/v1/orders/:id', requireAuth, apiController.getOrder);
+  router.post('/api/v1/orders/:id/cancel', requireAuth, apiController.cancelMyOrder);
+
+  // PayOS Webhook (Official v2 `data` envelope & Simulated Sandbox, HMAC-SHA256 verified, CSRF-exempt)
+  router.post('/api/v1/webhooks/payos', apiController.handlePayOsWebhook);
+  router.post('/api/v1/webhooks/payos/v2', apiController.handlePayOsOfficialWebhook);
+
+  // Preview Your Space Studio
+  router.get('/api/v1/studio/presets', apiController.getStudioPresets);
+  router.post('/api/v1/studio/fit-check', apiController.runWallFitCheck);
+  router.post('/api/v1/studio/scale-layout', apiController.computeCanvasLayout);
+  router.get('/api/v1/studio/drafts', requireAuth, apiController.listDrafts);
+  router.post('/api/v1/studio/drafts', requireAuth, apiController.saveDraft);
+  router.put('/api/v1/studio/drafts/:id', requireAuth, apiController.saveDraft);
+  router.delete('/api/v1/studio/drafts/:id', requireAuth, apiController.deleteDraft);
+  router.post('/api/v1/studio/handoff', apiController.handoffCanvas);
+  router.post('/api/v1/studio/upload-validate', checkoutUploadRateLimit, apiController.validateRoomUpload);
+  // ADR-04: Private Room Storage endpoints (feature-gated OFF by default pending P1-02 & Legal BLK-03)
+  router.post('/api/v1/studio/rooms/upload', checkoutUploadRateLimit, apiController.uploadPrivateRoom);
+  router.get('/api/v1/studio/rooms/preview/:id', apiController.previewPrivateRoom);
+  router.delete('/api/v1/studio/rooms/:id', apiController.deletePrivateRoom);
+
+  // Admin Operations
+  router.get('/api/v1/admin/dashboard', requireAdmin, apiController.getAdminDashboard);
+  router.get('/api/v1/admin/categories', requireAdmin, apiController.adminListCategories);
+  router.post('/api/v1/admin/categories', requireAdmin, apiController.adminCreateCategory);
+  router.put('/api/v1/admin/categories/:categoryId', requireAdmin, apiController.adminUpdateCategory);
+  router.get('/api/v1/admin/customers', requireAdmin, apiController.adminListCustomers);
+  router.get('/api/v1/admin/customers/:customerId', requireAdmin, apiController.adminGetCustomer);
+  router.post('/api/v1/admin/products', requireAdmin, apiController.adminCreateProduct);
+  router.put('/api/v1/admin/products/:productId', requireAdmin, apiController.adminUpdateProduct);
+  router.get('/api/v1/admin/audit-logs', requireAdmin, apiController.adminListAuditLogs);
+  router.post('/api/v1/admin/products/:productId/stock', requireAdmin, apiController.adminAdjustStock);
+  router.post('/api/v1/admin/products/:productId/soft-delete', requireAdmin, apiController.adminToggleProductSoftDelete);
+  router.post('/api/v1/admin/orders/:orderId/transition', requireAdmin, apiController.adminTransitionOrder);
+  router.post(
+    '/api/v1/admin/orders/:orderId/manual-payment-reconcile',
+    requireAdmin,
+    apiController.adminManualPaymentReconcile
+  );
+  router.post('/api/v1/admin/orders/expire-payos', requireAdmin, apiController.adminExpirePayOsOrders);
+  router.post('/api/v1/admin/outbox/drain', requireAdmin, apiController.adminDrainOutbox);
+  router.post('/api/v1/admin/outbox/:outboxId/replay', requireAdmin, apiController.adminReplayOutboxDlq);
+  router.post('/api/v1/admin/products/batch-check', requireAdmin, apiController.adminBatchCheckProducts);
+  router.get('/api/v1/admin/reconciliation/report', requireAdmin, apiController.adminGetReconciliationReport);
+  router.get(
+    '/api/v1/admin/reconciliation/:orderId/provider-status',
+    requireAdmin,
+    apiController.adminVerifyProviderPaymentStatus
+  );
+  router.post('/api/v1/admin/reconciliation/:orderId/resolve', requireAdmin, apiController.adminResolveReconciliation);
+  router.post('/api/v1/admin/studio/purge-expired-uploads', requireAdmin, apiController.adminPurgeExpiredRoomUploads);
+
+  return router;
+}
+
+module.exports = Object.freeze({
+  createRouter,
+});

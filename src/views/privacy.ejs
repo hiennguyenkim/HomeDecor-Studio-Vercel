@@ -1,0 +1,27 @@
+<%- include('partials/header', { title, cartCount }) %>
+
+<section class="card">
+  <span class="badge badge-amber">BẢN DỰ THẢO KỸ THUẬT — CHỜ PHÊ DUYỆT PHÁP CHẾ (BLK-03)</span>
+  <h1>Chính sách Bảo vệ Dữ liệu Cá nhân</h1>
+  <p class="muted">Khung tham chiếu: Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15, Nghị định 356/2025/NĐ-CP và Nghị định 330/2026/NĐ-CP.</p>
+
+  <h2>1. Dữ liệu thu thập và mục đích xử lý</h2>
+  <ul>
+    <li>Thông tin tài khoản (họ tên, email, số điện thoại tùy chọn) phục vụ định danh, đăng nhập và hỗ trợ khách hàng.</li>
+    <li>Thông tin giao hàng trên đơn hàng (tên người nhận, số điện thoại 10 chữ số, địa chỉ) phục vụ giao vận và lưu trữ kế toán bất biến (<span class="mono">ADR-LOCK-05</span>).</li>
+    <li>Bản phối phòng 2.5D (<span class="mono">room_drafts</span>) chỉ lưu danh sách tọa độ/kích thước sản phẩm theo whitelist; không lưu PII hoặc ảnh chụp cá nhân trong JSON bản phối.</li>
+  </ul>
+
+  <h2>2. Ranh giới Ảnh phòng riêng tư &amp; AI Vision</h2>
+  <ul>
+    <li>Tính năng lưu trữ ảnh phòng riêng tư (<span class="mono">PRIVATE_ROOM_UPLOAD</span>) đang ở trạng thái <strong>khóa theo feature-gate</strong> chờ hoàn tất cổng Pháp lý/Bảo mật <span class="mono">P1-02</span>; tệp (nếu được kích hoạt sau phê duyệt) lưu hoàn toàn ngoài thư mục công khai <span class="mono">/public/</span>, có kiểm tra quyền chủ sở hữu (<span class="mono">403 IDOR</span>) và tự động xóa vật lý sau TTL 24 giờ.</li>
+    <li>Dịch vụ AI Cloud bên thứ ba bị vô hiệu hóa hoàn toàn trong Release 1 (<span class="mono">FEATURE_AI_VISION = false</span>, <span class="mono">ADR-PROD-06</span>).</li>
+  </ul>
+
+  <h2>3. Quyền của chủ thể dữ liệu (DSAR &amp; Rút lại đồng ý)</h2>
+  <p>
+    Khách hàng đã đăng nhập có thể tự xuất bản sao dữ liệu cá nhân (DSAR JSON, không chứa mật khẩu/bí mật) và ghi nhận rút lại đồng ý xử lý dữ liệu tùy chọn tại trang <a href="/orders#privacy-controls-section">Đơn hàng &amp; Quyền riêng tư</a>. Hồ sơ giao dịch tài chính và đơn hàng vẫn được lưu trữ theo nghĩa vụ kế toán pháp định.
+  </p>
+</section>
+
+<%- include('partials/footer') %>

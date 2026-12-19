@@ -1,0 +1,64 @@
+<%- include('partials/header', { title, cartCount }) %>
+
+<h1>Thanh toán đơn hàng</h1>
+
+<% if (errorMessage) { %>
+  <div class="alert alert-danger" role="alert"><%= errorMessage %></div>
+<% } %>
+
+<div class="grid-2">
+  <form class="card" method="post" action="/checkout">
+    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+    <input type="hidden" name="idempotencyKey" value="<%= idempotencyKey %>">
+
+    <h2>Thông tin giao hàng</h2>
+    <div class="field">
+      <label for="recipientName">Họ tên người nhận</label>
+      <input id="recipientName" class="input" type="text" name="recipientName" required autocomplete="name" value="<%= currentUser ? currentUser.fullName : '' %>">
+    </div>
+    <div class="field">
+      <label for="phone">Số điện thoại Việt Nam (10 số)</label>
+      <input id="phone" class="input" type="tel" name="phone" required autocomplete="tel" value="<%= currentUser && currentUser.phone ? currentUser.phone : '0912345678' %>" placeholder="09xxxxxxxx">
+    </div>
+    <div class="field">
+      <label for="address">Địa chỉ nhận hàng chi tiết</label>
+      <input id="address" class="input" type="text" name="address" required autocomplete="street-address" placeholder="Số nhà, đường, phường/xã, quận/huyện">
+    </div>
+    <div class="field">
+      <label for="province">Tỉnh / Thành phố</label>
+      <input id="province" class="input" type="text" name="province" required autocomplete="address-level1" placeholder="TP. Hồ Chí Minh">
+    </div>
+
+    <div class="field">
+      <label for="paymentMethod">Phương thức thanh toán</label>
+      <select id="paymentMethod" class="select" name="paymentMethod">
+        <option value="COD">Thanh toán khi nhận hàng (COD)</option>
+        <option value="PAYOS">PayOS Chuyển khoản QR — CHẾ ĐỘ MÔ PHỎNG (<%= payosMode %>, TTL 15 phút)</option>
+      </select>
+    </div>
+
+    <div class="alert alert-warning">
+      <strong>Lưu ý kiểm thử:</strong> Khóa chống trùng đơn <span class="mono"><%= idempotencyKey %></span> được gắn tự động cho phiên đặt hàng này (EDR-112). PayOS chỉ chạy ở chế độ mô phỏng (<span class="mono">SIMULATED_SANDBOX_ADAPTER</span>).
+    </div>
+
+    <button type="submit" class="btn btn-primary">Xác nhận đặt hàng (<%= cart.finalTotalFormatted %>)</button>
+  </form>
+
+  <aside class="card">
+    <h2>Tóm tắt giỏ hàng (<%= cart.totalUnits %> sản phẩm)</h2>
+    <div class="placed-list">
+      <% cart.items.forEach(function(item) { %>
+        <div class="placed-row">
+          <span><%= item.productName %> × <%= item.quantity %></span>
+          <strong><%= item.finalLineTotalFormatted %></strong>
+        </div>
+      <% }) %>
+    </div>
+    <hr>
+    <div class="card-meta-row"><span>Tạm tính:</span><strong><%= cart.subtotalFormatted %></strong></div>
+    <div class="card-meta-row"><span>Chiết khấu Combo:</span><strong>-<%= cart.discountFormatted %></strong></div>
+    <div class="card-meta-row"><span>Tổng thanh toán:</span><span class="price-text"><%= cart.finalTotalFormatted %></span></div>
+  </aside>
+</div>
+
+<%- include('partials/footer') %>

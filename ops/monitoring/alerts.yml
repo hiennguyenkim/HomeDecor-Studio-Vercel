@@ -1,0 +1,55 @@
+groups:
+  - name: homedecor_studio_production_alerts
+    interval: 30s
+    rules:
+      # SA Gate 0 Operational Condition: monitor forceDestroy failure quarantine counter
+      - alert: HdsMysqlForceDestroyQuarantineDetected
+        expr: increase(hds_readiness_quarantined_destroy_failures_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          component: mysql_pool
+        annotations:
+          summary: "MySQL connection forceDestroy failed and was quarantined (pool capacity risk)"
+          description: "One or more MySQL connections failed destroy() and were intentionally not released back to the pool."
+
+      # RC-03 Outbox DEAD_LETTER alert
+      - alert: HdsOutboxDeadLetterEventsPresent
+        expr: increase(hds_outbox_dead_letter_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: high
+          component: transactional_outbox
+        annotations:
+          summary: "Transactional Outbox events moved to DEAD_LETTER"
+          description: "Investigate downstream failure and replay via /api/v1/admin/outbox/:id/replay."
+
+      # Payment webhook signature tamper / misconfiguration alert
+      - alert: HdsWebhookInvalidSignatureSpike
+        expr: increase(hds_webhook_signature_rejected_total[5m]) >= 5
+        for: 1m
+        labels:
+          severity: high
+          component: payos_webhook
+        annotations:
+          summary: "Repeated invalid HMAC-SHA256 PayOS webhook signatures detected"
+
+      # HTTP 5xx error ratio alert
+      - alert: HdsHttp5xxErrorRateHigh
+        expr: (increase(hds_http_5xx_total[5m]) / clamp_min(increase(hds_http_requests_total[5m]), 1)) > 0.01
+        for: 2m
+        labels:
+          severity: critical
+          component: http_runtime
+        annotations:
+          summary: "HTTP 5xx error rate exceeded 1% over 5 minutes"
+
+      # Latency p95 SLA alert
+      - alert: HdsHttpLatencyP95Breach
+        expr: hds_http_latency_p95_ms > 500
+        for: 5m
+        labels:
+          severity: warning
+          component: http_runtime
+        annotations:
+          summary: "HTTP p95 latency exceeded 500ms"

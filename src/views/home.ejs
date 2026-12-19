@@ -1,0 +1,139 @@
+<%- include('partials/header', { title, cartCount }) %>
+
+<section class="hero">
+  <div>
+    <span class="hero-eyebrow">Scandinavian · Minimalist · Modern</span>
+    <h1>Đo kích thước chuẩn xác. Phối phòng 2.5D trước khi mua.</h1>
+    <p class="lead">
+      HomeDecor Studio kết hợp danh mục nội thất chuẩn kích thước từng centimet, bộ Curated Combos chiết khấu phân bổ pro-rata nguyên đồng VND và phòng thử bố cục 2.5D ngay trên trình duyệt.
+    </p>
+    <div class="hero-cta-row">
+      <a class="btn btn-primary" href="/studio">Mở Preview Studio 2.5D</a>
+      <a class="btn btn-secondary" href="/catalog">Khám phá 20 sản phẩm</a>
+      <a class="btn btn-sage" href="/combos">Xem 6 Curated Combos</a>
+    </div>
+  </div>
+
+  <aside class="hero-panel" aria-label="Thông số bản Release Candidate">
+    <h3>Tình trạng bản dựng kiểm thử</h3>
+    <p class="muted">Môi trường cô lập ngoài Production Root, sẵn sàng chạy kiểm thử toàn trình:</p>
+    <ul>
+      <li>Storage driver: <strong class="mono"><%= storageDriver %></strong></li>
+      <li>PayOS adapter: <strong class="mono"><%= payosMode %></strong> (không thanh toán thật)</li>
+      <li>ODG-06 Assets: <strong><%= assetSummary.commercialReadyCount %>/<%= assetSummary.mandatoryCoreSlots %></strong> thương mại (<span class="badge badge-amber">Placeholder</span>)</li>
+      <li>Đơn vị tiền tệ: <strong>Whole-VND BIGINT</strong> (không số thực)</li>
+    </ul>
+  </aside>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <div>
+      <h2>Danh mục không gian</h2>
+      <p class="muted">4 nhóm không gian cốt lõi từ đặc tả SRS đã đóng băng.</p>
+    </div>
+    <a href="/catalog">Xem tất cả →</a>
+  </div>
+
+  <div class="grid-4">
+    <% categories.forEach(function(cat) { %>
+      <a class="card" href="/catalog?categoryId=<%= encodeURIComponent(cat.id) %>">
+        <span class="badge"><%= cat.slug %></span>
+        <h3><%= cat.name %></h3>
+        <span class="muted">Khám phá sản phẩm →</span>
+      </a>
+    <% }) %>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <div>
+      <h2>Sản phẩm nổi bật</h2>
+      <p class="muted">Mọi sản phẩm có kích thước thực Dài × Sâu × Cao (cm) cho Fit Check &amp; Studio 2.5D.</p>
+    </div>
+    <a href="/catalog">Toàn bộ 20 SKU →</a>
+  </div>
+
+  <div class="grid-4">
+    <% featuredProducts.forEach(function(p) { %>
+      <article class="card">
+        <div class="product-schematic">
+          <div class="card-meta-row">
+            <span class="badge"><%= p.style %></span>
+            <span class="badge badge-amber">ODG-06 Placeholder</span>
+          </div>
+          <svg class="schematic-svg" viewBox="0 0 220 74" role="img" aria-label="Sơ đồ kích thước <%= p.name %>">
+            <rect x="20" y="14" width="180" height="46" rx="4" fill="#e5dccd" stroke="#7c5128" stroke-width="1.5" />
+            <line x1="20" y1="67" x2="200" y2="67" stroke="#534c45" stroke-width="1" />
+            <text x="110" y="42" text-anchor="middle" fill="#1e1b18" font-size="11" font-family="Consolas, monospace"><%= p.productType %></text>
+          </svg>
+          <span class="schematic-dims"><%= p.lengthCm %> × <%= p.depthCm %> × <%= p.heightCm %> cm · SKU <%= p.sku %></span>
+        </div>
+
+        <h3><a href="/products/<%= encodeURIComponent(p.id) %>"><%= p.name %></a></h3>
+        <div class="card-meta-row">
+          <span class="price-text"><%= p.priceFormatted %></span>
+          <span class="badge <%= p.stockQuantity > 5 ? 'badge-sage' : 'badge-amber' %>">Tồn: <%= p.stockQuantity %></span>
+        </div>
+
+        <div class="card-actions">
+          <a class="btn btn-secondary btn-sm" href="/products/<%= encodeURIComponent(p.id) %>">Chi tiết &amp; Fit Check</a>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            data-action="add-to-cart"
+            data-product-id="<%= p.id %>"
+            <%= p.stockQuantity <= 0 ? 'disabled' : '' %>
+          >
+            Thêm vào giỏ
+          </button>
+        </div>
+      </article>
+    <% }) %>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head">
+    <div>
+      <h2>Curated Combos đề xuất</h2>
+      <p class="muted">Chiết khấu đồng bộ theo nguyên tắc chia tỷ lệ pro-rata whole-VND (EDR-113).</p>
+    </div>
+    <a href="/combos">Xem đủ 6 Combo →</a>
+  </div>
+
+  <div class="grid-3">
+    <% combos.forEach(function(c) { %>
+      <article class="card">
+        <div class="card-meta-row">
+          <span class="badge badge-dark"><%= c.id %></span>
+          <span class="badge <%= c.availability.isAvailable ? 'badge-sage' : 'badge-danger' %>">
+            <%= c.availability.isAvailable ? 'Đủ hàng trọn bộ' : 'Thiếu tồn kho' %>
+          </span>
+        </div>
+        <h3><%= c.name %></h3>
+        <p class="muted"><%= c.description %></p>
+        <div>
+          <span class="price-strike"><%= c.originalSubtotalFormatted %></span>
+          <div class="price-text"><%= c.finalComboPriceFormatted %></div>
+          <span class="badge badge-sage">Tiết kiệm <%= c.comboDiscountFormatted %></span>
+        </div>
+        <div class="card-actions">
+          <a class="btn btn-secondary btn-sm" href="/combos">Xem thành phần</a>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            data-action="add-combo-to-cart"
+            data-combo-id="<%= c.id %>"
+            <%= c.availability.isAvailable ? '' : 'disabled' %>
+          >
+            Thêm trọn bộ
+          </button>
+        </div>
+      </article>
+    <% }) %>
+  </div>
+</section>
+
+<%- include('partials/footer') %>

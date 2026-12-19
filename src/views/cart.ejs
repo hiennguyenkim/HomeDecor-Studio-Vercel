@@ -1,0 +1,148 @@
+<%- include('partials/header', { title, cartCount }) %>
+
+<h1>Giỏ hàng của bạn</h1>
+
+<% if (flash) { %>
+  <div class="alert alert-info"><%= flash %></div>
+<% } %>
+
+<% if (cart.items.length === 0) { %>
+  <div class="card">
+    <p class="lead">Giỏ hàng hiện đang trống.</p>
+    <div class="card-actions">
+      <a class="btn btn-primary" href="/catalog">Khám phá sản phẩm</a>
+      <a class="btn btn-secondary" href="/combos">Xem Curated Combos</a>
+      <a class="btn btn-sage" href="/studio">Phối phòng 2.5D</a>
+    </div>
+  </div>
+<% } else { %>
+  <% if (cart.comboInstances.length > 0) { %>
+    <section class="card">
+      <h3>Các gói Combo đang áp dụng chiết khấu</h3>
+      <% cart.comboInstances.forEach(function(ci) { %>
+        <div class="placed-row">
+          <div>
+            <strong><%= ci.comboName %></strong>
+            <span class="muted mono"> (Instance: <%= ci.comboInstanceId.slice(0, 8) %>)</span>
+            <span class="badge badge-sage">Giảm <%= ci.discountFormatted %></span>
+          </div>
+          <button
+            type="button"
+            class="btn btn-danger btn-sm"
+            data-action="cart-remove-combo"
+            data-combo-instance-id="<%= ci.comboInstanceId %>"
+          >
+            Xóa cả bộ Combo
+          </button>
+        </div>
+      <% }) %>
+    </section>
+  <% } %>
+
+  <section class="section table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Sản phẩm</th>
+          <th>Phân loại</th>
+          <th>Đơn giá</th>
+          <th>Số lượng</th>
+          <th>Giảm Combo</th>
+          <th>Thành tiền</th>
+          <th>Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% cart.items.forEach(function(item) { %>
+          <tr>
+            <td>
+              <a href="/products/<%= encodeURIComponent(item.productId) %>"><strong><%= item.productName %></strong></a>
+              <div class="muted mono"><%= item.sku %> · Tồn kho: <%= item.stockQuantity %></div>
+            </td>
+            <td>
+              <% if (item.comboInstanceId) { %>
+                <span class="badge badge-dark"><%= item.comboId %></span>
+              <% } else { %>
+                <span class="badge">Mua lẻ</span>
+              <% } %>
+            </td>
+            <td><%= item.unitPriceFormatted %></td>
+            <td>
+              <% if (item.comboInstanceId) { %>
+                <strong><%= item.quantity %></strong>
+                <div class="muted">Cố định theo bộ</div>
+              <% } else { %>
+                <div class="header-actions">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    data-action="cart-qty"
+                    data-item-id="<%= item.cartItemId %>"
+                    data-mode="decrease"
+                    aria-label="Giảm số lượng"
+                  >-</button>
+                  <input
+                    type="number"
+                    class="input qty-direct-input"
+                    min="1"
+                    max="<%= Math.max(1, item.stockQuantity) %>"
+                    value="<%= item.quantity %>"
+                    data-qty-item-id="<%= item.cartItemId %>"
+                    aria-label="Số lượng <%= item.productName %>"
+                  >
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    data-action="cart-qty"
+                    data-item-id="<%= item.cartItemId %>"
+                    data-mode="increase"
+                    aria-label="Tăng số lượng"
+                  >+</button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    data-action="cart-qty-set"
+                    data-item-id="<%= item.cartItemId %>"
+                  >Cập nhật</button>
+                </div>
+              <% } %>
+            </td>
+            <td><%= item.discountAllocatedVnd !== '0' ? '-' + item.discountAllocatedFormatted : '0 ₫' %></td>
+            <td><strong><%= item.finalLineTotalFormatted %></strong></td>
+            <td>
+              <button
+                type="button"
+                class="btn btn-danger btn-sm"
+                data-action="cart-remove-item"
+                data-item-id="<%= item.cartItemId %>"
+              >
+                <%= item.comboInstanceId ? 'Tách & xóa món' : 'Xóa' %>
+              </button>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="section grid-2">
+    <div class="card">
+      <h3>Cam kết tính giá &amp; tồn kho</h3>
+      <p class="muted">
+        Mọi phép tính sử dụng số nguyên VND (BIGINT). Tồn kho sẽ được khóa hàng theo thứ tự SKU tăng dần và khấu trừ có điều kiện trong giao dịch nguyên tử khi bạn bấm Đặt hàng.
+      </p>
+    </div>
+    <div class="card">
+      <h3>Tổng kết đơn hàng</h3>
+      <div class="card-meta-row"><span>Tạm tính:</span><strong><%= cart.subtotalFormatted %></strong></div>
+      <div class="card-meta-row"><span>Chiết khấu Combo:</span><strong class="badge badge-sage">-<%= cart.discountFormatted %></strong></div>
+      <div class="card-meta-row"><span>Tổng thanh toán:</span><span class="price-text"><%= cart.finalTotalFormatted %></span></div>
+      <div class="card-actions">
+        <a class="btn btn-primary" href="/checkout">Tiến hành thanh toán →</a>
+        <a class="btn btn-secondary" href="/catalog">Tiếp tục mua sắm</a>
+      </div>
+    </div>
+  </section>
+<% } %>
+
+<%- include('partials/footer') %>

@@ -1,0 +1,8 @@
+node_modules
+tests
+*.log
+*.cred.xml
+*.pem
+*.key
+.env
+.env.*

@@ -1,0 +1,76 @@
+<%- include('partials/header', { title, cartCount, seo }) %>
+
+<div class="section-head">
+  <div>
+    <h1>Quản lý Khách hàng (Chỉ đọc an toàn)</h1>
+    <p class="muted">Không hiển thị <span class="mono">password_hash</span>, <span class="mono">session_id</span>, <span class="mono">csrf_token</span> hoặc thông tin bí mật phiên. Không mở sửa/xóa tài khoản.</p>
+  </div>
+  <div class="header-actions">
+    <a class="btn btn-secondary btn-sm" href="/admin">← Quay về Bảng Quản Trị</a>
+  </div>
+</div>
+
+<form class="card" method="get" action="/admin/customers">
+  <div class="form-grid">
+    <div class="field">
+      <label for="cust-q">Tìm theo tên / email / SĐT</label>
+      <input id="cust-q" type="search" name="q" class="input" value="<%= filters.q || '' %>" placeholder="Ví dụ: nguyen, @homedecor.local...">
+    </div>
+    <div class="field">
+      <label for="cust-role">Vai trò</label>
+      <select id="cust-role" name="role" class="select">
+        <option value="">Tất cả vai trò</option>
+        <option value="CUSTOMER" <%= filters.role === 'CUSTOMER' ? 'selected' : '' %>>CUSTOMER</option>
+        <option value="ADMIN" <%= filters.role === 'ADMIN' ? 'selected' : '' %>>ADMIN</option>
+      </select>
+    </div>
+    <div class="field">
+      <button type="submit" class="btn btn-primary btn-sm">Lọc danh sách</button>
+      <a class="btn btn-secondary btn-sm" href="/admin/customers">Đặt lại</a>
+    </div>
+  </div>
+</form>
+
+<section class="section">
+  <h2>Danh sách tài khoản (<%= customers.length %>)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Họ tên &amp; Email</th>
+          <th>SĐT</th>
+          <th>Vai trò</th>
+          <th>Đơn hàng / Chi tiêu xác nhận</th>
+          <th>Đồng thuận bảo mật</th>
+          <th>Chi tiết</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (customers.length === 0) { %>
+          <tr><td colspan="6" class="muted">Không tìm thấy tài khoản phù hợp.</td></tr>
+        <% } else { %>
+          <% customers.forEach(function(c) { %>
+            <tr>
+              <td>
+                <strong><%= c.fullName %></strong>
+                <div class="muted mono"><%= c.email %></div>
+              </td>
+              <td class="mono"><%= c.phone || '—' %></td>
+              <td><span class="badge <%= c.role === 'ADMIN' ? 'badge-dark' : 'badge-sage' %>"><%= c.role %></span></td>
+              <td>
+                <strong><%= c.orderCount %> đơn</strong>
+                <div class="muted"><%= c.confirmedSpendFormatted %></div>
+              </td>
+              <td class="mono"><%= c.privacyNoticeAcknowledgedAt || 'Chưa ghi nhận' %></td>
+              <td>
+                <a class="btn btn-secondary btn-sm" href="/admin/customers/<%= encodeURIComponent(c.id) %>">Xem hồ sơ</a>
+              </td>
+            </tr>
+          <% }) %>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<%- include('partials/footer') %>

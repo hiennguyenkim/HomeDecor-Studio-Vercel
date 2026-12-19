@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "fluid": true,
+  "buildCommand": "npm run build",
+  "functions": {
+    "api/index.js": {
+      "includeFiles": "src/views/**"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/((?!css/|js/|vendor/|favicon\\.svg).*)",
+      "destination": "/api/index.js"
+    }
+  ]
+}

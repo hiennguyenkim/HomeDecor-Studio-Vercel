@@ -1,0 +1,97 @@
+<%- include('partials/header', { title, cartCount }) %>
+
+<p><a href="/catalog">← Quay lại danh mục</a></p>
+
+<section class="grid-2">
+  <div class="card">
+    <div class="product-schematic">
+      <div class="card-meta-row">
+        <span class="badge"><%= product.style %></span>
+        <span class="badge badge-amber">ODG-06 Placeholder (0/47 thương mại)</span>
+      </div>
+      <svg class="schematic-svg" viewBox="0 0 320 120" role="img" aria-label="Bản vẽ kích thước <%= product.name %>">
+        <rect x="40" y="20" width="240" height="72" rx="6" fill="#e5dccd" stroke="#7c5128" stroke-width="2" />
+        <text x="160" y="54" text-anchor="middle" fill="#1e1b18" font-size="14" font-family="Consolas, monospace"><%= product.sku %></text>
+        <text x="160" y="76" text-anchor="middle" fill="#534c45" font-size="12" font-family="Consolas, monospace"><%= product.lengthCm %> × <%= product.depthCm %> × <%= product.heightCm %> cm</text>
+      </svg>
+      <span class="schematic-dims">Loại chuẩn hóa: <%= product.productType %></span>
+    </div>
+
+    <h1><%= product.name %></h1>
+    <p><%= product.description %></p>
+    <ul>
+      <li>Mã SKU: <strong class="mono"><%= product.sku %></strong> · Phân loại: <span class="mono"><%= product.productType %></span></li>
+      <li>Kích thước 3D (cm): <strong><%= product.lengthCm %> × <%= product.depthCm %> × <%= product.heightCm %> cm</strong></li>
+      <li>Chất liệu: <strong><%= product.material || 'Đang cập nhật' %></strong> · Mã màu chuẩn: <span class="mono"><%= product.colorHex || 'N/A' %></span></li>
+    </ul>
+
+    <div class="card-meta-row">
+      <span class="price-text"><%= product.priceFormatted %></span>
+      <span class="badge <%= product.stockQuantity > 0 ? 'badge-sage' : 'badge-danger' %>">Tồn kho khả dụng: <%= product.stockQuantity %></span>
+    </div>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="detail-qty">Số lượng</label>
+        <input id="detail-qty" class="input" type="number" min="1" max="<%= Math.max(1, product.stockQuantity) %>" value="1">
+      </div>
+      <div class="field">
+        <button
+          type="button"
+          class="btn btn-primary"
+          data-action="add-to-cart"
+          data-product-id="<%= product.id %>"
+          data-qty-input="detail-qty"
+          <%= product.stockQuantity <= 0 ? 'disabled' : '' %>
+        >
+          Thêm vào giỏ hàng
+        </button>
+      </div>
+    </div>
+
+    <div class="card-actions">
+      <a class="btn btn-sage" href="/studio">Thử đặt trong Preview Studio 2.5D</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <span class="badge badge-sage">WP-GREEN-05A · FR-C8.1</span>
+    <h2>Kiểm tra độ phù hợp tường &amp; lối đi (Wall Fit Check)</h2>
+    <p class="muted">Sử dụng kích thước chính xác: Dài <strong><%= product.lengthCm %> cm</strong> · Sâu <strong><%= product.depthCm %> cm</strong> · Cao <strong><%= product.heightCm %> cm</strong>.</p>
+
+    <form id="wall-fit-form" data-length-cm="<%= product.lengthCm %>" data-depth-cm="<%= product.depthCm %>">
+      <div class="field">
+        <label for="fit-room-mode">Chọn cỡ phòng</label>
+        <select id="fit-room-mode" class="select">
+          <option value="STUDIO">Studio (Tường 350cm × Sâu 300cm)</option>
+          <option value="STANDARD_2BR" selected>Căn hộ 2PN tiêu chuẩn (Tường 420cm × Sâu 380cm)</option>
+          <option value="TOWNHOUSE">Nhà phố (Tường 500cm × Sâu 450cm)</option>
+          <option value="CUSTOM">Nhập kích thước tùy chỉnh (cm)</option>
+        </select>
+      </div>
+
+      <div id="fit-custom-fields" class="form-grid hidden">
+        <div class="field">
+          <label for="fit-wall-cm">Chiều dài tường (cm)</label>
+          <input id="fit-wall-cm" class="input" type="number" min="100" max="2000" value="400">
+        </div>
+        <div class="field">
+          <label for="fit-depth-cm">Chiều sâu phòng (cm)</label>
+          <input id="fit-depth-cm" class="input" type="number" min="100" max="2000" value="350">
+        </div>
+      </div>
+
+      <button type="submit" class="btn btn-secondary">Tính toán độ vừa vặn</button>
+    </form>
+
+    <div id="wall-fit-result" class="alert alert-info">
+      <p>
+        Tỷ lệ chiếm tường: <strong><%= defaultFit.wallRatio.percent.toFixed(1) %>%</strong> (<%= defaultFit.wallRatio.status %>)
+        | Lối đi còn lại: <strong><%= defaultFit.walkway.clearanceCm %> cm</strong> (<%= defaultFit.walkway.status %>)
+      </p>
+      <p class="muted"><%= defaultFit.disclaimer %></p>
+    </div>
+  </div>
+</section>
+
+<%- include('partials/footer') %>

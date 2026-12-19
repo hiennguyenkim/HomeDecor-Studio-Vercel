@@ -1,0 +1,82 @@
+<%
+  const _pageTitle = typeof title !== 'undefined' ? title : 'HomeDecor Studio';
+  const _seo = (typeof seo !== 'undefined' && seo) ? seo : {};
+  const _metaDesc = _seo.description || 'HomeDecor Studio — Mua sắm nội thất trực tuyến kèm công cụ bố trí phòng Preview Your Space 2.5D.';
+  const _metaRobots = _seo.robots || 'index, follow';
+  const _canonicalUrl = _seo.canonicalUrl || '';
+  const _ogType = _seo.ogType || 'website';
+%>
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="<%= _metaDesc %>">
+  <meta name="robots" content="<%= _metaRobots %>">
+  <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+  <% if (_canonicalUrl) { %>
+    <link rel="canonical" href="<%= _canonicalUrl %>">
+  <% } %>
+  <meta property="og:site_name" content="HomeDecor Studio">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:type" content="<%= _ogType %>">
+  <meta property="og:title" content="<%= _pageTitle %>">
+  <meta property="og:description" content="<%= _metaDesc %>">
+  <% if (_canonicalUrl) { %>
+    <meta property="og:url" content="<%= _canonicalUrl %>">
+  <% } %>
+  <title><%= _pageTitle %></title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/studio.css<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Chuyển đến nội dung chính</a>
+
+  <div class="site-banner">
+    <div class="container site-banner-inner">
+      <span>HomeDecor Studio — Release Candidate (Isolated Qualification Build)</span>
+      <span>ODG-06 Assets: 0/47 Unqualified Placeholder | PayOS: Simulated Sandbox Only | TZ: Asia/Ho_Chi_Minh (+07:00)</span>
+    </div>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand-mark" href="/">
+        <span class="brand-dot" aria-hidden="true">HD</span>
+        <span>HomeDecor Studio</span>
+      </a>
+
+      <nav class="main-nav" aria-label="Điều hướng chính">
+        <a class="nav-link" href="/">Trang chủ</a>
+        <a class="nav-link" href="/catalog">Danh mục</a>
+        <a class="nav-link" href="/combos">Curated Combos</a>
+        <a class="nav-link" href="/studio">Preview Studio 2.5D</a>
+        <a class="nav-link" href="/tra-cuu-don-hang">Tra cứu đơn</a>
+        <% if (typeof currentUser !== 'undefined' && currentUser) { %>
+          <a class="nav-link" href="/orders">Đơn hàng</a>
+          <a class="nav-link" href="/account">Tài khoản</a>
+          <% if (currentUser.role === 'ADMIN') { %>
+            <a class="nav-link" href="/admin">Quản trị</a>
+          <% } %>
+        <% } %>
+      </nav>
+
+      <div class="header-actions">
+        <% if (typeof currentUser !== 'undefined' && currentUser) { %>
+          <a class="btn btn-secondary btn-sm" href="/cart">
+            Giỏ hàng (<span id="nav-cart-count"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
+          </a>
+          <span class="badge" title="<%= currentUser.fullName %> (<%= currentUser.role %>)"><%= currentUser.fullName %> (<%= currentUser.role %>)</span>
+          <form class="inline-form" method="post" action="/auth/logout">
+            <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+            <button type="submit" class="btn btn-secondary btn-sm">Đăng xuất</button>
+          </form>
+        <% } else { %>
+          <a class="btn btn-secondary btn-sm" href="/auth/login">Đăng nhập</a>
+          <a class="btn btn-primary btn-sm" href="/auth/register">Đăng ký</a>
+        <% } %>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="container main-content">

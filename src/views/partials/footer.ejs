@@ -1,0 +1,41 @@
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <h4>HomeDecor Studio — Release Candidate</h4>
+        <p>
+          Nền tảng thương mại điện tử nội thất B2C tích hợp Preview Your Space 2.5D,
+          áp dụng toàn bộ miền nghiệp vụ đã thẩm định (whole-VND BIGINT, FND-01/02, WP-GREEN-01A..06B).
+        </p>
+      </div>
+      <div>
+        <h4>Trạng thái minh bạch nghiệm thu</h4>
+        <p>
+          Hình ảnh hiển thị sử dụng sơ đồ kích thước Placeholder (<span class="mono">ODG-06: 0/47 COMMERCIAL_READY</span>).
+          Cổng PayOS chỉ chạy ở chế độ <span class="mono">SIMULATED_SANDBOX_ADAPTER</span>; không kích hoạt thanh toán thật.
+        </p>
+      </div>
+      <div>
+        <h4>Quyền riêng tư &amp; Bảo vệ dữ liệu</h4>
+        <p>
+          Tuân thủ ranh giới Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP: không lưu PII/ảnh upload trong bản phối preset,
+          không ghi mật khẩu/SĐT vào log hệ thống, AI Vision bị khóa (<span class="mono">ADR-PROD-06</span>).
+        </p>
+        <p>
+          <a href="/chinh-sach-bao-mat">Chính sách bảo mật</a> ·
+          <a href="/dieu-khoan">Điều khoản sử dụng</a> ·
+          <a href="/tra-cuu-don-hang">Tra cứu đơn hàng</a>
+        </p>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
+  <script src="/js/app.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
+  <% if (typeof loadStudioScript !== 'undefined' && loadStudioScript) { %>
+    <script src="/vendor/fabric.min.js"></script>
+    <script src="/js/studio.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
+  <% } %>
+</body>
+</html>

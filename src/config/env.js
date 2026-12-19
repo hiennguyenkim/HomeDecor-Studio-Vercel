@@ -1,0 +1,632 @@
+'use strict';
+
+const net = require('node:net');
+const { z } = require('zod');
+const { APP_TIMEZONE, MYSQL_SESSION_TIMEZONE } = require('./timezone');
+const { loadPublicCaPemFromFile, validatePublicCaPemContent } = require('./mysqlTls');
+
+const FORBIDDEN_DB_NAMES = new Set([
+  'mysql',
+  'information_schema',
+  'performance_schema',
+  'sys',
+  'homedecor_academic_demo',
+]);
+
+const SENSITIVE_ENV_KEYS = new Set([
+  'DB_PASSWORD',
+  'SESSION_SECRET',
+  'CSRF_SECRET',
+  'PAYOS_CLIENT_ID',
+  'PAYOS_API_KEY',
+  'PAYOS_CHECKSUM_KEY',
+  'PAYOS_WEBHOOK_SECRET',
+  'ENCRYPTION_KEY',
+  'METRICS_TOKEN',
+  'ADMIN_BOOTSTRAP_PASSWORD',
+]);
+
+function createBooleanSchema(defaultValue) {
+  return z.preprocess(
+    (val) => {
+      if (val === undefined || val === '') return defaultValue;
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'string') {
+        const lower = val.trim().toLowerCase();
+        if (lower === 'true' || lower === '1') return true;
+        if (lower === 'false' || lower === '0') return false;
+      }
+      return val;
+    },
+    z.boolean()
+  );
+}
+
+function createIntSchema(min, max, defaultValue) {
+  return z.preprocess(
+    (val) => {
+      if (val === undefined || val === '') return defaultValue;
+      if (typeof val === 'string' && !/^-?\d+$/.test(val.trim())) {
+        return Number.NaN;
+      }
+      return Number(val);
+    },
+    z.number().int().min(min).max(max)
+  );
+}
+
+function isValidExplicitProxyTarget(entry) {
+  if (!entry) return false;
+  if (entry === 'loopback') return true;
+
+  const slashIdx = entry.indexOf('/');
+  if (slashIdx === -1) {
+    return net.isIP(entry) !== 0;
+  }
+
+  const ipPart = entry.slice(0, slashIdx);
+  const prefixPart = entry.slice(slashIdx + 1);
+  if (!/^\d+$/.test(prefixPart)) return false;
+
+  const ipVersion = net.isIP(ipPart);
+  const prefix = Number(prefixPart);
+  if (ipVersion === 4) return prefix >= 1 && prefix <= 32;
+  if (ipVersion === 6) return prefix >= 1 && prefix <= 128;
+  return false;
+}
+
+function parseTrustProxyValue(rawVal) {
+  if (rawVal === undefined || rawVal === '' || rawVal === false) {
+    return { ok: true, value: false };
+  }
+  if (rawVal === true) {
+    return {
+      ok: false,
+      message: 'TRUST_PROXY=true is forbidden; use false, hop count 1..5, loopback, or explicit IP/CIDR allowlist',
+    };
+  }
+  if (typeof rawVal === 'number') {
+    if (Number.isInteger(rawVal) && rawVal >= 1 && rawVal <= 5) {
+      return { ok: true, value: rawVal };
+    }
+    return { ok: false, message: 'Numeric TRUST_PROXY hop count must be an integer between 1 and 5' };
+  }
+  if (typeof rawVal !== 'string') {
+    return { ok: false, message: 'Invalid TRUST_PROXY value type' };
+  }
+
+  const trimmed = rawVal.trim();
+  const lower = trimmed.toLowerCase();
+
+  if (lower === 'false' || lower === '0') return { ok: true, value: false };
+  if (lower === 'true' || lower === '*' || lower === 'all') {
+    return {
+      ok: false,
+      message: 'TRUST_PROXY=true or wildcard is forbidden; use false, hop count 1..5, loopback, or explicit IP/CIDR allowlist',
+    };
+  }
+  if (/^\d+$/.test(trimmed)) {
+    const hops = Number(trimmed);
+    if (hops >= 1 && hops <= 5) return { ok: true, value: hops };
+    return { ok: false, message: 'TRUST_PROXY hop count must be between 1 and 5' };
+  }
+
+  const parts = trimmed
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0 || parts.length > 20) {
+    return { ok: false, message: 'TRUST_PROXY allowlist must contain between 1 and 20 valid entries' };
+  }
+
+  for (const part of parts) {
+    if (!isValidExplicitProxyTarget(part.toLowerCase() === 'loopback' ? 'loopback' : part)) {
+      return {
+        ok: false,
+        message: 'TRUST_PROXY contains an invalid or wildcard proxy target (must be loopback or valid non-/0 IP/CIDR)',
+      };
+    }
+  }
+
+  const normalized = parts.map((p) => (p.toLowerCase() === 'loopback' ? 'loopback' : p));
+  return { ok: true, value: normalized.length === 1 ? normalized[0] : normalized };
+}
+
+const rawEnvSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    APP_NAME: z.string().trim().min(1).max(80).default('homedecor-studio-prod-rc'),
+    HOST: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .regex(/^[A-Za-z0-9.:-]+$/, 'HOST must be a valid hostname or IP address')
+      .default('127.0.0.1'),
+    APP_BASE_URL: z.string().trim().optional().default(''),
+    PORT: createIntSchema(0, 65535, 3100),
+    LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+    TRUST_PROXY: z.any().optional(),
+    TRUST_UPSTREAM_REQUEST_ID: createBooleanSchema(false),
+    SHUTDOWN_TIMEOUT_MS: createIntSchema(500, 60000, 10000),
+    REQUEST_BODY_LIMIT: z
+      .string()
+      .trim()
+      .regex(/^\d+(?:b|kb|mb)$/i, 'REQUEST_BODY_LIMIT must look like 100kb or 1mb')
+      .default('256kb'),
+    UPLOAD_REQUEST_BODY_LIMIT: z
+      .string()
+      .trim()
+      .regex(/^\d+(?:b|kb|mb)$/i, 'UPLOAD_REQUEST_BODY_LIMIT must look like 6mb or 8mb')
+      .default('8mb'),
+    PRIVATE_UPLOAD_DIR: z.string().trim().optional().default(''),
+
+    // Security & Session
+    SESSION_SECRET: z.string().min(32).default('dev-only-session-secret-change-in-production-32chars'),
+    SESSION_TTL_MS: createIntSchema(60000, 30 * 24 * 3600 * 1000, 24 * 3600 * 1000),
+    COOKIE_SECURE: createBooleanSchema(false),
+    RATE_LIMIT_ENABLED: createBooleanSchema(true),
+    METRICS_TOKEN: z.string().optional().default(''),
+
+    // Storage Driver: 'memory' (isolated automated/E2E adapter) or 'mysql' (MySQL 8.4 production repository)
+    STORAGE_DRIVER: z.enum(['memory', 'mysql']).default('memory'),
+    DB_ENABLED: createBooleanSchema(false),
+    DB_HOST: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9.:-]+$/, 'DB_HOST must be a valid hostname or IP address')
+      .default('127.0.0.1'),
+    DB_PORT: createIntSchema(1, 65535, 3306),
+    DB_DIALECT: z.enum(['mysql', 'tidb']).default('mysql'),
+    DB_USER: z.string().trim().optional().default(''),
+    DB_PASSWORD: z.string().optional().default(''),
+    DB_REQUIRE_SCHEMA: createBooleanSchema(false),
+    DB_NAME: z.string().trim().optional().default(''),
+    DB_CONNECTION_LIMIT: createIntSchema(1, 50, 10),
+    DB_QUEUE_LIMIT: createIntSchema(1, 100, 10),
+    DB_CONNECT_TIMEOUT_MS: createIntSchema(500, 30000, 3000),
+    DB_READINESS_TIMEOUT_MS: createIntSchema(200, 15000, 2000),
+    DB_SSL: createBooleanSchema(false),
+    DB_SSL_CA_PATH: z.string().trim().optional().default(''),
+    DB_SSL_CA_PEM: z.string().optional().default(''),
+    DB_SSL_CA_PEM_BASE64: z.string().trim().optional().default(''),
+    DB_SSL_VERIFY_IDENTITY: createBooleanSchema(true),
+    DB_SSL_REJECT_UNAUTHORIZED: createBooleanSchema(true),
+    DB_ALLOW_PUBLIC_KEY_RETRIEVAL: createBooleanSchema(false),
+
+    // Payment Gateway — defaults to 'simulated'; 'live' is fail-closed until PO/Finance signoff & live credentials exist
+    PAYOS_MODE: z.enum(['simulated', 'live']).default('simulated'),
+    PAYOS_LIVE_ENABLED: createBooleanSchema(false),
+    PAYOS_CLIENT_ID: z.string().trim().optional().default(''),
+    PAYOS_API_KEY: z.string().trim().optional().default(''),
+    PAYOS_CHECKSUM_KEY: z.string().trim().optional().default(''),
+    PAYOS_API_BASE_URL: z.string().trim().default('https://api-merchant.payos.vn'),
+    FINANCE_LIVE_SIGNOFF_REF: z.string().trim().optional().default(''),
+    PAYOS_WEBHOOK_SECRET: z.string().min(16).default('sandbox-payos-webhook-secret-local-only'),
+    MERCHANT_CONTRACT_LIMIT_VND: z
+      .string()
+      .trim()
+      .regex(/^[1-9][0-9]*$/, 'MERCHANT_CONTRACT_LIMIT_VND must be a positive integer string')
+      .default('500000000'),
+
+    // Reversible Governance Feature Flags (isolating unresolved PO decisions)
+    FEATURE_COMBO_CART: createBooleanSchema(true),
+    FEATURE_GUEST_CART_MERGE: createBooleanSchema(false),
+    FEATURE_ROOM_UPLOAD_VALIDATION: createBooleanSchema(true),
+    // ADR-04 / P1-02: Private room upload storage & preview stay strictly OFF by default until Legal/Security gate closes
+    FEATURE_PRIVATE_ROOM_UPLOAD: createBooleanSchema(false),
+    // ADR-PROD-06: Cloud AI Vision stays strictly deferred in Release 1
+    FEATURE_AI_VISION: z.literal(false).default(false),
+  })
+  .superRefine((data, ctx) => {
+    const tp = parseTrustProxyValue(data.TRUST_PROXY);
+    if (!tp.ok) {
+      ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: tp.message });
+    } else if (data.TRUST_UPSTREAM_REQUEST_ID) {
+      const hasExplicitProxyAllowlist =
+        typeof tp.value === 'string' || (Array.isArray(tp.value) && tp.value.length > 0);
+      if (!hasExplicitProxyAllowlist) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TRUST_UPSTREAM_REQUEST_ID'],
+          message:
+            'TRUST_UPSTREAM_REQUEST_ID=true requires TRUST_PROXY to be an explicit loopback or IP/CIDR proxy allowlist',
+        });
+      }
+    }
+
+    if (data.NODE_ENV === 'production') {
+      if (data.PORT === 0) {
+        ctx.addIssue({ code: 'custom', path: ['PORT'], message: 'PORT must be >= 1 in production' });
+      }
+      if (data.SESSION_SECRET === 'dev-only-session-secret-change-in-production-32chars') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['SESSION_SECRET'],
+          message: 'SESSION_SECRET must be explicitly provisioned in production',
+        });
+      }
+      if (!data.COOKIE_SECURE) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['COOKIE_SECURE'],
+          message: 'COOKIE_SECURE=true is mandatory in production',
+        });
+      }
+    }
+
+    if (data.DB_ALLOW_PUBLIC_KEY_RETRIEVAL) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DB_ALLOW_PUBLIC_KEY_RETRIEVAL'],
+        message: 'DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true is strictly forbidden (TLS-01 / GHSA-cc6q-ch5m-cffx)',
+      });
+    }
+
+    if (!data.DB_SSL_REJECT_UNAUTHORIZED) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DB_SSL_REJECT_UNAUTHORIZED'],
+        message: 'DB_SSL_REJECT_UNAUTHORIZED=false is strictly forbidden (TLS-01)',
+      });
+    }
+
+    const dbRequired = data.DB_ENABLED || data.STORAGE_DRIVER === 'mysql';
+    if (dbRequired) {
+      if (!data.DB_USER) {
+        ctx.addIssue({ code: 'custom', path: ['DB_USER'], message: 'DB_USER is required when DB is enabled' });
+      }
+      if (!data.DB_PASSWORD) {
+        ctx.addIssue({ code: 'custom', path: ['DB_PASSWORD'], message: 'DB_PASSWORD is required when DB is enabled' });
+      }
+      if ((data.DB_REQUIRE_SCHEMA || data.STORAGE_DRIVER === 'mysql') && !data.DB_NAME) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DB_NAME'],
+          message: 'DB_NAME is required when DB_REQUIRE_SCHEMA=true or STORAGE_DRIVER=mysql',
+        });
+      }
+
+      if (data.NODE_ENV === 'production') {
+        if (!data.DB_SSL) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['DB_SSL'],
+            message: 'DB_SSL=true is required in production when DB is enabled',
+          });
+        }
+        if (!data.DB_SSL_CA_PATH && !data.DB_SSL_CA_PEM && !data.DB_SSL_CA_PEM_BASE64) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['DB_SSL_CA_PATH'],
+            message:
+              'DB_SSL_CA_PATH, DB_SSL_CA_PEM, or DB_SSL_CA_PEM_BASE64 (public CA PEM) is required in production when DB is enabled',
+          });
+        }
+        if (!data.DB_SSL_VERIFY_IDENTITY) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['DB_SSL_VERIFY_IDENTITY'],
+            message: 'DB_SSL_VERIFY_IDENTITY=true is required in production',
+          });
+        }
+      }
+
+      if (data.DB_SSL_CA_PATH) {
+        try {
+          loadPublicCaPemFromFile(data.DB_SSL_CA_PATH);
+        } catch (err) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['DB_SSL_CA_PATH'],
+            message: err.message,
+          });
+        }
+      }
+      if (data.DB_SSL_CA_PEM) {
+        try {
+          validatePublicCaPemContent(data.DB_SSL_CA_PEM.replace(/\\n/g, '\n'));
+        } catch (err) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['DB_SSL_CA_PEM'],
+            message: err.message,
+          });
+        }
+      }
+      if (data.DB_SSL_CA_PEM_BASE64) {
+        try {
+          const decoded = Buffer.from(data.DB_SSL_CA_PEM_BASE64, 'base64').toString('utf8');
+          validatePublicCaPemContent(decoded);
+        } catch (err) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['DB_SSL_CA_PEM_BASE64'],
+            message: err.message,
+          });
+        }
+      }
+    }
+
+    if (data.APP_BASE_URL) {
+      let parsedBase;
+      try {
+        parsedBase = new URL(data.APP_BASE_URL);
+      } catch (_) {
+        parsedBase = null;
+      }
+      if (!parsedBase || (data.NODE_ENV === 'production' && parsedBase.protocol !== 'https:')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['APP_BASE_URL'],
+          message: 'APP_BASE_URL must be a valid URL (and HTTPS in production)',
+        });
+      }
+    }
+
+    if (data.PAYOS_MODE === 'live') {
+      if (
+        !data.PAYOS_LIVE_ENABLED ||
+        !data.FINANCE_LIVE_SIGNOFF_REF ||
+        !data.PAYOS_CLIENT_ID ||
+        !data.PAYOS_API_KEY ||
+        !data.PAYOS_CHECKSUM_KEY
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYOS_MODE'],
+          message:
+            'PAYOS_MODE=live is fail-closed until PAYOS_LIVE_ENABLED=true, FINANCE_LIVE_SIGNOFF_REF, and merchant credentials (PAYOS_CLIENT_ID, PAYOS_API_KEY, PAYOS_CHECKSUM_KEY) are provisioned',
+        });
+      }
+      if (data.PAYOS_API_BASE_URL !== 'https://api-merchant.payos.vn') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYOS_API_BASE_URL'],
+          message: 'PAYOS_API_BASE_URL must strictly match https://api-merchant.payos.vn',
+        });
+      }
+    }
+
+    if (data.DB_NAME) {
+      if (!/^[A-Za-z0-9_]{1,64}$/.test(data.DB_NAME)) {
+        ctx.addIssue({ code: 'custom', path: ['DB_NAME'], message: 'DB_NAME must match /^[A-Za-z0-9_]{1,64}$/' });
+      } else if (FORBIDDEN_DB_NAMES.has(data.DB_NAME.toLowerCase())) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DB_NAME'],
+          message: 'DB_NAME references a forbidden system or non-production schema',
+        });
+      }
+    }
+  });
+
+function deepFreeze(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  Object.freeze(obj);
+  for (const key of Object.keys(obj)) {
+    deepFreeze(obj[key]);
+  }
+  return obj;
+}
+
+class ConfigValidationError extends Error {
+  constructor(issues) {
+    const summary = issues.map((i) => `${i.field}: ${i.message}`).join('; ');
+    super(`Environment configuration validation failed: ${summary}`);
+    this.name = 'ConfigValidationError';
+    this.code = 'ENV_VALIDATION_FAILED';
+    this.issues = Object.freeze(issues.map((i) => Object.freeze({ ...i })));
+  }
+}
+
+function loadConfig(rawEnv = process.env) {
+  const input = {
+    NODE_ENV: rawEnv.NODE_ENV === '' ? undefined : rawEnv.NODE_ENV,
+    APP_NAME: rawEnv.APP_NAME === '' ? undefined : rawEnv.APP_NAME,
+    APP_BASE_URL: rawEnv.APP_BASE_URL,
+    HOST: rawEnv.HOST === '' ? undefined : rawEnv.HOST,
+    PORT: rawEnv.PORT,
+    LOG_LEVEL: rawEnv.LOG_LEVEL === '' ? undefined : rawEnv.LOG_LEVEL,
+    TRUST_PROXY: rawEnv.TRUST_PROXY,
+    TRUST_UPSTREAM_REQUEST_ID: rawEnv.TRUST_UPSTREAM_REQUEST_ID,
+    SHUTDOWN_TIMEOUT_MS: rawEnv.SHUTDOWN_TIMEOUT_MS,
+    REQUEST_BODY_LIMIT: rawEnv.REQUEST_BODY_LIMIT === '' ? undefined : rawEnv.REQUEST_BODY_LIMIT,
+    UPLOAD_REQUEST_BODY_LIMIT:
+      rawEnv.UPLOAD_REQUEST_BODY_LIMIT === '' ? undefined : rawEnv.UPLOAD_REQUEST_BODY_LIMIT,
+    PRIVATE_UPLOAD_DIR: rawEnv.PRIVATE_UPLOAD_DIR,
+    SESSION_SECRET: rawEnv.SESSION_SECRET === '' ? undefined : rawEnv.SESSION_SECRET,
+    SESSION_TTL_MS: rawEnv.SESSION_TTL_MS,
+    COOKIE_SECURE: rawEnv.COOKIE_SECURE,
+    RATE_LIMIT_ENABLED: rawEnv.RATE_LIMIT_ENABLED,
+    METRICS_TOKEN: rawEnv.METRICS_TOKEN,
+    STORAGE_DRIVER: rawEnv.STORAGE_DRIVER === '' ? undefined : rawEnv.STORAGE_DRIVER,
+    DB_ENABLED: rawEnv.DB_ENABLED,
+    DB_HOST: rawEnv.DB_HOST === '' ? undefined : rawEnv.DB_HOST,
+    DB_PORT: rawEnv.DB_PORT,
+    DB_DIALECT: rawEnv.DB_DIALECT === '' ? undefined : rawEnv.DB_DIALECT,
+    DB_USER: rawEnv.DB_USER,
+    DB_PASSWORD: rawEnv.DB_PASSWORD,
+    DB_REQUIRE_SCHEMA: rawEnv.DB_REQUIRE_SCHEMA,
+    DB_NAME: rawEnv.DB_NAME,
+    DB_CONNECTION_LIMIT: rawEnv.DB_CONNECTION_LIMIT,
+    DB_QUEUE_LIMIT: rawEnv.DB_QUEUE_LIMIT,
+    DB_CONNECT_TIMEOUT_MS: rawEnv.DB_CONNECT_TIMEOUT_MS,
+    DB_READINESS_TIMEOUT_MS: rawEnv.DB_READINESS_TIMEOUT_MS,
+    DB_SSL: rawEnv.DB_SSL,
+    DB_SSL_CA_PATH: rawEnv.DB_SSL_CA_PATH,
+    DB_SSL_CA_PEM: rawEnv.DB_SSL_CA_PEM,
+    DB_SSL_CA_PEM_BASE64: rawEnv.DB_SSL_CA_PEM_BASE64,
+    DB_SSL_VERIFY_IDENTITY: rawEnv.DB_SSL_VERIFY_IDENTITY,
+    DB_SSL_REJECT_UNAUTHORIZED: rawEnv.DB_SSL_REJECT_UNAUTHORIZED,
+    DB_ALLOW_PUBLIC_KEY_RETRIEVAL: rawEnv.DB_ALLOW_PUBLIC_KEY_RETRIEVAL,
+    PAYOS_MODE: rawEnv.PAYOS_MODE === '' ? undefined : rawEnv.PAYOS_MODE,
+    PAYOS_LIVE_ENABLED: rawEnv.PAYOS_LIVE_ENABLED,
+    PAYOS_CLIENT_ID: rawEnv.PAYOS_CLIENT_ID,
+    PAYOS_API_KEY: rawEnv.PAYOS_API_KEY,
+    PAYOS_CHECKSUM_KEY: rawEnv.PAYOS_CHECKSUM_KEY,
+    PAYOS_API_BASE_URL: rawEnv.PAYOS_API_BASE_URL === '' ? undefined : rawEnv.PAYOS_API_BASE_URL,
+    FINANCE_LIVE_SIGNOFF_REF: rawEnv.FINANCE_LIVE_SIGNOFF_REF,
+    PAYOS_WEBHOOK_SECRET: rawEnv.PAYOS_WEBHOOK_SECRET === '' ? undefined : rawEnv.PAYOS_WEBHOOK_SECRET,
+    MERCHANT_CONTRACT_LIMIT_VND:
+      rawEnv.MERCHANT_CONTRACT_LIMIT_VND === '' ? undefined : rawEnv.MERCHANT_CONTRACT_LIMIT_VND,
+    FEATURE_COMBO_CART: rawEnv.FEATURE_COMBO_CART,
+    FEATURE_GUEST_CART_MERGE: rawEnv.FEATURE_GUEST_CART_MERGE,
+    FEATURE_ROOM_UPLOAD_VALIDATION: rawEnv.FEATURE_ROOM_UPLOAD_VALIDATION,
+    FEATURE_PRIVATE_ROOM_UPLOAD: rawEnv.FEATURE_PRIVATE_ROOM_UPLOAD,
+    FEATURE_AI_VISION:
+      rawEnv.FEATURE_AI_VISION === undefined || rawEnv.FEATURE_AI_VISION === ''
+        ? false
+        : rawEnv.FEATURE_AI_VISION === 'false' || rawEnv.FEATURE_AI_VISION === false
+          ? false
+          : rawEnv.FEATURE_AI_VISION,
+  };
+
+  const result = rawEnvSchema.safeParse(input);
+  if (!result.success) {
+    const issues = result.error.issues.map((issue) => {
+      const field = issue.path.length > 0 ? issue.path.join('.') : 'ENV';
+      const safeMessage = SENSITIVE_ENV_KEYS.has(field)
+        ? `${field} failed validation (value redacted)`
+        : issue.message;
+      return { field, message: safeMessage };
+    });
+    throw new ConfigValidationError(issues);
+  }
+
+  const parsed = result.data;
+  const trustProxy = parseTrustProxyValue(parsed.TRUST_PROXY).value;
+  const dbEnabled = parsed.DB_ENABLED || parsed.STORAGE_DRIVER === 'mysql';
+  const sslCaPem = !dbEnabled
+    ? null
+    : parsed.DB_SSL_CA_PEM
+      ? validatePublicCaPemContent(parsed.DB_SSL_CA_PEM.replace(/\\n/g, '\n'))
+      : parsed.DB_SSL_CA_PEM_BASE64
+        ? validatePublicCaPemContent(Buffer.from(parsed.DB_SSL_CA_PEM_BASE64, 'base64').toString('utf8'))
+        : parsed.DB_SSL_CA_PATH
+          ? loadPublicCaPemFromFile(parsed.DB_SSL_CA_PATH)
+          : null;
+
+  return deepFreeze({
+    nodeEnv: parsed.NODE_ENV,
+    appName: parsed.APP_NAME,
+    timezone: APP_TIMEZONE,
+    server: {
+      host: parsed.HOST,
+      port: parsed.PORT,
+      appBaseUrl: parsed.APP_BASE_URL ? parsed.APP_BASE_URL.replace(/\/+$/, '') : null,
+      trustProxy,
+      trustUpstreamRequestId: parsed.TRUST_UPSTREAM_REQUEST_ID,
+      shutdownTimeoutMs: parsed.SHUTDOWN_TIMEOUT_MS,
+      requestBodyLimit: parsed.REQUEST_BODY_LIMIT,
+      uploadRequestBodyLimit: parsed.UPLOAD_REQUEST_BODY_LIMIT,
+      privateUploadDir: parsed.PRIVATE_UPLOAD_DIR || null,
+      cookieSecure: parsed.COOKIE_SECURE,
+      rateLimitEnabled: parsed.RATE_LIMIT_ENABLED,
+      metricsToken: parsed.METRICS_TOKEN || null,
+    },
+    security: {
+      sessionSecret: parsed.SESSION_SECRET,
+      sessionTtlMs: parsed.SESSION_TTL_MS,
+    },
+    logging: {
+      level: parsed.LOG_LEVEL,
+    },
+    storage: {
+      driver: parsed.STORAGE_DRIVER,
+    },
+    db: {
+      enabled: dbEnabled,
+      host: parsed.DB_HOST,
+      port: parsed.DB_PORT,
+      dialect: parsed.DB_DIALECT,
+      user: parsed.DB_USER,
+      password: parsed.DB_PASSWORD,
+      requireSchema: parsed.DB_REQUIRE_SCHEMA || parsed.STORAGE_DRIVER === 'mysql',
+      database: parsed.DB_NAME || null,
+      connectionLimit: parsed.DB_CONNECTION_LIMIT,
+      queueLimit: parsed.DB_QUEUE_LIMIT,
+      connectTimeoutMs: parsed.DB_CONNECT_TIMEOUT_MS,
+      readinessTimeoutMs: parsed.DB_READINESS_TIMEOUT_MS,
+      ssl: parsed.DB_SSL,
+      sslCaPath: parsed.DB_SSL_CA_PATH || null,
+      sslCaPem,
+      sslVerifyIdentity: parsed.DB_SSL_VERIFY_IDENTITY,
+      configuredSessionTimezone: MYSQL_SESSION_TIMEZONE,
+    },
+    payments: {
+      payosMode: parsed.PAYOS_MODE,
+      payosLiveEnabled: parsed.PAYOS_LIVE_ENABLED,
+      payosClientId: parsed.PAYOS_CLIENT_ID || null,
+      payosApiKey: parsed.PAYOS_API_KEY || null,
+      payosChecksumKey: parsed.PAYOS_CHECKSUM_KEY || null,
+      payosApiBaseUrl: parsed.PAYOS_API_BASE_URL,
+      financeLiveSignoffRef: parsed.FINANCE_LIVE_SIGNOFF_REF || null,
+      payosWebhookSecret: parsed.PAYOS_WEBHOOK_SECRET,
+      merchantContractLimitVnd: BigInt(parsed.MERCHANT_CONTRACT_LIMIT_VND),
+    },
+    features: {
+      comboCart: parsed.FEATURE_COMBO_CART,
+      guestCartMerge: parsed.FEATURE_GUEST_CART_MERGE,
+      roomUploadValidation: parsed.FEATURE_ROOM_UPLOAD_VALIDATION,
+      privateRoomUpload: parsed.FEATURE_PRIVATE_ROOM_UPLOAD,
+      aiVision: false,
+    },
+  });
+}
+
+function sanitizeConfigForLog(config) {
+  return {
+    nodeEnv: config.nodeEnv,
+    appName: config.appName,
+    timezone: config.timezone,
+    server: {
+      ...config.server,
+      metricsToken: config.server.metricsToken ? '[REDACTED]' : null,
+    },
+    security: {
+      sessionSecret: '[REDACTED]',
+      sessionTtlMs: config.security.sessionTtlMs,
+    },
+    logging: { ...config.logging },
+    storage: { ...config.storage },
+    db: {
+      enabled: config.db.enabled,
+      host: config.db.host,
+      port: config.db.port,
+      dialect: config.db.dialect,
+      user: config.db.user ? '[REDACTED]' : '',
+      password: config.db.password ? '[REDACTED]' : '',
+      requireSchema: config.db.requireSchema,
+      database: config.db.database,
+      connectionLimit: config.db.connectionLimit,
+      queueLimit: config.db.queueLimit,
+      connectTimeoutMs: config.db.connectTimeoutMs,
+      readinessTimeoutMs: config.db.readinessTimeoutMs,
+      ssl: config.db.ssl,
+      sslCaConfigured: Boolean(config.db.sslCaPath || config.db.sslCaPem),
+      sslVerifyIdentity: config.db.sslVerifyIdentity,
+      configuredSessionTimezone: config.db.configuredSessionTimezone,
+    },
+    payments: {
+      payosMode: config.payments.payosMode,
+      payosLiveEnabled: config.payments.payosLiveEnabled,
+      payosLiveCredentialsConfigured: Boolean(
+        config.payments.payosClientId && config.payments.payosApiKey && config.payments.payosChecksumKey
+      ),
+      financeLiveSignoffRef: config.payments.financeLiveSignoffRef || null,
+      payosWebhookSecret: '[REDACTED]',
+      merchantContractLimitVnd: config.payments.merchantContractLimitVnd.toString(10),
+    },
+    features: { ...config.features },
+  };
+}
+
+module.exports = Object.freeze({
+  FORBIDDEN_DB_NAMES,
+  ConfigValidationError,
+  parseTrustProxyValue,
+  loadConfig,
+  sanitizeConfigForLog,
+});

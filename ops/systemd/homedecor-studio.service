@@ -1,0 +1,40 @@
+[Unit]
+Description=HomeDecor Studio B2C E-Commerce & Preview Studio (Node.js MVC Monolith)
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=homedecor
+Group=homedecor
+WorkingDirectory=/opt/homedecor-studio
+Environment=NODE_ENV=production
+Environment=TZ=Asia/Ho_Chi_Minh
+Environment=PRIVATE_UPLOAD_DIR=/var/lib/homedecor-studio/temp_rooms
+EnvironmentFile=-/etc/homedecor-studio/production.env
+ExecStart=/usr/bin/node /opt/homedecor-studio/src/server.js
+
+# Graceful Linux POSIX SIGTERM delivery with bounded 15s drain budget (> SHUTDOWN_TIMEOUT_MS=10000)
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=15
+
+Restart=on-failure
+RestartSec=3
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=homedecor-studio homedecor-studio/temp_rooms
+ReadOnlyPaths=/opt/homedecor-studio
+ReadWritePaths=/var/lib/homedecor-studio/temp_rooms
+LimitNOFILE=65536
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=homedecor-studio
+
+[Install]
+WantedBy=multi-user.target

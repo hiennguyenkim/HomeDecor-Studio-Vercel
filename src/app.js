@@ -1,0 +1,174 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const express = require('express');
+const helmet = require('helmet');
+const { createCorrelationIdMiddleware } = require('./middlewares/correlationId');
+const { createRequestLoggerMiddleware } = require('./middlewares/requestLogger');
+const { createSessionMiddleware } = require('./middlewares/sessionMiddleware');
+const { createCsrfMiddleware } = require('./middlewares/csrfMiddleware');
+const { notFoundHandler, createErrorHandler } = require('./middlewares/errorHandler');
+const { createHealthController } = require('./controllers/healthController');
+const { createApiController } = require('./controllers/apiController');
+const { createWebController } = require('./controllers/webController');
+const { createRouter } = require('./routes');
+
+function createApp({
+  config,
+  logger,
+  metrics,
+  repository,
+  mysqlReadinessService,
+  services,
+  runtimeState,
+  onBeforeErrorHandlers,
+}) {
+  const app = express();
+
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.server.trustProxy);
+  app.set('views', path.join(__dirname, 'views'));
+  app.set('view engine', 'ejs');
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'"],
+          imgSrc: ["'self'", 'data:'],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+        },
+      },
+      crossOriginEmbedderPolicy: false,
+    })
+  );
+
+  app.use(
+    createCorrelationIdMiddleware(logger, {
+      trustUpstreamRequestId: config.server.trustUpstreamRequestId,
+    })
+  );
+  app.use(createRequestLoggerMiddleware());
+
+  // Record HTTP latency & status metrics cleanly on response finish
+  app.use((req, res, next) => {
+    const startNs = process.hrtime.bigint();
+    res.on('finish', () => {
+      if (metrics) {
+        const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6;
+        metrics.recordHttpRequest({ statusCode: res.statusCode, durationMs });
+      }
+    });
+    next();
+  });
+
+  const staticRoot = path.join(__dirname, 'public');
+  const assetVersionHash = crypto.createHash('sha256');
+  for (const rel of ['css/studio.css', 'js/app.js', 'js/studio.js']) {
+    const abs = path.join(staticRoot, rel);
+    if (fs.existsSync(abs)) {
+      assetVersionHash.update(rel);
+      assetVersionHash.update(fs.readFileSync(abs));
+    }
+  }
+  const assetVersion = assetVersionHash.digest('hex').slice(0, 10);
+
+  const staticMiddleware = express.static(staticRoot, { etag: true, maxAge: '1h' });
+  app.use((req, res, next) => {
+    const origEnd = res.end;
+    res.end = function markStaticEnd(...args) {
+      if (!req.route && res.statusCode < 400) {
+        res.locals.isStaticAsset = true;
+      }
+      return origEnd.apply(this, args);
+    };
+    staticMiddleware(req, res, (err) => {
+      res.end = origEnd;
+      next(err);
+    });
+  });
+
+  app.get('/favicon.ico', (_req, res) => {
+    res.locals.isStaticAsset = true;
+    res.set('Cache-Control', 'public, max-age=86400');
+    return res.status(204).end();
+  });
+
+  // ADR-01: Serve pinned Fabric.js 7.4.0 bundle strictly from 'self' (CSP-compliant, zero CDN)
+  const fabricDistPath = path.join(__dirname, '..', 'node_modules', 'fabric', 'dist', 'index.min.js');
+  app.get('/vendor/fabric.min.js', (_req, res) => {
+    res.locals.isStaticAsset = true;
+    res.set('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(fabricDistPath);
+  });
+
+  // Route-scoped JSON body parser: 8MB strictly for room image upload validation/storage (decoded image still capped at 5,000,000B),
+  // 256KB default for all other routes. Preserves exact raw JSON body for PayOS HMAC-SHA256 webhook verification.
+  const uploadJsonParser = express.json({ limit: config.server.uploadRequestBodyLimit });
+  const defaultJsonParser = express.json({
+    limit: config.server.requestBodyLimit,
+    verify: (req, _res, buf) => {
+      if (req.originalUrl && req.originalUrl.startsWith('/api/v1/webhooks/')) {
+        req.rawBody = buf.toString('utf8');
+      }
+    },
+  });
+  app.use((req, res, next) => {
+    const p = req.path || '';
+    if (p === '/api/v1/studio/upload-validate' || p === '/api/v1/studio/rooms/upload') {
+      return uploadJsonParser(req, res, next);
+    }
+    return defaultJsonParser(req, res, next);
+  });
+  app.use(express.urlencoded({ extended: false, limit: config.server.requestBodyLimit }));
+
+  app.use((_req, res, next) => {
+    res.locals.isProduction = config.nodeEnv === 'production';
+    res.locals.cartCount = 0;
+    res.locals.assetVersion = assetVersion;
+    next();
+  });
+
+  app.use(createSessionMiddleware({ repository, config }));
+  app.use(createCsrfMiddleware({ metrics }));
+
+  const healthController = createHealthController({
+    config,
+    mysqlReadinessService,
+    runtimeState,
+    metrics,
+    repository,
+  });
+
+  const apiController = createApiController({
+    ...services,
+    config,
+  });
+
+  const webController = createWebController({
+    ...services,
+    config,
+  });
+
+  app.use('/', createRouter({ healthController, apiController, webController, config, metrics }));
+
+  if (typeof onBeforeErrorHandlers === 'function') {
+    onBeforeErrorHandlers(app);
+  }
+
+  app.use(notFoundHandler);
+  app.use(createErrorHandler({ logger, appName: config.appName, cartService: services.cartService }));
+
+  return app;
+}
+
+module.exports = Object.freeze({
+  createApp,
+});

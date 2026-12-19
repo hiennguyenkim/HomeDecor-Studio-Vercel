@@ -1,0 +1,51 @@
+<%- include('partials/header', { title, cartCount }) %>
+
+<h1>Tra cứu đơn hàng</h1>
+<p class="lead">Nhập mã đơn hàng (ví dụ <span class="mono">HDS-20261218-XXXXXX</span>) thuộc tài khoản đang đăng nhập để xem trạng thái và mã vận đơn.</p>
+
+<% if (!currentUser) { %>
+  <div class="alert alert-info">
+    <strong>Bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15 / LF-A04):</strong>
+    Để bảo vệ số điện thoại và địa chỉ giao hàng, chức năng tra cứu chi tiết yêu cầu đăng nhập đúng chủ sở hữu đơn hàng.
+    <div class="card-actions">
+      <a class="btn btn-primary" href="/auth/login">Đăng nhập để tra cứu đơn hàng</a>
+    </div>
+  </div>
+<% } else { %>
+  <form class="card form-grid" method="get" action="/tra-cuu-don-hang">
+    <div class="field">
+      <label for="lookup-order-code">Mã đơn hàng</label>
+      <input id="lookup-order-code" class="input mono" type="text" name="orderCode" required value="<%= lookupQuery || '' %>" placeholder="HDS-YYYYMMDD-XXXXXX">
+    </div>
+    <div class="field">
+      <button type="submit" class="btn btn-primary">Tra cứu</button>
+    </div>
+  </form>
+
+  <% if (lookupError) { %>
+    <div class="alert alert-danger" role="alert"><%= lookupError %></div>
+  <% } %>
+
+  <% if (foundBundle) { %>
+    <section class="section card">
+      <div class="card-meta-row">
+        <span class="badge badge-dark mono"><%= foundBundle.order.orderCode %></span>
+        <span class="badge <%= foundBundle.order.status === 'COMPLETED' || foundBundle.order.status === 'PAID' ? 'badge-sage' : foundBundle.order.status === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>">
+          <%= foundBundle.order.status %>
+        </span>
+      </div>
+      <h2>Kết quả tra cứu</h2>
+      <ul>
+        <li>Phương thức thanh toán: <strong><%= foundBundle.order.paymentMethod %></strong> (<%= foundBundle.payment ? foundBundle.payment.status : 'N/A' %>)</li>
+        <li>Tổng thanh toán: <strong><%= foundBundle.order.finalAmountFormatted %></strong></li>
+        <li>Mã vận đơn: <strong class="mono"><%= foundBundle.order.trackingCode || 'Chưa phát sinh vận đơn' %></strong></li>
+        <li>Ngày tạo (+07:00): <span class="mono"><%= foundBundle.order.createdAt %></span></li>
+      </ul>
+      <div class="card-actions">
+        <a class="btn btn-primary btn-sm" href="/orders/<%= encodeURIComponent(foundBundle.order.id) %>">Xem chi tiết &amp; Lịch sử trạng thái</a>
+      </div>
+    </section>
+  <% } %>
+<% } %>
+
+<%- include('partials/footer') %>
