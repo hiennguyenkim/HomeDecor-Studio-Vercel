@@ -34,11 +34,17 @@
       <select id="paymentMethod" class="select" name="paymentMethod">
         <option value="COD">Thanh toán khi nhận hàng (COD)</option>
         <option value="PAYOS">PayOS Chuyển khoản QR — CHẾ ĐỘ MÔ PHỎNG (<%= payosMode %>, TTL 15 phút)</option>
+        <% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>
+          <option value="BANK_TRANSFER_QR">Chuyển khoản ngân hàng VietQR (DEMO — KHÔNG CHUYỂN TIỀN THẬT, TTL 15 phút)</option>
+        <% } %>
       </select>
     </div>
 
     <div class="alert alert-warning">
       <strong>Lưu ý kiểm thử:</strong> Khóa chống trùng đơn <span class="mono"><%= idempotencyKey %></span> được gắn tự động cho phiên đặt hàng này (EDR-112). PayOS chỉ chạy ở chế độ mô phỏng (<span class="mono">SIMULATED_SANDBOX_ADAPTER</span>).
+      <% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>
+        Mã VietQR chỉ là hướng dẫn thanh toán, không bao giờ tự chuyển đơn sang <span class="mono">PAID</span> nếu chưa đối soát hợp lệ (KHÔNG chuyển tiền thật).
+      <% } %>
     </div>
 
     <button type="submit" class="btn btn-primary">Xác nhận đặt hàng (<%= cart.finalTotalFormatted %>)</button>

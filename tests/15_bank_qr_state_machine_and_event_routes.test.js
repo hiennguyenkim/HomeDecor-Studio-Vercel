@@ -145,10 +145,12 @@ describe('15 — HDS-VERCEL-FREE-01 (BANK_TRANSFER_QR State Machine, Event-Drive
     }
   });
 
-  it('15.4 TiDB 003 includes candidate DB-level CHECK XOR constraint alongside 0 CREATE TRIGGER statements', () => {
+  it('15.4 TiDB 003 includes candidate DB-level CHECK XOR constraint alongside 0 CREATE TRIGGER statements (no literal \\r\\n)', () => {
     const sql = fs.readFileSync(path.join(ROOT, 'database/tidb/003_preview_outbox_audit_assets.sql'), 'utf8');
+    assert.equal(sql.includes('\\r\\n'), false, 'database/tidb/003 must not contain literal escaped \\r\\n');
     const codeLines = sql.split(/\r?\n/).filter((l) => !l.trim().startsWith('--'));
     assert.equal(codeLines.some((l) => /CREATE\s+TRIGGER/i.test(l)), false);
+    assert.equal(sql.includes('trg_uploaded_rooms_bu_xor') && !codeLines.some((l) => /trg_uploaded_rooms_bu_xor/i.test(l)), true);
     assert.equal(codeLines.some((l) => /chk_uploaded_rooms_xor/i.test(l)), true);
   });
 });

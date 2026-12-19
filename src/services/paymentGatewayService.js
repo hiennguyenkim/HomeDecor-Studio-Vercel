@@ -8,6 +8,10 @@ const {
   signPayOsPaymentWebhookData,
   verifyPayOsWebhookEnvelope,
 } = require('../infra/payosLiveAdapter');
+const { createBankTransferPaymentIntent } = require('../domain/vietQrAndBankRef');
+const { parseAndVerifyBankWebhook } = require('../infra/bankWebhookAdapter');
+const { parseGmailBankNotification } = require('../infra/gmailReconciliationAdapter');
+const { createUnifiedPaymentVerificationEngine } = require('./unifiedPaymentVerificationEngine');
 const { ORDER_STATUSES, PAYMENT_METHODS, evaluateOrderTransition } = require('../domain/orderStateMachine');
 const { INVENTORY_LOG_REASONS, evaluateInventoryRestoreDecision } = require('../domain/inventoryDecision');
 const { formatUtcPlus7Iso } = require('../config/timezone');
@@ -93,6 +97,24 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
    * Zero-DDL safety rule: MySQL `payments` table currently lacks PAYOS_LIVE ENUM & payment link columns (BLK-06),
    * so PAYOS_MODE=live + STORAGE_DRIVER=mysql fails closed with ZERO_DDL_PAYMENTS_SCHEMA_LIMITATION.
    */
+  function buildBankVerificationEngine() {
+    const bankQrBin = config && config.payments ? config.payments.bankQrBin : null;
+    const bankQrAccountNumber = config && config.payments ? config.payments.bankQrAccountNumber : null;
+    if (!bankQrBin || !bankQrAccountNumber) {
+      throw new AppError('BANK_QR_BIN and BANK_QR_ACCOUNT_NUMBER are required (fail-closed)', {
+        statusCode: 503,
+        code: 'BANK_QR_NOT_CONFIGURED',
+        publicMessage: 'Thông tin tài khoản nhận VietQR chưa được cấu hình.',
+      });
+    }
+    return createUnifiedPaymentVerificationEngine({
+      store: repository,
+      expectedBankBin: bankQrBin,
+      expectedAccountNumber: bankQrAccountNumber,
+      logger,
+    });
+  }
+
   async function prepareCheckoutPayment({
     orderId,
     orderCode,
@@ -102,6 +124,64 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
     returnUrl = null,
     cancelUrl = null,
   }) {
+    if (paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR) {
+      if (!config || !config.features || config.features.bankTransferQr !== true) {
+        throw new AppError('BANK_TRANSFER_QR is disabled by feature flag', {
+          statusCode: 503,
+          code: 'BANK_TRANSFER_QR_DISABLED',
+          publicMessage: 'Phương thức chuyển khoản VietQR hiện đang tắt.',
+        });
+      }
+      const bankQrBin = config.payments && config.payments.bankQrBin;
+      const bankQrAccountNumber = config.payments && config.payments.bankQrAccountNumber;
+      if (!bankQrBin || !bankQrAccountNumber) {
+        throw new AppError('BANK_QR_BIN and BANK_QR_ACCOUNT_NUMBER are required (fail-closed)', {
+          statusCode: 503,
+          code: 'BANK_QR_NOT_CONFIGURED',
+          publicMessage: 'Tài khoản nhận chuyển khoản VietQR chưa được cấu hình.',
+        });
+      }
+      const now = formatUtcPlus7Iso(new Date());
+      const expiresMs = expiresAt ? Date.parse(expiresAt) : Date.now() + 15 * 60 * 1000;
+      const intent = createBankTransferPaymentIntent({
+        orderId,
+        amountVnd,
+        bankBin: bankQrBin,
+        accountNumber: bankQrAccountNumber,
+        ttlMs: Math.max(60 * 1000, expiresMs - Date.now()),
+      });
+      return {
+        id: crypto.randomUUID(),
+        orderId,
+        method: PAYMENT_METHODS.BANK_TRANSFER_QR,
+        providerMode: 'BANK_QR_AUTO',
+        status: 'PENDING',
+        amountVnd: String(amountVnd),
+        expectedAmountVnd: String(amountVnd),
+        refundAmountVnd: null,
+        transactionId: null,
+        refundTransactionId: null,
+        paymentReference: intent.paymentReference,
+        qrCode: intent.qrPayload,
+        qrPayload: intent.qrPayload,
+        bankBin: intent.bankBin,
+        beneficiaryAccountMasked: intent.beneficiaryAccountMasked,
+        reconciliationSource: 'NONE',
+        providerSequence: 0,
+        providerEventAt: null,
+        paidAt: null,
+        checkoutUrl: null,
+        expiresAt: expiresAt || intent.expiresAtIso,
+        expiresAtMs: expiresAt ? Date.parse(expiresAt) : intent.expiresAtMs,
+        qualificationNotice:
+          config.nodeEnv === 'production'
+            ? 'BANK_QR_PENDING_AUTHORIZED_OWNER_VERIFICATION'
+            : 'BANK_QR_DEMO_SYNTHETIC_ONLY',
+        createdAt: now,
+        updatedAt: now,
+      };
+    }
+
     const baseRecord = createInitialPaymentRecord({
       orderId,
       orderCode,
@@ -1045,6 +1125,85 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
     });
   }
 
+  async function processBankWebhookEvent({ rawBody, signatureHeader, correlationId = null, nowMs = Date.now() }) {
+    const webhookSecret = config && config.payments ? config.payments.bankWebhookSecret : null;
+    if (!webhookSecret) {
+      throw new AppError('Bank webhook endpoint is disabled (BANK_WEBHOOK_SECRET not configured)', {
+        statusCode: 503,
+        code: 'BANK_WEBHOOK_DISABLED',
+        publicMessage: 'Kênh nhận biến động ngân hàng chưa được cấu hình.',
+      });
+    }
+    let normalized;
+    try {
+      normalized = parseAndVerifyBankWebhook({
+        rawBody,
+        signatureHeader,
+        webhookSecret,
+        expectedBankBin: (config.payments && config.payments.bankQrBin) || '',
+      });
+    } catch (err) {
+      throw new AppError(err.message, {
+        statusCode: err.statusCode || 400,
+        code: err.code || 'BANK_WEBHOOK_ERROR',
+        publicMessage: err.message,
+      });
+    }
+
+    if (!config.features || config.features.bankTransferQr !== true) {
+      return {
+        accepted: false,
+        queued: false,
+        reason: 'FEATURE_BANK_TRANSFER_QR_OFF_PENDING_MIGRATION_004',
+        sourceEventId: normalized.sourceEventId,
+        direction: normalized.direction,
+      };
+    }
+
+    const engine = buildBankVerificationEngine();
+    return engine.processNormalizedEvent(normalized, { nowMs, correlationId });
+  }
+
+  async function processGmailNotificationMessage({
+    message,
+    parserId = null,
+    trustedSenders = null,
+    correlationId = null,
+    nowMs = Date.now(),
+  }) {
+    if (!config.features || config.features.bankTransferQr !== true) {
+      throw new AppError('BANK_TRANSFER_QR is disabled by feature flag', {
+        statusCode: 503,
+        code: 'BANK_TRANSFER_QR_DISABLED',
+        publicMessage: 'Đối soát email ngân hàng đang tắt.',
+      });
+    }
+    const engine = buildBankVerificationEngine();
+    const effectiveSenders = Array.isArray(trustedSenders)
+      ? trustedSenders
+      : (config.payments && config.payments.bankEmailTrustedSenders) || [];
+    const effectiveParser =
+      parserId || (config.payments && config.payments.bankEmailParserId) || 'generic_vn_bank@v1';
+
+    let normalized;
+    try {
+      normalized = parseGmailBankNotification({
+        message,
+        trustedSenders: effectiveSenders,
+        expectedBankBin: config.payments.bankQrBin,
+        expectedAccountNumber: config.payments.bankQrAccountNumber,
+        parserId: effectiveParser,
+      });
+    } catch (err) {
+      throw new AppError(err.message, {
+        statusCode: 400,
+        code: err.code || 'GMAIL_NOTIFICATION_INVALID',
+        publicMessage: err.message,
+      });
+    }
+    return engine.processNormalizedEvent(normalized, { nowMs, correlationId });
+  }
+
   return Object.freeze({
     providerQualificationTag,
     derivePayOsNumericOrderCode,
@@ -1056,6 +1215,8 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
     signOfficialWebhookData,
     processPayOsWebhook,
     processPayOsOfficialWebhook,
+    processBankWebhookEvent,
+    processGmailNotificationMessage,
   });
 }
 

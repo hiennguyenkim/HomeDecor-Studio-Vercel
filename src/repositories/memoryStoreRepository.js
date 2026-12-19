@@ -45,6 +45,7 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
       orderItems: new Map(), // orderId -> Array<orderItem>
       payments: new Map(), // orderId -> payment
       webhookEvents: new Map(), // webhookEventId -> event
+      bankNotifications: new Map(), // sourceEventId -> normalized bank notification (migration 004 ledger)
       inventoryLogs: [],
       roomDrafts: new Map(), // id -> draft
       uploadedRooms: new Map(), // id -> record
@@ -100,7 +101,7 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
   const activeWorkerLocks = new Set();
 
   function makeDao(targetState) {
-    return {
+    const dao = {
       // --- Users & Consent ---
       async findUserByEmail(email) {
         const lower = String(email || '').trim().toLowerCase();
@@ -742,6 +743,108 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
           .map(cloneDeep);
       },
 
+      // --- Bank Transfer QR & Unified Payment Verification Engine Contract (Draft Migration 004) ---
+      async findBankNotificationBySourceEventId(sourceEventId) {
+        const rec = targetState.bankNotifications.get(String(sourceEventId || ''));
+        return rec ? cloneDeep(rec) : null;
+      },
+      async findAppliedBankTransactionById(bankTransactionId) {
+        const clean = String(bankTransactionId || '').trim().toUpperCase();
+        if (!clean) return null;
+        for (const rec of targetState.bankNotifications.values()) {
+          if (rec.bankTransactionId && String(rec.bankTransactionId).toUpperCase() === clean && rec.outcome === 'APPLIED') {
+            return cloneDeep(rec);
+          }
+        }
+        return null;
+      },
+      async findPaymentIntentByReference(paymentReference) {
+        const clean = String(paymentReference || '').trim().toUpperCase();
+        if (!clean) return null;
+        for (const [orderId, payment] of targetState.payments.entries()) {
+          if (payment.paymentReference && String(payment.paymentReference).toUpperCase() === clean) {
+            const order = targetState.orders.get(orderId);
+            if (!order) return null;
+            return {
+              order: cloneDeep(order),
+              payment: cloneDeep(payment),
+            };
+          }
+        }
+        return null;
+      },
+      async recordBankNotification(notification) {
+        const key = String(notification.sourceEventId);
+        if (targetState.bankNotifications.has(key)) {
+          return { inserted: false, existing: cloneDeep(targetState.bankNotifications.get(key)) };
+        }
+        // Strict field whitelist — NEVER stores raw email HTML/body or full account numbers
+        const rec = {
+          sourceEventId: key,
+          source: notification.source,
+          bankTransactionId: notification.bankTransactionId ? String(notification.bankTransactionId).trim().toUpperCase() : null,
+          direction: notification.direction || 'UNKNOWN',
+          amountVnd: notification.amountVnd ? String(notification.amountVnd) : null,
+          paymentReference: notification.paymentReference ? String(notification.paymentReference).trim().toUpperCase() : null,
+          recipientAccountHash: notification.recipientAccountHash || null,
+          senderTrusted: Boolean(notification.senderTrusted),
+          payloadHash: notification.payloadHash || null,
+          outcome: notification.outcome,
+          orderId: notification.orderId || null,
+          occurredAtIso: notification.occurredAtIso || null,
+          receivedAt: formatUtcPlus7Iso(new Date()),
+        };
+        targetState.bankNotifications.set(key, rec);
+        return { inserted: true, record: cloneDeep(rec) };
+      },
+      async listBankNotifications({ outcome = null } = {}) {
+        return Array.from(targetState.bankNotifications.values())
+          .filter((n) => !outcome || n.outcome === outcome)
+          .sort((a, b) => (a.receivedAt > b.receivedAt ? -1 : 1))
+          .map(cloneDeep);
+      },
+      async markOrderManualReview(orderId, reconciliationStatus = 'MANUAL_REVIEW') {
+        const order = targetState.orders.get(orderId);
+        if (!order) return null;
+        order.reconciliationStatus = reconciliationStatus;
+        order.updatedAt = formatUtcPlus7Iso(new Date());
+        return cloneDeep(order);
+      },
+      async applyBankTransferPayment({ orderId, paymentId, bankTransactionId, reconciliationSource, occurredAtIso }) {
+        const order = targetState.orders.get(orderId);
+        const payment = targetState.payments.get(orderId);
+        if (!order || !payment || payment.id !== paymentId) {
+          throw Object.assign(new Error('Order or payment intent mismatch'), { code: 'PAYMENT_INTENT_MISMATCH' });
+        }
+        const cleanTx = String(bankTransactionId || '').trim().toUpperCase();
+        for (const [otherOrderId, otherPayment] of targetState.payments.entries()) {
+          if (otherOrderId !== orderId && otherPayment.transactionId === cleanTx) {
+            throw Object.assign(new Error('Duplicate bank transaction_id'), {
+              code: 'DUPLICATE_PROVIDER_EVIDENCE_REF',
+              statusCode: 409,
+            });
+          }
+        }
+        const nowIso = occurredAtIso || formatUtcPlus7Iso(new Date());
+        order.status = 'PAID';
+        order.reconciliationStatus = 'AUTO_MATCHED';
+        order.updatedAt = formatUtcPlus7Iso(new Date());
+        payment.status = 'PAID';
+        payment.transactionId = cleanTx;
+        payment.reconciliationSource = reconciliationSource;
+        payment.providerSequence = (payment.providerSequence || 0) + 1;
+        payment.providerEventAt = nowIso;
+        payment.paidAt = nowIso;
+        payment.updatedAt = formatUtcPlus7Iso(new Date());
+        return { order: cloneDeep(order), payment: cloneDeep(payment) };
+      },
+      async appendAuditEvent({ action, entityType, entityId, actorRole = 'SYSTEM', actorUserId = null, correlationId = null, metadata = {} }) {
+        return dao.appendAuditLog({ actorUserId, actorRole, action, entityType, entityId, correlationId, metadata });
+      },
+      async enqueueOutboxEvent({ eventType, aggregateType = 'ORDER', aggregateId, idempotencyKey, payload = {} }) {
+        return dao.insertOutboxEvent({ aggregateType, aggregateId, eventType, idempotencyKey, payload });
+      },
+
       // --- Inventory & Audit Ledgers ---
       async appendInventoryLog({ productId, orderId = null, actorUserId = null, deltaQuantity, stockAfter, reason, note = null }) {
         const entry = {
@@ -984,6 +1087,7 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
         return Array.from(targetState.assetSlots.values()).map(cloneDeep);
       },
     };
+    return dao;
   }
 
   async function withTransaction(workFn) {

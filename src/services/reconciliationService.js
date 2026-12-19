@@ -45,6 +45,8 @@ function createReconciliationService({ repository, config, paymentGatewayService
     let codPendingVnd = 0n;
     let payosSettledVnd = 0n;
     let payosPendingVnd = 0n;
+    let bankQrSettledVnd = 0n;
+    let bankQrPendingVnd = 0n;
     let totalRefundedVnd = 0n;
 
     const exceptions = [];
@@ -71,6 +73,14 @@ function createReconciliationService({ repository, config, paymentGatewayService
           payosSettledVnd += finalVnd;
         } else if (order.status === 'PENDING') {
           payosPendingVnd += finalVnd;
+        } else if (order.status === 'REFUNDED') {
+          totalRefundedVnd += refundVnd > 0n ? refundVnd : finalVnd;
+        }
+      } else if (order.paymentMethod === 'BANK_TRANSFER_QR') {
+        if (payment && payment.status === 'PAID') {
+          bankQrSettledVnd += finalVnd;
+        } else if (order.status === 'PENDING') {
+          bankQrPendingVnd += finalVnd;
         } else if (order.status === 'REFUNDED') {
           totalRefundedVnd += refundVnd > 0n ? refundVnd : finalVnd;
         }
@@ -115,7 +125,7 @@ function createReconciliationService({ repository, config, paymentGatewayService
       });
     }
 
-    const netSettledRevenueVnd = codCollectedVnd + payosSettledVnd;
+    const netSettledRevenueVnd = codCollectedVnd + payosSettledVnd + bankQrSettledVnd;
     const webhookSummary = {
       totalEvents: webhookEvents.length,
       applied: webhookEvents.filter((e) => e.outcome === 'APPLIED').length,
@@ -141,6 +151,8 @@ function createReconciliationService({ repository, config, paymentGatewayService
         codPendingVnd: formatBigIntStr(codPendingVnd),
         payosSettledVnd: formatBigIntStr(payosSettledVnd),
         payosPendingVnd: formatBigIntStr(payosPendingVnd),
+        bankQrSettledVnd: formatBigIntStr(bankQrSettledVnd),
+        bankQrPendingVnd: formatBigIntStr(bankQrPendingVnd),
         totalRefundedVnd: formatBigIntStr(totalRefundedVnd),
         netSettledRevenueVnd: formatBigIntStr(netSettledRevenueVnd),
         unresolvedExceptionCount: exceptions.filter((e) => e.reconciliationStatus !== 'RESOLVED').length,

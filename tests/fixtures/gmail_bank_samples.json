@@ -1,0 +1,74 @@
+{
+  "description": "Synthetic non-sensitive Gmail bank notification fixtures for offline reconciliation testing ONLY. Contains ZERO real bank accounts, emails, or PII.",
+  "trustedSenders": [
+    "alerts@synthetic-bank.example",
+    "vcbalerts@synthetic-vcb.example"
+  ],
+  "expectedBankBin": "970436",
+  "expectedAccountNumber": "0123456789",
+  "samples": {
+    "vcbIncomingValid": {
+      "parserId": "vietcombank@v1",
+      "message": {
+        "id": "gmail-syn-vcb-001",
+        "snippet": "So du TK 0123456789 +{{AMOUNT_COMMA}} VND luc 20/12/2026. ND: {{PAYMENT_REF}}. Ma GD: {{BANK_TX_ID}}.",
+        "payload": {
+          "headers": [
+            { "name": "From", "value": "VCB Digibank <vcbalerts@synthetic-vcb.example>" },
+            { "name": "Subject", "value": "Thong bao bien dong so du tai khoan" },
+            { "name": "Date", "value": "Sun, 20 Dec 2026 03:30:00 +0700" },
+            { "name": "Authentication-Results", "value": "mx.google.com; dkim=pass header.d=synthetic-vcb.example; spf=pass; dmarc=pass" }
+          ],
+          "body": {
+            "data": "PGh0bWw+U0VOU0lUSVZFX1JBV19IVE1MX01VU1RfTkVWRVJfQkVfUEVSU0lTVEVEPC9odG1sPg=="
+          }
+        }
+      }
+    },
+    "genericIncomingValid": {
+      "parserId": "generic_vn_bank@v1",
+      "message": {
+        "id": "gmail-syn-gen-001",
+        "snippet": "Tai khoan: 0123456789 +{{AMOUNT_PLAIN}} VND Ref: {{BANK_TX_ID}} Noi dung {{PAYMENT_REF}}",
+        "payload": {
+          "headers": [
+            { "name": "From", "value": "alerts@synthetic-bank.example" },
+            { "name": "Subject", "value": "Bien dong so du" },
+            { "name": "Date", "value": "Sun, 20 Dec 2026 03:31:00 +0700" },
+            { "name": "Authentication-Results", "value": "mx.google.com; dkim=pass; spf=pass; dmarc=pass" }
+          ]
+        }
+      }
+    },
+    "spoofedSender": {
+      "parserId": "vietcombank@v1",
+      "message": {
+        "id": "gmail-syn-spoof-001",
+        "snippet": "So du TK 0123456789 +{{AMOUNT_COMMA}} VND. ND: {{PAYMENT_REF}}. Ma GD: {{BANK_TX_ID}}.",
+        "payload": {
+          "headers": [
+            { "name": "From", "value": "VCB Digibank <attacker@evil.example>" },
+            { "name": "Subject", "value": "Thong bao bien dong so du" },
+            { "name": "Date", "value": "Sun, 20 Dec 2026 03:32:00 +0700" },
+            { "name": "Authentication-Results", "value": "mx.google.com; dkim=pass; spf=pass; dmarc=pass" }
+          ]
+        }
+      }
+    },
+    "failedSpfDkim": {
+      "parserId": "vietcombank@v1",
+      "message": {
+        "id": "gmail-syn-authfail-001",
+        "snippet": "So du TK 0123456789 +{{AMOUNT_COMMA}} VND. ND: {{PAYMENT_REF}}. Ma GD: {{BANK_TX_ID}}.",
+        "payload": {
+          "headers": [
+            { "name": "From", "value": "VCB Digibank <vcbalerts@synthetic-vcb.example>" },
+            { "name": "Subject", "value": "Thong bao bien dong so du" },
+            { "name": "Date", "value": "Sun, 20 Dec 2026 03:33:00 +0700" },
+            { "name": "Authentication-Results", "value": "mx.google.com; dkim=fail; spf=fail; dmarc=fail" }
+          ]
+        }
+      }
+    }
+  }
+}

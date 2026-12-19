@@ -72,11 +72,23 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
     const cleanIdemKey = idempotencyKey.trim();
 
     const paymentMethod = String((input && input.paymentMethod) || 'COD').trim().toUpperCase();
-    if (paymentMethod !== PAYMENT_METHODS.COD && paymentMethod !== PAYMENT_METHODS.PAYOS) {
+    const bankQrEnabled = Boolean(config && config.features && config.features.bankTransferQr === true);
+    if (
+      paymentMethod !== PAYMENT_METHODS.COD &&
+      paymentMethod !== PAYMENT_METHODS.PAYOS &&
+      paymentMethod !== PAYMENT_METHODS.BANK_TRANSFER_QR
+    ) {
       throw new AppError('Unsupported payment method', {
         statusCode: 400,
         code: 'INVALID_PAYMENT_METHOD',
-        publicMessage: 'Phương thức thanh toán chỉ hỗ trợ COD hoặc PAYOS.',
+        publicMessage: 'Phương thức thanh toán không được hỗ trợ.',
+      });
+    }
+    if (paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR && !bankQrEnabled) {
+      throw new AppError('BANK_TRANSFER_QR is disabled by feature flag', {
+        statusCode: 503,
+        code: 'BANK_TRANSFER_QR_DISABLED',
+        publicMessage: 'Phương thức chuyển khoản VietQR hiện đang tạm tắt.',
       });
     }
 
@@ -181,7 +193,10 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
       const orderCode = generateOrderCode();
       const now = new Date();
       const nowIso = formatUtcPlus7Iso(now);
-      const expiresAt = paymentMethod === PAYMENT_METHODS.PAYOS ? formatUtcPlus7Iso(computeOrderExpiresAt(now)) : null;
+      const expiresAt =
+        paymentMethod === PAYMENT_METHODS.PAYOS || paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR
+          ? formatUtcPlus7Iso(computeOrderExpiresAt(now))
+          : null;
 
       // Authoritative conditional deduction in locked ASC order (`stock_quantity >= ?`)
       // Collect ledger records and persist them immediately AFTER `orders` parent row exists (FK fk_inv_logs_order).
@@ -535,12 +550,13 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
     for (const bundle of allOrders) {
       const o = bundle.order;
       if (
-        o.paymentMethod === PAYMENT_METHODS.PAYOS &&
+        (o.paymentMethod === PAYMENT_METHODS.PAYOS || o.paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR) &&
         o.status === ORDER_STATUSES.PENDING &&
         o.expiresAt &&
         new Date(o.expiresAt).getTime() <= nowMs
       ) {
         if (
+          o.paymentMethod === PAYMENT_METHODS.PAYOS &&
           config &&
           config.payments &&
           config.payments.payosMode === 'live' &&

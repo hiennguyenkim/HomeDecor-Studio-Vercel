@@ -255,6 +255,7 @@ function createWebController({
           cartCount: cart.totalUnits,
           idempotencyKey: `chk-${crypto.randomUUID()}`,
           payosMode: config.payments.payosMode,
+          bankTransferQrEnabled: Boolean(config.features && config.features.bankTransferQr),
           errorMessage: null,
         });
       } catch (err) {
@@ -283,6 +284,7 @@ function createWebController({
             cartCount: cart.totalUnits,
             idempotencyKey: `chk-${crypto.randomUUID()}`,
             payosMode: config.payments.payosMode,
+            bankTransferQrEnabled: Boolean(config.features && config.features.bankTransferQr),
             errorMessage: err.publicMessage || 'Không thể hoàn tất đơn hàng.',
           });
         } catch (nestedErr) {

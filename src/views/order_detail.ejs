@@ -51,6 +51,15 @@
         <% if (bundle.payment.checkoutUrl) { %>
           <li>URL thanh toán mô phỏng: <span class="mono"><%= bundle.payment.checkoutUrl %></span></li>
         <% } %>
+        <% if (bundle.order.paymentMethod === 'BANK_TRANSFER_QR') { %>
+          <li>Mã nội dung chuyển khoản duy nhất: <strong class="mono"><%= bundle.payment.paymentReference || '—' %></strong></li>
+          <li>Tài khoản thụ hưởng (đã che): <strong class="mono"><%= bundle.payment.beneficiaryAccountMasked || '—' %></strong><% if (bundle.payment.bankBin) { %> (BIN <span class="mono"><%= bundle.payment.bankBin %></span>)<% } %></li>
+          <li>Nguồn đối soát: <span class="badge"><%= bundle.payment.reconciliationSource || 'NONE' %></span></li>
+          <% if (bundle.payment.qrCode) { %>
+            <li>Chuỗi EMVCo VietQR (CSP-safe, không tải CDN ngoài):<br><span class="mono"><%= bundle.payment.qrCode %></span></li>
+          <% } %>
+          <li><span class="badge badge-amber">CHẾ ĐỘ DEMO — KHÔNG CHUYỂN TIỀN THẬT · QR KHÔNG TỰ ĐÁNH DẤU PAID</span></li>
+        <% } %>
         <% if (bundle.order.expiresAt) { %>
           <li>Hạn thanh toán (TTL 15 phút): <span class="mono"><%= bundle.order.expiresAt %></span></li>
         <% } %>

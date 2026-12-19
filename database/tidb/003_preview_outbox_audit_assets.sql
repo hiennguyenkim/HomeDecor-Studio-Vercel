@@ -1,5 +1,5 @@
-﻿-- HomeDecor Studio — Production Release Candidate Migration 003
--- Preview Studio Drafts, Private Uploaded Rooms (ADR-PROD-05 single-principal trigger),
+-- HomeDecor Studio — Production Release Candidate Migration 003 (TiDB Cloud Starter Adaptation)
+-- Preview Studio Drafts, Private Uploaded Rooms (ADR-PROD-05 candidate XOR CHECK + app-layer guard),
 -- Transactional Outbox with CAS Fencing & DEAD_LETTER (RC-03 Option B), Audit Logs, ODG-06 47-Slot Asset Registry.
 
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -32,21 +32,20 @@ CREATE TABLE IF NOT EXISTS uploaded_rooms (
   UNIQUE KEY uq_uploaded_rooms_storage_key (storage_key),
   KEY idx_uploaded_rooms_expires (expires_at),
   CONSTRAINT chk_uploaded_rooms_size CHECK (byte_length > 0 AND byte_length <= 5000000),
-  -- TiDB Candidate DB-Level XOR Constraint (verify live with @@tidb_enable_check_constraint = ON
-  -- and TiDB FK-column CHECK compatibility when cluster is provisioned; app-layer assertUploadedRoomXor()
-  -- in mysqlStoreRepository.js remains enforced as defense-in-depth).
+  -- TiDB Candidate DB-Level XOR Constraint:
+  -- Current TiDB documentation states tidb_enable_check_constraint is OFF by default.
+  -- Do NOT assume enforcement until verified live via `SELECT @@tidb_enable_check_constraint;`
+  -- and disposable-table INSERT/UPDATE tests. App-layer assertUploadedRoomXor() in
+  -- mysqlStoreRepository.js remains strictly enforced as defense in depth.
   CONSTRAINT chk_uploaded_rooms_xor CHECK ((user_id IS NULL) <> (guest_token IS NULL)),
   CONSTRAINT fk_uploaded_rooms_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- TiDB Adaptation: TiDB does NOT support CREATE TRIGGER.\r\n-- Single-principal XOR (user_id XOR guest_token) on uploaded_rooms is strictly enforced\r\n-- inside mysqlStoreRepository.js assertUploadedRoomXor() on ALL insert/update write paths.\r\n\r\nCREATE TRIGGER trg_uploaded_rooms_bu_xor
-BEFORE UPDATE ON uploaded_rooms
-FOR EACH ROW
-BEGIN
-  IF ((NEW.user_id IS NULL) = (NEW.guest_token IS NULL)) THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'uploaded_rooms requires exactly one principal: user_id XOR guest_token';
-  END IF;
-END;
+-- TiDB Adaptation: TiDB does NOT support CREATE TRIGGER.
+-- Both trg_uploaded_rooms_bi_xor and trg_uploaded_rooms_bu_xor from MySQL 8.4 migration 003
+-- are intentionally omitted here; single-principal XOR (user_id XOR guest_token) on uploaded_rooms
+-- is enforced in mysqlStoreRepository.js assertUploadedRoomXor() on ALL insert/update write paths,
+-- plus candidate chk_uploaded_rooms_xor above when cluster CHECK enforcement is enabled.
 
 -- RC-03 Option B: Transactional Outbox with monotonic fencing_token, atomic CAS claim, and DEAD_LETTER state.
 CREATE TABLE IF NOT EXISTS core_outbox_events (

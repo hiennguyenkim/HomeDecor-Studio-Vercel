@@ -6,7 +6,8 @@ const { hashRecipientAccount } = require('../domain/vietQrAndBankRef');
 // Least-privilege OAuth scope for dedicated bank-notification mailbox (read-only)
 const GMAIL_OAUTH_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const PAYMENT_REF_EXTRACT_RE = /\b(HDS[0-9]{6}[A-Z2-9]{8})\b/i;
-const TX_ID_EXTRACT_RE = /\b(?:ma\s*giao\s*dich|magd|ref(?:erence)?|ft)\s*[:#-]?\s*([A-Z0-9][A-Z0-9._-]{5,63})/i;
+const TX_ID_EXTRACT_RE = /\b(?:ma\s*giao\s*dich|ma\s*gd|ref(?:erence)?)\s*[:#-]?\s*([A-Z0-9][A-Z0-9._-]{5,63})/i;
+const FT_TX_ID_RE = /\b(FT[0-9A-Z]{6,32})\b/i;
 const AMOUNT_EXTRACT_RE = /([+-])\s*([0-9][0-9.,]{2,15})\s*(?:VND|đ|d\b)/i;
 const ACCT_EXTRACT_RE = /(?:tai\s*khoan|tk|account)\s*[:#-]?\s*([A-Z0-9*]{4,24})/i;
 
@@ -96,11 +97,13 @@ function registerBankEmailParser(parserId, parserFn) {
 function defaultExtractFields(minimalText) {
   const refMatch = minimalText.match(PAYMENT_REF_EXTRACT_RE);
   const txMatch = minimalText.match(TX_ID_EXTRACT_RE);
+  const ftMatch = !txMatch ? minimalText.match(FT_TX_ID_RE) : null;
+  const rawTx = txMatch ? txMatch[1] : ftMatch ? ftMatch[1] : null;
   const amtMatch = minimalText.match(AMOUNT_EXTRACT_RE);
   const acctMatch = minimalText.match(ACCT_EXTRACT_RE);
   return {
     paymentReference: refMatch ? refMatch[1].toUpperCase() : null,
-    bankTransactionId: txMatch ? txMatch[1].toUpperCase() : null,
+    bankTransactionId: rawTx ? rawTx.replace(/[._-]+$/, '').toUpperCase() : null,
     direction: amtMatch ? (amtMatch[1] === '+' ? 'INCOMING' : amtMatch[1] === '-' ? 'OUTGOING' : 'UNKNOWN') : 'UNKNOWN',
     amountVnd: amtMatch ? normalizeWholeVndAmount(amtMatch[2]) : null,
     extractedAcct: acctMatch ? acctMatch[1].trim() : null,

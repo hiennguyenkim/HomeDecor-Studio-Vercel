@@ -22,6 +22,7 @@ const SENSITIVE_ENV_KEYS = new Set([
   'PAYOS_CHECKSUM_KEY',
   'PAYOS_WEBHOOK_SECRET',
   'BANK_WEBHOOK_SECRET',
+  'BANK_QR_ACCOUNT_NUMBER',
   'ENCRYPTION_KEY',
   'METRICS_TOKEN',
   'ADMIN_BOOTSTRAP_PASSWORD',
@@ -216,6 +217,14 @@ const rawEnvSchema = z
     FEATURE_GUEST_CART_MERGE: createBooleanSchema(false),
     FEATURE_BANK_TRANSFER_QR: createBooleanSchema(false),
     BANK_WEBHOOK_SECRET: z.string().trim().optional().default(''),
+    BANK_QR_BIN: z.string().trim().optional().default(''),
+    BANK_QR_ACCOUNT_NUMBER: z.string().trim().optional().default(''),
+    BANK_EMAIL_TRUSTED_SENDERS: z.string().trim().optional().default(''),
+    BANK_EMAIL_PARSER_ID: z
+      .string()
+      .trim()
+      .regex(/^[a-z0-9_-]+@v[0-9]+$/i, 'BANK_EMAIL_PARSER_ID must look like <bank>@v1')
+      .default('generic_vn_bank@v1'),
     GMAIL_PUBSUB_EXPECTED_EMAIL: z.string().trim().optional().default(''),
     FEATURE_ROOM_UPLOAD_VALIDATION: createBooleanSchema(true),
     // ADR-04 / P1-02: Private room upload storage & preview stay strictly OFF by default until Legal/Security gate closes
@@ -393,6 +402,23 @@ const rawEnvSchema = z
       }
     }
 
+    if (data.FEATURE_BANK_TRANSFER_QR) {
+      if (!/^[0-9]{6}$/.test(data.BANK_QR_BIN)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BANK_QR_BIN'],
+          message: 'BANK_QR_BIN (6-digit NAPAS BIN) is required when FEATURE_BANK_TRANSFER_QR=true',
+        });
+      }
+      if (!/^[A-Za-z0-9]{6,24}$/.test(data.BANK_QR_ACCOUNT_NUMBER)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BANK_QR_ACCOUNT_NUMBER'],
+          message: 'BANK_QR_ACCOUNT_NUMBER is required when FEATURE_BANK_TRANSFER_QR=true (value redacted)',
+        });
+      }
+    }
+
     if (data.DB_NAME) {
       if (!/^[A-Za-z0-9_]{1,64}$/.test(data.DB_NAME)) {
         ctx.addIssue({ code: 'custom', path: ['DB_NAME'], message: 'DB_NAME must match /^[A-Za-z0-9_]{1,64}$/' });
@@ -479,6 +505,10 @@ function loadConfig(rawEnv = process.env) {
     FEATURE_GUEST_CART_MERGE: rawEnv.FEATURE_GUEST_CART_MERGE,
     FEATURE_BANK_TRANSFER_QR: rawEnv.FEATURE_BANK_TRANSFER_QR,
     BANK_WEBHOOK_SECRET: rawEnv.BANK_WEBHOOK_SECRET,
+    BANK_QR_BIN: rawEnv.BANK_QR_BIN,
+    BANK_QR_ACCOUNT_NUMBER: rawEnv.BANK_QR_ACCOUNT_NUMBER,
+    BANK_EMAIL_TRUSTED_SENDERS: rawEnv.BANK_EMAIL_TRUSTED_SENDERS,
+    BANK_EMAIL_PARSER_ID: rawEnv.BANK_EMAIL_PARSER_ID === '' ? undefined : rawEnv.BANK_EMAIL_PARSER_ID,
     GMAIL_PUBSUB_EXPECTED_EMAIL: rawEnv.GMAIL_PUBSUB_EXPECTED_EMAIL,
     FEATURE_ROOM_UPLOAD_VALIDATION: rawEnv.FEATURE_ROOM_UPLOAD_VALIDATION,
     FEATURE_PRIVATE_ROOM_UPLOAD: rawEnv.FEATURE_PRIVATE_ROOM_UPLOAD,
@@ -572,6 +602,12 @@ function loadConfig(rawEnv = process.env) {
       financeLiveSignoffRef: parsed.FINANCE_LIVE_SIGNOFF_REF || null,
       payosWebhookSecret: parsed.PAYOS_WEBHOOK_SECRET,
       bankWebhookSecret: parsed.BANK_WEBHOOK_SECRET || null,
+      bankQrBin: parsed.BANK_QR_BIN || null,
+      bankQrAccountNumber: parsed.BANK_QR_ACCOUNT_NUMBER || null,
+      bankEmailTrustedSenders: parsed.BANK_EMAIL_TRUSTED_SENDERS
+        ? parsed.BANK_EMAIL_TRUSTED_SENDERS.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+        : [],
+      bankEmailParserId: parsed.BANK_EMAIL_PARSER_ID,
       gmailPubSubExpectedEmail: parsed.GMAIL_PUBSUB_EXPECTED_EMAIL || null,
       merchantContractLimitVnd: BigInt(parsed.MERCHANT_CONTRACT_LIMIT_VND),
     },
@@ -628,6 +664,13 @@ function sanitizeConfigForLog(config) {
       financeLiveSignoffRef: config.payments.financeLiveSignoffRef || null,
       payosWebhookSecret: '[REDACTED]',
       bankWebhookConfigured: Boolean(config.payments.bankWebhookSecret),
+      bankQrConfigured: Boolean(config.payments.bankQrBin && config.payments.bankQrAccountNumber),
+      bankQrBin: config.payments.bankQrBin || null,
+      bankQrAccountNumber: config.payments.bankQrAccountNumber ? '[REDACTED]' : null,
+      bankEmailTrustedSendersCount: Array.isArray(config.payments.bankEmailTrustedSenders)
+        ? config.payments.bankEmailTrustedSenders.length
+        : 0,
+      bankEmailParserId: config.payments.bankEmailParserId || 'generic_vn_bank@v1',
       gmailPubSubConfigured: Boolean(config.payments.gmailPubSubExpectedEmail),
       merchantContractLimitVnd: config.payments.merchantContractLimitVnd.toString(10),
     },

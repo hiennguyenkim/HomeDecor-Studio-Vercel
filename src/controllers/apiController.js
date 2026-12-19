@@ -3,7 +3,6 @@
 const crypto = require('node:crypto');
 const { z } = require('zod');
 const { AppError } = require('../middlewares/errorHandler');
-const { parseAndVerifyBankWebhook } = require('../infra/bankWebhookAdapter');
 const { validateGmailPubSubPush } = require('../infra/gmailReconciliationAdapter');
 
 function hashGuestToken(sessionId) {
@@ -766,49 +765,18 @@ function createApiController({
     },
 
     // --- Event-driven Bank Transfer QR Webhooks (fail-closed until configured & migration 004 approved) ---
-    handleBankWebhook(req, res, next) {
+    async handleBankWebhook(req, res, next) {
       try {
-        const webhookSecret = config && config.payments ? config.payments.bankWebhookSecret : null;
-        if (!webhookSecret) {
-          throw new AppError('Bank webhook endpoint is disabled (BANK_WEBHOOK_SECRET not configured)', {
-            statusCode: 503,
-            code: 'BANK_WEBHOOK_DISABLED',
-            publicMessage: 'Kênh nhận biến động ngân hàng chưa được cấu hình.',
-          });
-        }
         const sig = req.get('x-bank-signature') || req.get('x-sepay-signature') || req.get('x-webhook-signature') || '';
         const rawBody = typeof req.rawBody === 'string' ? req.rawBody : '';
-        const normalized = parseAndVerifyBankWebhook({
+        const result = await paymentGatewayService.processBankWebhookEvent({
           rawBody,
           signatureHeader: sig,
-          webhookSecret,
+          correlationId: req.correlationId,
         });
-        if (!config.features || !config.features.bankTransferQr) {
-          return res.status(202).json({
-            accepted: false,
-            queued: false,
-            reason: 'FEATURE_BANK_TRANSFER_QR_OFF_PENDING_MIGRATION_004',
-            sourceEventId: normalized.sourceEventId,
-            direction: normalized.direction,
-          });
-        }
-        return res.status(202).json({
-          accepted: true,
-          mode: 'EVENT_DRIVEN_VERIFICATION_READY',
-          sourceEventId: normalized.sourceEventId,
-          direction: normalized.direction,
-          hasPaymentReference: Boolean(normalized.paymentReference),
-        });
+        const status = result && result.accepted === false ? 202 : 200;
+        return res.status(status).json(result);
       } catch (err) {
-        if (err && err.statusCode) {
-          return next(
-            new AppError(err.message, {
-              statusCode: err.statusCode,
-              code: err.code || 'BANK_WEBHOOK_ERROR',
-              publicMessage: err.message,
-            })
-          );
-        }
         return next(err);
       }
     },
