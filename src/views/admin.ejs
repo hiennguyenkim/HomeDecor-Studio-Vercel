@@ -385,6 +385,54 @@
   </div>
 </section>
 
+<section class="section">
+  <div class="section-head">
+    <h2>Nhật ký Đối soát Bank QR &amp; Gmail (<span class="mono">bank_payment_notifications</span>)</h2>
+    <% if (typeof bankQrSimulationEnabled !== 'undefined' && bankQrSimulationEnabled) { %>
+      <span class="badge badge-amber">TEST / SIMULATED — KHÔNG PHẢI GIAO DỊCH THẬT</span>
+    <% } %>
+  </div>
+  <% if (!dashboard.bankNotificationsAvailable) { %>
+    <div class="alert alert-info">Bảng <span class="mono">bank_payment_notifications</span> chưa được áp dụng (migration 004 đang chờ).</div>
+  <% } else { %>
+    <p class="muted">Chỉ lưu metadata đã tối thiểu hóa (<span class="mono">recipient_account_hash</span>, <span class="mono">payload_hash</span>); không lưu nội dung HTML/body email, OAuth token hay số tài khoản thô.</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Nguồn / Event ID</th>
+            <th>Mã GD NH</th>
+            <th>Chiều</th>
+            <th>Số tiền (VND)</th>
+            <th>Ref</th>
+            <th>Kết quả</th>
+            <th>Order ID</th>
+            <th>Thời điểm</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (!dashboard.bankNotifications || dashboard.bankNotifications.length === 0) { %>
+            <tr><td colspan="8" class="muted">Chưa có thông báo Bank QR / Gmail nào.</td></tr>
+          <% } else { %>
+            <% dashboard.bankNotifications.slice(0, 50).forEach(function(n) { %>
+              <tr>
+                <td class="mono"><span class="badge"><%= n.source %></span><div class="muted"><%= n.sourceEventId %></div></td>
+                <td class="mono"><%= n.bankTransactionId || '—' %></td>
+                <td class="mono"><%= n.direction %></td>
+                <td class="mono"><%= n.amountVnd || '—' %></td>
+                <td class="mono"><%= n.paymentReference || '—' %></td>
+                <td><span class="badge"><%= n.outcome %></span></td>
+                <td class="mono"><%= n.orderId || '—' %></td>
+                <td class="mono"><%= n.receivedAt || '—' %></td>
+              </tr>
+            <% }) %>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>
+
 <section class="section grid-2">
   <div>
     <h2>Transactional Outbox (RC-03 CAS Fencing)</h2>

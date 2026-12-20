@@ -23,10 +23,26 @@ function escapeCsvCell(rawValue) {
  * exports RFC 4180 formula-safe CSV statements, and supports audited Admin resolution.
  */
 function createReconciliationService({ repository, config, paymentGatewayService = null }) {
+  async function loadBankNotificationsSafe() {
+    if (typeof repository.listBankNotifications !== 'function') {
+      return { available: false, rows: [] };
+    }
+    try {
+      const rows = await repository.listBankNotifications({});
+      return { available: true, rows: Array.isArray(rows) ? rows : [] };
+    } catch (err) {
+      if (err && (err.code === 'ER_NO_SUCH_TABLE' || err.errno === 1146)) {
+        return { available: false, rows: [] };
+      }
+      throw err;
+    }
+  }
+
   async function generateSettlementReport({ fromIso = null, toIso = null } = {}) {
-    const [orderBundles, webhookEvents] = await Promise.all([
+    const [orderBundles, webhookEvents, bankNotifState] = await Promise.all([
       repository.listAllOrders(),
       repository.listWebhookEvents(),
+      loadBankNotificationsSafe(),
     ]);
 
     const fromMs = fromIso ? new Date(fromIso).getTime() : null;
@@ -135,10 +151,31 @@ function createReconciliationService({ repository, config, paymentGatewayService
       manualReconciliation: webhookEvents.filter((e) => e.outcome === 'MANUAL_RECONCILIATION').length,
     };
 
+    const bankNotificationSummary = {
+      available: bankNotifState.available,
+      totalEvents: bankNotifState.rows.length,
+      applied: bankNotifState.rows.filter((e) => e.outcome === 'APPLIED').length,
+      duplicateSourceEvent: bankNotifState.rows.filter((e) => e.outcome === 'DUPLICATE_SOURCE_EVENT').length,
+      duplicateBankTx: bankNotifState.rows.filter((e) => e.outcome === 'DUPLICATE_BANK_TX').length,
+      untrustedSource: bankNotifState.rows.filter((e) => e.outcome === 'UNTRUSTED_SOURCE').length,
+      ignoredOutgoing: bankNotifState.rows.filter((e) => e.outcome === 'IGNORED_OUTGOING').length,
+      wrongBeneficiary: bankNotifState.rows.filter((e) => e.outcome === 'WRONG_BENEFICIARY').length,
+      unmatchedReference: bankNotifState.rows.filter((e) => e.outcome === 'UNMATCHED_REFERENCE').length,
+      amountMismatch: bankNotifState.rows.filter((e) => e.outcome === 'AMOUNT_MISMATCH').length,
+      paymentExpired: bankNotifState.rows.filter((e) => e.outcome === 'PAYMENT_EXPIRED').length,
+      manualReview: bankNotifState.rows.filter((e) => e.outcome === 'MANUAL_REVIEW').length,
+    };
+
+    const bankQrSimulationEnabled = Boolean(
+      config && config.features && config.features.bankQrSimulationEnabled === true
+    );
+
     return {
       generatedAt: formatUtcPlus7Iso(new Date()),
       currency: 'VND',
       payosMode: config.payments.payosMode,
+      bankQrSimulationEnabled,
+      environmentTag: bankQrSimulationEnabled ? 'TEST_SIMULATED' : null,
       financeLiveQualificationStatus:
         config.payments.payosMode === 'live'
           ? `LIVE_ENABLED:${config.payments.financeLiveSignoffRef}`
@@ -158,6 +195,8 @@ function createReconciliationService({ repository, config, paymentGatewayService
         unresolvedExceptionCount: exceptions.filter((e) => e.reconciliationStatus !== 'RESOLVED').length,
       },
       webhookSummary,
+      bankNotificationSummary,
+      bankNotifications: bankNotifState.rows.slice(0, 100),
       exceptions,
       ledgerRows,
     };

@@ -174,9 +174,11 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
         expiresAt: expiresAt || intent.expiresAtIso,
         expiresAtMs: expiresAt ? Date.parse(expiresAt) : intent.expiresAtMs,
         qualificationNotice:
-          config.nodeEnv === 'production'
-            ? 'BANK_QR_PENDING_AUTHORIZED_OWNER_VERIFICATION'
-            : 'BANK_QR_DEMO_SYNTHETIC_ONLY',
+          config.features && config.features.bankQrSimulationEnabled === true
+            ? 'BANK_QR_TEST_SIMULATED_ONLY'
+            : config.nodeEnv === 'production'
+              ? 'BANK_QR_PENDING_AUTHORIZED_OWNER_VERIFICATION'
+              : 'BANK_QR_DEMO_SYNTHETIC_ONLY',
         createdAt: now,
         updatedAt: now,
       };

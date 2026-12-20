@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { z } = require('zod');
 const { AppError } = require('../middlewares/errorHandler');
+const { isSimulationEnvironmentAllowed } = require('../config/env');
 const { validateGmailPubSubPush } = require('../infra/gmailReconciliationAdapter');
 
 function hashGuestToken(sessionId) {
@@ -22,6 +23,7 @@ function createApiController({
   previewStudioService,
   reconciliationService,
   adminService,
+  repository,
   config,
 }) {
   return Object.freeze({
@@ -606,6 +608,101 @@ function createApiController({
           { actor: req.user, correlationId: req.correlationId }
         );
         return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminSimulateGmailNotification(req, res, next) {
+      try {
+        // Strict 4-layer fail-closed simulation gate (SA Decision HDS-MASTER-02):
+        // 1. requireAdmin + CSRF enforced on route/middleware
+        // 2. Environment strictly restricted to VERCEL_ENV=preview OR (local without VERCEL/VERCEL_ENV and NODE_ENV!=production)
+        const runtimeVercelEnv =
+          config && config.runtime ? config.runtime.vercelEnv : process.env.VERCEL_ENV || null;
+        const runtimeIsVercel =
+          config && config.runtime
+            ? Boolean(config.runtime.isVercel)
+            : process.env.VERCEL === '1' || process.env.VERCEL === 'true';
+        if (
+          !isSimulationEnvironmentAllowed({
+            nodeEnv: config ? config.nodeEnv : process.env.NODE_ENV,
+            vercelEnv: runtimeVercelEnv,
+            isVercel: runtimeIsVercel,
+          })
+        ) {
+          throw new AppError(
+            'Gmail notification simulation is forbidden outside Preview or local non-production environments',
+            {
+              statusCode: 403,
+              code: 'SIMULATION_FORBIDDEN_IN_PRODUCTION',
+              publicMessage: 'Tính năng giả lập email ngân hàng bị khóa ở môi trường này.',
+            }
+          );
+        }
+        // 3. Explicit BANK_QR_SIMULATION_ENABLED=true AND FEATURE_BANK_TRANSFER_QR=true
+        if (!config || !config.features || config.features.bankQrSimulationEnabled !== true) {
+          throw new AppError('Gmail simulation disabled (BANK_QR_SIMULATION_ENABLED=false)', {
+            statusCode: 403,
+            code: 'BANK_QR_SIMULATION_DISABLED',
+            publicMessage: 'Cờ giả lập đối soát Gmail đang tắt.',
+          });
+        }
+        if (config.features.bankTransferQr !== true) {
+          throw new AppError('BANK_TRANSFER_QR is disabled by feature flag', {
+            statusCode: 503,
+            code: 'BANK_TRANSFER_QR_DISABLED',
+            publicMessage: 'Phương thức chuyển khoản VietQR hiện đang tắt.',
+          });
+        }
+        // 4. Strictly disallowed when PayOS Live is enabled
+        if (
+          !config.payments ||
+          config.payments.payosMode !== 'simulated' ||
+          config.payments.payosLiveEnabled === true
+        ) {
+          throw new AppError('Simulation forbidden when PayOS Live is active', {
+            statusCode: 403,
+            code: 'SIMULATION_FORBIDDEN_WITH_LIVE_PAYMENTS',
+            publicMessage: 'Không thể giả lập đối soát khi chế độ thanh toán thật đang bật.',
+          });
+        }
+        const message = req.body && req.body.message;
+        if (!message || typeof message !== 'object') {
+          throw new AppError('Missing synthetic Gmail message fixture', {
+            statusCode: 400,
+            code: 'INVALID_SIMULATION_MESSAGE',
+            publicMessage: 'Thiếu dữ liệu fixture thông báo email giả lập.',
+          });
+        }
+        const result = await paymentGatewayService.processGmailNotificationMessage({
+          message,
+          parserId: req.body && typeof req.body.parserId === 'string' ? req.body.parserId.trim() : null,
+          correlationId: req.correlationId,
+          nowMs: req.body && req.body.simulateNowMs ? Number(req.body.simulateNowMs) : Date.now(),
+        });
+        if (req.user && repository && typeof repository.appendAuditLog === 'function') {
+          // Record explicit simulated audit marker without raw email body/HTML/account number
+          await repository.appendAuditLog({
+            actorUserId: req.user.id,
+            actorRole: req.user.role,
+            action: 'ADMIN_GMAIL_NOTIFICATION_SIMULATED',
+            entityType: 'BANK_PAYMENT_NOTIFICATION',
+            entityId: String(result.sourceEventId || 'UNKNOWN').slice(0, 64),
+            correlationId: req.correlationId,
+            metadata: {
+              simulated: true,
+              environmentTag: 'TEST_SIMULATED',
+              outcome: result.outcome || null,
+              orderId: result.orderId || null,
+            },
+          });
+        }
+        return res.status(200).json({
+          ...result,
+          simulated: true,
+          environmentTag: 'TEST_SIMULATED',
+        });
       } catch (err) {
         return next(err);
       }

@@ -22,12 +22,16 @@ function createTaggedError(code, message) {
 }
 
 function buildPoolOptions(dbConfig, { onSocketCreated = null } = {}) {
+  const effectiveConnectionLimit =
+    dbConfig.dialect === 'tidb'
+      ? Math.min(2, Math.max(1, Number(dbConfig.readinessConnectionLimit || 1)))
+      : dbConfig.connectionLimit;
   const opts = {
     host: dbConfig.host,
     port: dbConfig.port,
     user: dbConfig.user,
     password: dbConfig.password,
-    connectionLimit: dbConfig.connectionLimit,
+    connectionLimit: effectiveConnectionLimit,
     waitForConnections: true,
     // S03: Finite queue limit (never unbounded 0)
     queueLimit: dbConfig.queueLimit || 10,

@@ -136,7 +136,14 @@ function createApp({
     next();
   });
 
-  app.use(createSessionMiddleware({ repository, config }));
+  const sessionMiddleware = createSessionMiddleware({ repository, config });
+  const STATELESS_UTILITY_PATHS = new Set(['/health/live', '/health/ready', '/robots.txt', '/sitemap.xml']);
+  app.use((req, res, next) => {
+    if ((req.method === 'GET' || req.method === 'HEAD') && STATELESS_UTILITY_PATHS.has(req.path)) {
+      return next();
+    }
+    return sessionMiddleware(req, res, next);
+  });
   app.use(createCsrfMiddleware({ metrics }));
 
   const healthController = createHealthController({

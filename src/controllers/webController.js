@@ -111,6 +111,7 @@ function createWebController({
           cartCount,
           storageDriver: config.storage.driver,
           payosMode: config.payments.payosMode,
+          bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
         });
       } catch (err) {
         return next(err);
@@ -632,6 +633,7 @@ function createWebController({
           cartCount,
           storageDriver: config.storage.driver,
           payosMode: config.payments.payosMode,
+          bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
         });
       } catch (err) {
         return next(err);

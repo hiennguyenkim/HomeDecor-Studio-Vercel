@@ -39,8 +39,21 @@ function createHealthController({ config, mysqlReadinessService, runtimeState, m
           correlationId: req.correlationId,
           checks: {
             runtimeTimezone: { status: 'SKIPPED', ready: false },
-            storage: { driver: config.storage.driver, status: 'SHUTTING_DOWN', ready: false },
-            mysql: { scope: 'connection', status: 'SHUTTING_DOWN', ready: false, reason: 'SERVER_SHUTTING_DOWN' },
+          storage: {
+            driver: config.storage.driver,
+            dialect: config.db.enabled ? config.db.dialect : null,
+            compatibility:
+              config.db.enabled && config.db.dialect === 'tidb' ? 'MYSQL_8_COMPATIBLE' : null,
+            status: 'SHUTTING_DOWN',
+            ready: false,
+          },
+          mysql: {
+            scope: 'connection',
+            dialect: config.db.enabled ? config.db.dialect : null,
+            status: 'SHUTTING_DOWN',
+            ready: false,
+            reason: 'SERVER_SHUTTING_DOWN',
+          },
           },
           timestamp,
         });
@@ -71,6 +84,9 @@ function createHealthController({ config, mysqlReadinessService, runtimeState, m
         storageReady = config.storage.driver === 'memory';
       }
 
+      const dialect = config.db.enabled ? config.db.dialect : null;
+      const compatibility =
+        config.db.enabled && config.db.dialect === 'tidb' ? 'MYSQL_8_COMPATIBLE' : null;
       const ready = Boolean(tzCheck.ready && storageReady);
       return res.status(ready ? 200 : 503).json({
         status: ready ? 'READY' : 'NOT_READY',
@@ -81,10 +97,15 @@ function createHealthController({ config, mysqlReadinessService, runtimeState, m
           runtimeTimezone: tzCheck,
           storage: {
             driver: config.storage.driver,
+            dialect,
+            compatibility,
             qualificationTag: repository.qualificationTag,
             ready: storageReady,
           },
-          mysql: mysqlPublic,
+          mysql: {
+            ...mysqlPublic,
+            dialect,
+          },
         },
         timestamp,
       });

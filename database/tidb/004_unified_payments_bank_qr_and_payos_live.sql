@@ -1,39 +1,52 @@
--- DRAFT ONLY — NOT APPLIED, NOT IN database/migrations/
--- Unified Migration 004 (TiDB Cloud Starter Adaptation): mirrors docs/proposed_migrations/004_*.sql
--- so BOTH PayOS Live AND Bank Transfer QR share one coherent, normalized persistence schema.
--- Rollback script: docs/proposed_migrations/004_down.sql (verify zero BANK_TRANSFER_QR/PAYOS_LIVE rows first).
+-- HomeDecor Studio — Canonical Migration 004 (TiDB Cloud Serverless v8.5+ Adaptation)
+-- Unified schema for BOTH Bank Transfer QR AND PayOS Live (zero impact on existing COD / PAYOS rows).
 --
--- Approval required BEFORE running:
---   1. DBA / PO / Finance sign-off
---   2. Authorized adult / registered business entity for real-money merchant/receiving bank account
---   3. Verified rollback drill (`004_down.sql`) on disposable MySQL 8.4
+-- IMPORTANT (TiDB v8.5.3 compatibility fix):
+--   Original single-statement chained ALTER TABLE payments failed on TiDB Cloud Serverless v8.5.3
+--   with ER_BAD_FIELD_ERROR (1054): "Unknown column 'payment_reference' in 'payments'".
+--   This canonical TiDB file splits every DDL action into 18 sequential single-action statements:
+--     - 2 SET statements
+--     - 1 ALTER TABLE orders MODIFY COLUMN
+--     - 2 ALTER TABLE payments MODIFY COLUMN
+--     - 9 ALTER TABLE payments ADD COLUMN
+--     - 3 ALTER TABLE payments ADD UNIQUE KEY
+--     - 1 CREATE TABLE IF NOT EXISTS bank_payment_notifications
+--
+-- Apply ONLY via the resume-safe runner: ops/scripts/apply_tidb_mig004.js
+--   - Introspects information_schema before & after every DDL action.
+--   - Skips exact-matching actions, fails closed on definition drift.
+--   - Records migration 004 in schema_migrations ONLY after all 16 DDL steps verify PASS.
+-- Rollback script: docs/proposed_migrations/004_down.sql (verified PASS on TiDB v8.5.3 canary;
+--   run ONLY when zero BANK_TRANSFER_QR / PAYOS_LIVE / BANK_QR_AUTO rows exist).
 
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 SET SESSION time_zone = '+07:00';
 
--- 1. Expand order payment_method enum once (keeps existing COD & PAYOS intact)
-ALTER TABLE orders
-  MODIFY COLUMN payment_method ENUM('COD', 'PAYOS', 'BANK_TRANSFER_QR') NOT NULL;
+-- 1. Expand orders.payment_method ENUM (appends BANK_TRANSFER_QR; existing COD & PAYOS preserved)
+ALTER TABLE orders MODIFY COLUMN payment_method ENUM('COD', 'PAYOS', 'BANK_TRANSFER_QR') NOT NULL;
 
--- 2. Expand payments table once for BOTH PayOS Live AND Bank Transfer QR
-ALTER TABLE payments
-  MODIFY COLUMN method ENUM('COD', 'PAYOS', 'BANK_TRANSFER_QR') NOT NULL,
-  MODIFY COLUMN provider_mode ENUM('COD_LOCAL', 'SIMULATED_SANDBOX', 'PAYOS_LIVE', 'BANK_QR_AUTO') NOT NULL,
-  ADD COLUMN payment_reference VARCHAR(64) NULL AFTER refund_transaction_id,
-  ADD COLUMN payment_link_id VARCHAR(128) NULL AFTER payment_reference,
-  ADD COLUMN payos_order_code BIGINT UNSIGNED NULL AFTER payment_link_id,
-  ADD COLUMN checkout_url VARCHAR(512) NULL AFTER payos_order_code,
-  ADD COLUMN qr_code TEXT NULL AFTER checkout_url,
-  ADD COLUMN bank_bin VARCHAR(16) NULL AFTER qr_code,
-  ADD COLUMN beneficiary_account_masked VARCHAR(32) NULL AFTER bank_bin,
-  ADD COLUMN reconciliation_source ENUM('NONE', 'PAYOS_WEBHOOK', 'BANK_WEBHOOK', 'GMAIL_API', 'ADMIN_MANUAL') NOT NULL DEFAULT 'NONE' AFTER provider_sequence,
-  ADD COLUMN expires_at DATETIME(3) NULL AFTER paid_at,
-  ADD UNIQUE KEY uq_payments_payment_reference (payment_reference),
-  ADD UNIQUE KEY uq_payments_payment_link_id (payment_link_id),
-  ADD UNIQUE KEY uq_payments_payos_order_code (payos_order_code);
+-- 2. Expand payments.method and payments.provider_mode ENUMs
+ALTER TABLE payments MODIFY COLUMN method ENUM('COD', 'PAYOS', 'BANK_TRANSFER_QR') NOT NULL;
+ALTER TABLE payments MODIFY COLUMN provider_mode ENUM('COD_LOCAL', 'SIMULATED_SANDBOX', 'PAYOS_LIVE', 'BANK_QR_AUTO') NOT NULL;
 
--- 3. Normalized cross-source bank notification ledger (shared by Bank Webhook AND Gmail API).
--- Data minimization: NEVER stores full email HTML/bodies, OAuth tokens, or raw bank account numbers.
+-- 3. Add nullable / defaulted columns on payments one at a time (TiDB-safe ordering)
+ALTER TABLE payments ADD COLUMN payment_reference VARCHAR(64) NULL AFTER refund_transaction_id;
+ALTER TABLE payments ADD COLUMN payment_link_id VARCHAR(128) NULL AFTER payment_reference;
+ALTER TABLE payments ADD COLUMN payos_order_code BIGINT UNSIGNED NULL AFTER payment_link_id;
+ALTER TABLE payments ADD COLUMN checkout_url VARCHAR(512) NULL AFTER payos_order_code;
+ALTER TABLE payments ADD COLUMN qr_code TEXT NULL AFTER checkout_url;
+ALTER TABLE payments ADD COLUMN bank_bin VARCHAR(16) NULL AFTER qr_code;
+ALTER TABLE payments ADD COLUMN beneficiary_account_masked VARCHAR(32) NULL AFTER bank_bin;
+ALTER TABLE payments ADD COLUMN reconciliation_source ENUM('NONE', 'PAYOS_WEBHOOK', 'BANK_WEBHOOK', 'GMAIL_API', 'ADMIN_MANUAL') NOT NULL DEFAULT 'NONE' AFTER provider_sequence;
+ALTER TABLE payments ADD COLUMN expires_at DATETIME(3) NULL AFTER paid_at;
+
+-- 4. Add NULL-safe UNIQUE indexes one at a time
+ALTER TABLE payments ADD UNIQUE KEY uq_payments_payment_reference (payment_reference);
+ALTER TABLE payments ADD UNIQUE KEY uq_payments_payment_link_id (payment_link_id);
+ALTER TABLE payments ADD UNIQUE KEY uq_payments_payos_order_code (payos_order_code);
+
+-- 5. Normalized cross-source bank notification ledger (shared by Bank Webhook AND Gmail API).
+-- Data minimization: NEVER stores raw email HTML/bodies, OAuth tokens, or raw bank account numbers.
 CREATE TABLE IF NOT EXISTS bank_payment_notifications (
   source_event_id VARCHAR(160) NOT NULL,
   source ENUM('BANK_WEBHOOK', 'GMAIL_API') NOT NULL,

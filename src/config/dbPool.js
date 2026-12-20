@@ -10,6 +10,9 @@ const { buildMysqlSslOptions, verifyTlsSocketIdentity } = require('./mysqlTls');
 
 // NFR-P-08 / EDR-102 / EDR-103 fixed pool & driver invariants
 const FIXED_CONNECTION_LIMIT = 10;
+// HDS-MASTER-02 SA Decision: TiDB Cloud Serverless pool budget per warm instance (2 repo + 1 readiness = 3)
+const TIDB_DEFAULT_REPO_CONNECTION_LIMIT = 2;
+const TIDB_MAX_REPO_CONNECTION_LIMIT = 5;
 const FIXED_WAIT_FOR_CONNECTIONS = true;
 const FIXED_QUEUE_LIMIT = 0;
 const DEFAULT_MAX_PENDING_ACQUIRE_WAITERS = 50;
@@ -100,8 +103,20 @@ function buildMysqlPoolConfig(options = {}) {
     throw createPoolError('INVALID_POOL_OPTIONS', 'Pool options must be a plain object');
   }
 
+  const dialect = options.dialect !== undefined ? String(options.dialect).trim().toLowerCase() : 'mysql';
+  if (dialect !== 'mysql' && dialect !== 'tidb') {
+    throw createPoolError(
+      'INVALID_POOL_CONFIGURATION_INVARIANT',
+      `Unsupported pool dialect: "${dialect}" (expected "mysql" or "tidb")`
+    );
+  }
+
   const connectionLimit =
-    options.connectionLimit !== undefined ? options.connectionLimit : FIXED_CONNECTION_LIMIT;
+    options.connectionLimit !== undefined
+      ? options.connectionLimit
+      : dialect === 'tidb'
+        ? TIDB_DEFAULT_REPO_CONNECTION_LIMIT
+        : FIXED_CONNECTION_LIMIT;
   const waitForConnections =
     options.waitForConnections !== undefined
       ? options.waitForConnections
@@ -119,7 +134,26 @@ function buildMysqlPoolConfig(options = {}) {
   const multipleStatements =
     options.multipleStatements !== undefined ? options.multipleStatements : false;
 
-  assertPoolInvariant(connectionLimit === FIXED_CONNECTION_LIMIT, 'connectionLimit', FIXED_CONNECTION_LIMIT, connectionLimit);
+  if (dialect === 'tidb') {
+    const validTidbLimit =
+      typeof connectionLimit === 'number' &&
+      Number.isInteger(connectionLimit) &&
+      connectionLimit >= 1 &&
+      connectionLimit <= TIDB_MAX_REPO_CONNECTION_LIMIT;
+    assertPoolInvariant(
+      validTidbLimit,
+      'connectionLimit(tidb)',
+      `integer 1..${TIDB_MAX_REPO_CONNECTION_LIMIT}`,
+      connectionLimit
+    );
+  } else {
+    assertPoolInvariant(
+      connectionLimit === FIXED_CONNECTION_LIMIT,
+      'connectionLimit',
+      FIXED_CONNECTION_LIMIT,
+      connectionLimit
+    );
+  }
   assertPoolInvariant(waitForConnections === FIXED_WAIT_FOR_CONNECTIONS, 'waitForConnections', FIXED_WAIT_FOR_CONNECTIONS, waitForConnections);
   assertPoolInvariant(queueLimit === FIXED_QUEUE_LIMIT, 'queueLimit', FIXED_QUEUE_LIMIT, queueLimit);
   assertPoolInvariant(timezone === MYSQL_SESSION_TIMEZONE, 'timezone', MYSQL_SESSION_TIMEZONE, timezone);
@@ -182,7 +216,7 @@ function buildMysqlPoolConfig(options = {}) {
     password: options.password !== undefined ? options.password : '',
     database: options.database,
     charset: options.charset || 'utf8mb4',
-    connectionLimit: FIXED_CONNECTION_LIMIT,
+    connectionLimit,
     waitForConnections: FIXED_WAIT_FOR_CONNECTIONS,
     queueLimit: FIXED_QUEUE_LIMIT,
     timezone: MYSQL_SESSION_TIMEZONE,
@@ -2131,6 +2165,8 @@ function createDatabasePool(options = {}) {
 
 module.exports = {
   FIXED_CONNECTION_LIMIT,
+  TIDB_DEFAULT_REPO_CONNECTION_LIMIT,
+  TIDB_MAX_REPO_CONNECTION_LIMIT,
   FIXED_WAIT_FOR_CONNECTIONS,
   FIXED_QUEUE_LIMIT,
   LOCK_NAMESPACE_MODES,

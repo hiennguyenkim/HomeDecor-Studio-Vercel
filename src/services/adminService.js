@@ -96,7 +96,22 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
           })
         : repository.listAuditLogs({ limit: 60 });
 
-    const [products, categories, customersSafe, orderBundles, inventoryLogs, auditLogs, outboxEvents, webhookEvents, assetReadiness] =
+    const bankNotifLoader = async () => {
+      if (typeof repository.listBankNotifications !== 'function') {
+        return { available: false, rows: [] };
+      }
+      try {
+        const rows = await repository.listBankNotifications({});
+        return { available: true, rows: Array.isArray(rows) ? rows : [] };
+      } catch (err) {
+        if (err && (err.code === 'ER_NO_SUCH_TABLE' || err.errno === 1146)) {
+          return { available: false, rows: [] };
+        }
+        throw err;
+      }
+    };
+
+    const [products, categories, customersSafe, orderBundles, inventoryLogs, auditLogs, outboxEvents, webhookEvents, bankNotifState, assetReadiness] =
       await Promise.all([
         repository.listProducts({ includeDeleted: true }),
         listCategoriesWithCounts(),
@@ -106,6 +121,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
         auditLoader,
         repository.listOutboxEvents(),
         repository.listWebhookEvents(),
+        bankNotifLoader(),
         catalogService.getAssetReadinessSummary(),
       ]);
 
@@ -168,6 +184,8 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
       auditLogs,
       outboxEvents: outboxEvents.slice(0, 40),
       webhookEvents: webhookEvents.slice(0, 40),
+      bankNotificationsAvailable: bankNotifState.available,
+      bankNotifications: bankNotifState.rows.slice(0, 50),
       assetReadiness: {
         gate: assetReadiness.gate,
         mandatoryCoreSlots: assetReadiness.mandatoryCoreSlots,

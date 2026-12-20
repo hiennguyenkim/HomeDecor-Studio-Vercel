@@ -186,6 +186,9 @@ const rawEnvSchema = z
     DB_REQUIRE_SCHEMA: createBooleanSchema(false),
     DB_NAME: z.string().trim().optional().default(''),
     DB_CONNECTION_LIMIT: createIntSchema(1, 50, 10),
+    DB_CONNECTION_LIMIT_EXPLICIT: z.boolean().optional().default(false),
+    DB_READINESS_CONNECTION_LIMIT: createIntSchema(1, 10, 2),
+    DB_READINESS_CONNECTION_LIMIT_EXPLICIT: z.boolean().optional().default(false),
     DB_QUEUE_LIMIT: createIntSchema(1, 100, 10),
     DB_CONNECT_TIMEOUT_MS: createIntSchema(500, 30000, 3000),
     DB_READINESS_TIMEOUT_MS: createIntSchema(200, 15000, 2000),
@@ -216,6 +219,9 @@ const rawEnvSchema = z
     FEATURE_COMBO_CART: createBooleanSchema(true),
     FEATURE_GUEST_CART_MERGE: createBooleanSchema(false),
     FEATURE_BANK_TRANSFER_QR: createBooleanSchema(false),
+    BANK_QR_SIMULATION_ENABLED: createBooleanSchema(false),
+    VERCEL_ENV_RAW: z.string().trim().optional().default(''),
+    IS_VERCEL_RUNTIME: z.boolean().optional().default(false),
     BANK_WEBHOOK_SECRET: z.string().trim().optional().default(''),
     BANK_QR_BIN: z.string().trim().optional().default(''),
     BANK_QR_ACCOUNT_NUMBER: z.string().trim().optional().default(''),
@@ -419,6 +425,43 @@ const rawEnvSchema = z
       }
     }
 
+    if (data.DB_DIALECT === 'tidb') {
+      const effectiveRepoLimit = data.DB_CONNECTION_LIMIT_EXPLICIT ? data.DB_CONNECTION_LIMIT : 2;
+      const effectiveReadinessLimit = data.DB_READINESS_CONNECTION_LIMIT_EXPLICIT
+        ? data.DB_READINESS_CONNECTION_LIMIT
+        : 1;
+      if (effectiveRepoLimit > 5) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DB_CONNECTION_LIMIT'],
+          message: 'DB_CONNECTION_LIMIT must be 1..5 when DB_DIALECT=tidb (default 2)',
+        });
+      }
+      if (effectiveReadinessLimit > 2) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DB_READINESS_CONNECTION_LIMIT'],
+          message: 'DB_READINESS_CONNECTION_LIMIT must be 1..2 when DB_DIALECT=tidb (default 1)',
+        });
+      }
+    }
+
+    if (
+      data.BANK_QR_SIMULATION_ENABLED &&
+      !isSimulationEnvironmentAllowed({
+        nodeEnv: data.NODE_ENV,
+        vercelEnv: data.VERCEL_ENV_RAW || null,
+        isVercel: data.IS_VERCEL_RUNTIME,
+      })
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BANK_QR_SIMULATION_ENABLED'],
+        message:
+          'BANK_QR_SIMULATION_ENABLED=true is allowed strictly when VERCEL_ENV=preview OR (local without VERCEL/VERCEL_ENV and NODE_ENV!=production)',
+      });
+    }
+
     if (data.DB_NAME) {
       if (!/^[A-Za-z0-9_]{1,64}$/.test(data.DB_NAME)) {
         ctx.addIssue({ code: 'custom', path: ['DB_NAME'], message: 'DB_NAME must match /^[A-Za-z0-9_]{1,64}$/' });
@@ -431,6 +474,23 @@ const rawEnvSchema = z
       }
     }
   });
+
+/**
+ * Strict fail-closed simulation environment guard (SA Decision in HDS-MASTER-02):
+ * - On Vercel: allowed ONLY when VERCEL_ENV === 'preview' (missing/empty/production all rejected).
+ * - Local: allowed ONLY when VERCEL_ENV is absent/empty, VERCEL is not set, and NODE_ENV !== 'production'.
+ */
+function isSimulationEnvironmentAllowed({ nodeEnv, vercelEnv = null, isVercel = false } = {}) {
+  const cleanVercelEnv =
+    typeof vercelEnv === 'string' && vercelEnv.trim() !== '' ? vercelEnv.trim().toLowerCase() : null;
+  if (cleanVercelEnv !== null) {
+    return cleanVercelEnv === 'preview';
+  }
+  if (isVercel) {
+    return false;
+  }
+  return String(nodeEnv || '').toLowerCase() !== 'production';
+}
 
 function deepFreeze(obj) {
   if (!obj || typeof obj !== 'object') return obj;
@@ -481,6 +541,10 @@ function loadConfig(rawEnv = process.env) {
     DB_REQUIRE_SCHEMA: rawEnv.DB_REQUIRE_SCHEMA,
     DB_NAME: rawEnv.DB_NAME,
     DB_CONNECTION_LIMIT: rawEnv.DB_CONNECTION_LIMIT,
+    DB_CONNECTION_LIMIT_EXPLICIT: rawEnv.DB_CONNECTION_LIMIT !== undefined && rawEnv.DB_CONNECTION_LIMIT !== '',
+    DB_READINESS_CONNECTION_LIMIT: rawEnv.DB_READINESS_CONNECTION_LIMIT,
+    DB_READINESS_CONNECTION_LIMIT_EXPLICIT:
+      rawEnv.DB_READINESS_CONNECTION_LIMIT !== undefined && rawEnv.DB_READINESS_CONNECTION_LIMIT !== '',
     DB_QUEUE_LIMIT: rawEnv.DB_QUEUE_LIMIT,
     DB_CONNECT_TIMEOUT_MS: rawEnv.DB_CONNECT_TIMEOUT_MS,
     DB_READINESS_TIMEOUT_MS: rawEnv.DB_READINESS_TIMEOUT_MS,
@@ -504,6 +568,9 @@ function loadConfig(rawEnv = process.env) {
     FEATURE_COMBO_CART: rawEnv.FEATURE_COMBO_CART,
     FEATURE_GUEST_CART_MERGE: rawEnv.FEATURE_GUEST_CART_MERGE,
     FEATURE_BANK_TRANSFER_QR: rawEnv.FEATURE_BANK_TRANSFER_QR,
+    BANK_QR_SIMULATION_ENABLED: rawEnv.BANK_QR_SIMULATION_ENABLED,
+    VERCEL_ENV_RAW: typeof rawEnv.VERCEL_ENV === 'string' ? rawEnv.VERCEL_ENV : '',
+    IS_VERCEL_RUNTIME: rawEnv.VERCEL === '1' || rawEnv.VERCEL === 'true' || rawEnv.VERCEL === true,
     BANK_WEBHOOK_SECRET: rawEnv.BANK_WEBHOOK_SECRET,
     BANK_QR_BIN: rawEnv.BANK_QR_BIN,
     BANK_QR_ACCOUNT_NUMBER: rawEnv.BANK_QR_ACCOUNT_NUMBER,
@@ -548,6 +615,10 @@ function loadConfig(rawEnv = process.env) {
   return deepFreeze({
     nodeEnv: parsed.NODE_ENV,
     appName: parsed.APP_NAME,
+    runtime: {
+      vercelEnv: parsed.VERCEL_ENV_RAW ? parsed.VERCEL_ENV_RAW.toLowerCase() : null,
+      isVercel: Boolean(parsed.IS_VERCEL_RUNTIME),
+    },
     timezone: APP_TIMEZONE,
     server: {
       host: parsed.HOST,
@@ -582,7 +653,20 @@ function loadConfig(rawEnv = process.env) {
       password: parsed.DB_PASSWORD,
       requireSchema: parsed.DB_REQUIRE_SCHEMA || parsed.STORAGE_DRIVER === 'mysql',
       database: parsed.DB_NAME || null,
-      connectionLimit: parsed.DB_CONNECTION_LIMIT,
+      connectionLimit:
+        parsed.DB_DIALECT === 'tidb'
+          ? parsed.DB_CONNECTION_LIMIT_EXPLICIT
+            ? parsed.DB_CONNECTION_LIMIT
+            : 2
+          : parsed.DB_CONNECTION_LIMIT,
+      readinessConnectionLimit:
+        parsed.DB_DIALECT === 'tidb'
+          ? parsed.DB_READINESS_CONNECTION_LIMIT_EXPLICIT
+            ? parsed.DB_READINESS_CONNECTION_LIMIT
+            : 1
+          : parsed.DB_READINESS_CONNECTION_LIMIT_EXPLICIT
+            ? parsed.DB_READINESS_CONNECTION_LIMIT
+            : parsed.DB_CONNECTION_LIMIT,
       queueLimit: parsed.DB_QUEUE_LIMIT,
       connectTimeoutMs: parsed.DB_CONNECT_TIMEOUT_MS,
       readinessTimeoutMs: parsed.DB_READINESS_TIMEOUT_MS,
@@ -615,6 +699,7 @@ function loadConfig(rawEnv = process.env) {
       comboCart: parsed.FEATURE_COMBO_CART,
       guestCartMerge: parsed.FEATURE_GUEST_CART_MERGE,
       bankTransferQr: parsed.FEATURE_BANK_TRANSFER_QR,
+      bankQrSimulationEnabled: parsed.BANK_QR_SIMULATION_ENABLED,
       roomUploadValidation: parsed.FEATURE_ROOM_UPLOAD_VALIDATION,
       privateRoomUpload: parsed.FEATURE_PRIVATE_ROOM_UPLOAD,
       aiVision: false,
@@ -647,6 +732,7 @@ function sanitizeConfigForLog(config) {
       requireSchema: config.db.requireSchema,
       database: config.db.database,
       connectionLimit: config.db.connectionLimit,
+      readinessConnectionLimit: config.db.readinessConnectionLimit,
       queueLimit: config.db.queueLimit,
       connectTimeoutMs: config.db.connectTimeoutMs,
       readinessTimeoutMs: config.db.readinessTimeoutMs,
@@ -682,6 +768,7 @@ module.exports = Object.freeze({
   FORBIDDEN_DB_NAMES,
   ConfigValidationError,
   parseTrustProxyValue,
+  isSimulationEnvironmentAllowed,
   loadConfig,
   sanitizeConfigForLog,
 });
