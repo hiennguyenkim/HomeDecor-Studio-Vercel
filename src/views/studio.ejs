@@ -73,14 +73,17 @@
         <div class="palette-list">
           <% products.forEach(function(p) { %>
             <% const _stImg = typeof getProductImage === 'function' ? getProductImage(p) : null; %>
-            <div class="palette-item">
-              <div>
+            <div class="palette-item palette-item-photo">
+              <% if (_stImg) { %>
+                <img class="palette-thumb" src="<%= _stImg.imageUrl %>" alt="" loading="lazy" decoding="async">
+              <% } %>
+              <div class="palette-item-info">
                 <strong><%= p.name %></strong>
                 <div class="muted mono"><%= p.lengthCm %>×<%= p.heightCm %> cm · <span class="price-nowrap"><%= p.priceFormatted %></span></div>
               </div>
               <button
                 type="button"
-                class="btn btn-primary btn-sm"
+                class="btn btn-primary btn-xs palette-add-btn"
                 data-studio-add-product="1"
                 data-product-id="<%= p.id %>"
                 data-product-type="<%= p.productType %>"
@@ -89,7 +92,8 @@
                 data-height-cm="<%= p.heightCm %>"
                 data-depth-cm="<%= p.depthCm %>"
                 data-image-url="<%= _stImg ? _stImg.imageUrl : '' %>"
-              >+ Thêm</button>
+                aria-label="Thêm <%= p.name %> vào canvas"
+              >+</button>
             </div>
           <% }) %>
         </div>

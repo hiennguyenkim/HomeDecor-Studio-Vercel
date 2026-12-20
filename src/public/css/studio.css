@@ -1893,21 +1893,33 @@ tr:last-child td { border-bottom: none; }
   padding: 0;
   overflow: hidden;
   background: #F5F2EC;
+  flex: 0 0 auto;
+  min-height: 0;
+  aspect-ratio: 4 / 3;
 }
+.f-bento-tile .f-card-stage.has-photo { min-height: 0; aspect-ratio: 4 / 3; }
 .f-card-img {
   width: 100%;
   height: 100%;
-  min-height: 240px;
   object-fit: cover;
   display: block;
   transition: transform 0.55s ease;
 }
-.f-bento-tile .f-card-img { min-height: 360px; }
 .f-card:hover .f-card-img { transform: scale(1.035); }
+.f-card-stage.has-photo .f-card-dims {
+  left: 10px;
+  bottom: 10px;
+  background: rgba(20, 21, 20, 0.72);
+  color: #F5F2EC;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  backdrop-filter: blur(4px);
+}
 .f-card-demo-pill {
   position: absolute;
-  bottom: 0.7rem;
-  right: 0.75rem;
+  bottom: 10px;
+  right: 10px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 10.5px;
@@ -1916,6 +1928,53 @@ tr:last-child td { border-bottom: none; }
   color: #F5F2EC;
   pointer-events: none;
 }
+.f-card-meta { flex: 1 1 auto; }
+.f-card-info h3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Studio sidebar compact photo items & single-line toolbar */
+.palette-item-photo {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.65rem;
+}
+.palette-thumb {
+  width: 44px;
+  height: 36px;
+  border-radius: 6px;
+  object-fit: cover;
+  display: block;
+  background: #EFE9DD;
+  border: 1px solid var(--line);
+}
+.palette-item-info { min-width: 0; }
+.palette-item-info strong {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.28;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.palette-item-info .muted { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.palette-add-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 16px;
+  line-height: 1;
+}
+.studio-controls-bar { gap: 0.35rem; align-items: center; }
+.studio-controls-bar .btn-sm { padding: 0.34rem 0.62rem; font-size: 12px; white-space: nowrap; }
+#studio-autosave-status { margin-left: auto; font-size: 11px; white-space: nowrap; }
 .pdp-gallery.has-photo {
   padding: 0;
   overflow: hidden;

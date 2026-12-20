@@ -446,6 +446,84 @@
     return { wCm, hCm, floorRug, meta };
   }
 
+  /**
+   * Draws an exact-size rounded cover-cropped product photo onto an offscreen <canvas>
+   * so FabricImage renders at scaleX=1, scaleY=1 (completely eliminates Fabric 7 clipPath scaling bug!).
+   */
+  function createRoundedPhotoCanvas(img, width, height, radius, captionText, opacityAlpha) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cvs = document.createElement('canvas');
+    cvs.width = Math.max(1, Math.round(width * dpr));
+    cvs.height = Math.max(1, Math.round(height * dpr));
+    const ctx = cvs.getContext('2d');
+    if (!ctx) return cvs;
+    ctx.scale(dpr, dpr);
+
+    // Rounded rect clip
+    const r = Math.max(0, Math.min(radius, Math.min(width, height) / 2));
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.lineTo(width - r, 0);
+    ctx.quadraticCurveTo(width, 0, width, r);
+    ctx.lineTo(width, height - r);
+    ctx.quadraticCurveTo(width, height, width - r, height);
+    ctx.lineTo(r, height);
+    ctx.quadraticCurveTo(0, height, 0, height - r);
+    ctx.lineTo(0, r);
+    ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.closePath();
+    ctx.clip();
+
+    // Cover-crop natural photo into (width x height) with zero distortion
+    const natW = Math.max(1, img.naturalWidth || img.width || 800);
+    const natH = Math.max(1, img.naturalHeight || img.height || 600);
+    const imgRatio = natW / natH;
+    const boxRatio = width / Math.max(1, height);
+    let sx = 0, sy = 0, sw = natW, sh = natH;
+    if (imgRatio > boxRatio) {
+      sw = natH * boxRatio;
+      sx = (natW - sw) / 2;
+    } else if (imgRatio < boxRatio) {
+      sh = natW / boxRatio;
+      sy = (natH - sh) / 2;
+    }
+    ctx.globalAlpha = typeof opacityAlpha === 'number' ? opacityAlpha : 1;
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
+    ctx.globalAlpha = 1;
+
+    // Clean inner bottom scrim + ellipsized caption (never overflows outside card!)
+    if (captionText && width >= 54 && height >= 40) {
+      const barH = Math.min(26, Math.max(18, Math.round(height * 0.2)));
+      const grad = ctx.createLinearGradient(0, height - barH - 8, 0, height);
+      grad.addColorStop(0, 'rgba(20, 21, 20, 0)');
+      grad.addColorStop(0.35, 'rgba(20, 21, 20, 0.72)');
+      grad.addColorStop(1, 'rgba(20, 21, 20, 0.86)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, height - barH - 8, width, barH + 8);
+
+      ctx.fillStyle = '#F5F2EC';
+      ctx.font = (width < 110 ? '500 9px' : '500 10px') + ' "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const maxTextW = Math.max(16, width - 10);
+      let label = captionText;
+      if (ctx.measureText(label).width > maxTextW) {
+        while (label.length > 3 && ctx.measureText(label + '…').width > maxTextW) {
+          label = label.slice(0, -1);
+        }
+        label = label.trimEnd() + '…';
+      }
+      ctx.fillText(label, width / 2, height - barH / 2);
+    }
+
+    // Subtle crisp frame stroke
+    ctx.strokeStyle = 'rgba(245, 242, 236, 0.55)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    return cvs;
+  }
+
   function buildFabricItemGroup(item, pxPerCm) {
     const vis = getItemVisualCm(item);
     const w = Math.max(MIN_VISUAL_PX, Math.round(vis.wCm * pxPerCm));
@@ -455,9 +533,7 @@
     const tone = resolveCanvasFill(item);
     const displayLabel = vis.meta.label;
     const shortLabel = displayLabel.length > 26 ? displayLabel.slice(0, 25) + '…' : displayLabel;
-    const dimText = vis.floorRug
-      ? Math.round(vis.wCm) + '×' + Math.round(vis.hCm) + 'cm'
-      : Math.round(vis.wCm) + '×' + Math.round(vis.hCm) + 'cm';
+    const dimText = Math.round(vis.wCm) + '×' + Math.round(vis.hCm) + 'cm';
 
     const cachedImg = !item.isPreset && vis.meta.imageUrl
       ? getCachedProductImage(vis.meta.imageUrl, function onReady() {
@@ -466,94 +542,63 @@
       : null;
 
     const children = [];
+    const radius = vis.floorRug ? 4 : 8;
 
-    // Soft grounded shadow under card / rug
+    // Grounded soft contact shadow under card / rug
     const cardFrame = new fabricLib.Rect({
       width: w,
       height: h,
       originX: 'center',
       originY: 'center',
-      rx: vis.floorRug ? 3 : 7,
-      ry: vis.floorRug ? 3 : 7,
+      rx: radius,
+      ry: radius,
       fill: cachedImg ? '#F5F2EC' : tone.fill,
-      stroke: cachedImg ? 'rgba(68, 56, 44, 0.35)' : tone.stroke,
-      strokeWidth: cachedImg ? 1.2 : (vis.floorRug ? 1.5 : 2),
+      stroke: cachedImg ? 'rgba(68, 56, 44, 0.30)' : tone.stroke,
+      strokeWidth: cachedImg ? 1 : (vis.floorRug ? 1.5 : 2),
       shadow: fabricLib.Shadow
         ? new fabricLib.Shadow({
-            color: vis.floorRug ? 'rgba(30, 24, 18, 0.16)' : 'rgba(26, 20, 14, 0.28)',
-            blur: vis.floorRug ? 8 : 14,
+            color: vis.floorRug ? 'rgba(30, 24, 18, 0.14)' : 'rgba(26, 20, 14, 0.24)',
+            blur: vis.floorRug ? 10 : 16,
             offsetX: 0,
-            offsetY: vis.floorRug ? 3 : 7,
+            offsetY: vis.floorRug ? 3 : 8,
           })
         : undefined,
     });
     children.push(cardFrame);
 
     if (cachedImg && fabricLib.FabricImage) {
-      // Scale real self-hosted product photo to cover card cleanly without stretching
-      const pad = 2;
-      const innerW = Math.max(8, w - pad * 2);
-      const innerH = Math.max(8, h - pad * 2);
-      const natW = Math.max(1, cachedImg.naturalWidth || cachedImg.width || 800);
-      const natH = Math.max(1, cachedImg.naturalHeight || cachedImg.height || 600);
-      const coverScale = Math.max(innerW / natW, innerH / natH);
-      const fImg = new fabricLib.FabricImage(cachedImg, {
+      const compactCaption = w < 120 ? dimText : shortLabel + ' · ' + dimText;
+      const photoCanvas = createRoundedPhotoCanvas(
+        cachedImg,
+        w,
+        h,
+        radius,
+        compactCaption,
+        vis.floorRug ? 0.94 : 1
+      );
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const fImg = new fabricLib.FabricImage(photoCanvas, {
         originX: 'center',
         originY: 'center',
         left: 0,
         top: 0,
-        scaleX: coverScale,
-        scaleY: coverScale,
-        opacity: vis.floorRug ? 0.92 : 1,
-        clipPath: new fabricLib.Rect({
-          width: innerW,
-          height: innerH,
-          originX: 'center',
-          originY: 'center',
-          rx: vis.floorRug ? 2 : 5,
-          ry: vis.floorRug ? 2 : 5,
-          absolutePositioned: false,
-        }),
+        scaleX: 1 / dpr,
+        scaleY: 1 / dpr,
       });
       children.push(fImg);
-
-      // Compact translucent caption bar (hidden if scaled very tiny)
-      if (w >= 62 && h >= 44) {
-        const barH = Math.min(28, Math.max(20, Math.round(h * 0.22)));
-        const barBg = new fabricLib.Rect({
-          width: innerW,
-          height: barH,
+    } else {
+      const textObj = createFabricTextCompat(
+        w < 90 ? dimText : shortLabel + '\n' + dimText,
+        {
           originX: 'center',
-          originY: 'bottom',
-          left: 0,
-          top: innerH / 2,
-          fill: 'rgba(20, 21, 20, 0.72)',
-          rx: 0,
-          ry: 0,
-        });
-        const labelNode = createFabricTextCompat(shortLabel + ' · ' + dimText, {
-          originX: 'center',
-          originY: 'bottom',
-          left: 0,
-          top: innerH / 2 - (barH >= 24 ? 5 : 4),
-          fontSize: w < 120 ? 9 : 10,
+          originY: vis.floorRug ? 'bottom' : 'center',
+          top: vis.floorRug ? h / 2 - 8 : 0,
+          fontSize: Math.min(11.5, Math.max(9, Math.round(Math.min(w, h) / 7))),
           fontFamily: 'Segoe UI, sans-serif',
           textAlign: 'center',
-          fill: '#F5F2EC',
-        });
-        children.push(barBg);
-        if (labelNode) children.push(labelNode);
-      }
-    } else {
-      const textObj = createFabricTextCompat(shortLabel + '\n' + dimText, {
-        originX: 'center',
-        originY: vis.floorRug ? 'bottom' : 'center',
-        top: vis.floorRug ? h / 2 - 8 : 0,
-        fontSize: Math.min(11.5, Math.max(9, Math.round(Math.min(w, h) / 7))),
-        fontFamily: 'Segoe UI, sans-serif',
-        textAlign: 'center',
-        fill: tone.text,
-      });
+          fill: tone.text,
+        }
+      );
       if (textObj) children.push(textObj);
     }
 

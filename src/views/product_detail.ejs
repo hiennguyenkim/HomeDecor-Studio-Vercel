@@ -81,7 +81,7 @@
           <span id="pdp-color-label" class="mono"><%= product.colorHex %></span>
         </span>
       </div>
-      <% if (_isUpholstered) { %>
+      <% if (_isUpholstered && !_pdpImg) { %>
         <div>
           <span>Phối màu vải (preview)</span>
           <span class="f-chips pdp-variant-chips" role="radiogroup" aria-label="Chọn màu vải minh họa">
@@ -90,6 +90,11 @@
             <button type="button" class="f-chip f-chip-xs" role="radio" aria-checked="false" data-pdp-fab-class="fab-moss" data-pdp-dot-class="sw-moss" data-pdp-label="Rêu đậm (#5F6B5C)"><i class="sw-moss"></i>Rêu</button>
             <button type="button" class="f-chip f-chip-xs" role="radio" aria-checked="false" data-pdp-fab-class="fab-ivory" data-pdp-dot-class="sw-ivory" data-pdp-label="Ngà (#E4DED2)"><i class="sw-ivory"></i>Ngà</button>
           </span>
+        </div>
+      <% } else if (_isUpholstered) { %>
+        <div>
+          <span>Tùy chọn màu sắc</span>
+          <span class="muted">Màu chuẩn theo ảnh Demo · có thể phối thử bố cục trong Studio 2.5D</span>
         </div>
       <% } %>
       <div><span>Phong cách</span><span><%= product.style %></span></div>
