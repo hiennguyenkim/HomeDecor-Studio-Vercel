@@ -3,9 +3,22 @@
 const express = require('express');
 const { requireAuth, requireAdmin } = require('../middlewares/authMiddleware');
 const { createRateLimitMiddleware } = require('../middlewares/rateLimitMiddleware');
+const { createUpstashRedisRateLimitStore } = require('../infra/distributedRateLimitStore');
 
 function createRouter({ healthController, apiController, webController, config, metrics }) {
   const router = express.Router();
+
+  const sharedRateLimitStore =
+    config.server &&
+    config.server.rateLimitStore === 'upstash_redis' &&
+    config.server.upstashRedisRestUrl &&
+    config.server.upstashRedisRestToken
+      ? createUpstashRedisRateLimitStore({
+          restUrl: config.server.upstashRedisRestUrl,
+          restToken: config.server.upstashRedisRestToken,
+          failClosed: true,
+        })
+      : null;
 
   const authRateLimit = createRateLimitMiddleware({
     enabled: config.server.rateLimitEnabled,
@@ -13,6 +26,7 @@ function createRouter({ healthController, apiController, webController, config, 
     maxRequests: 20,
     keyPrefix: 'auth',
     metrics,
+    store: sharedRateLimitStore,
   });
 
   const checkoutUploadRateLimit = createRateLimitMiddleware({
@@ -21,6 +35,7 @@ function createRouter({ healthController, apiController, webController, config, 
     maxRequests: 10,
     keyPrefix: 'checkout_upload',
     metrics,
+    store: sharedRateLimitStore,
   });
 
   // --- Health & Observability ---

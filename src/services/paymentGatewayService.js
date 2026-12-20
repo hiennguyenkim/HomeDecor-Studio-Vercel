@@ -195,13 +195,18 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
       return baseRecord;
     }
 
-    if (config.storage && config.storage.driver === 'mysql') {
+    if (
+      config.storage &&
+      config.storage.driver === 'mysql' &&
+      !(config.payments && config.payments.payosLiveSchema004Verified === true)
+    ) {
       throw new AppError(
-        'BLOCKED — ZERO-DDL SCHEMA LIMITATION: MySQL payments table requires Final DDL (BLK-06) for PAYOS_LIVE ENUM and payment link persistence',
+        'BLOCKED — ZERO-DDL SCHEMA LIMITATION: MySQL payments table requires verified migration 004 (set PAYOS_LIVE_SCHEMA_004_VERIFIED=true only after migration 004 is applied) for PAYOS_LIVE ENUM and payment link persistence',
         {
           statusCode: 503,
           code: 'ZERO_DDL_PAYMENTS_SCHEMA_LIMITATION',
-          publicMessage: 'Chế độ PayOS Live đang khóa do chưa có phê duyệt Final DDL (BLK-06).',
+          publicMessage:
+            'Chế độ PayOS Live đang khóa do chưa xác nhận migration 004 trên database đích.',
         }
       );
     }
@@ -1163,7 +1168,15 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
     }
 
     const engine = buildBankVerificationEngine();
-    return engine.processNormalizedEvent(normalized, { nowMs, correlationId });
+    const res = await engine.processNormalizedEvent(normalized, { nowMs, correlationId });
+    if (metrics && res && typeof res.outcome === 'string') {
+      if (res.outcome === 'UNTRUSTED_SOURCE') metrics.increment('bankNotifUntrustedTotal');
+      else if (res.outcome === 'AMOUNT_MISMATCH') metrics.increment('bankNotifAmountMismatchTotal');
+      else if (res.outcome === 'DUPLICATE_SOURCE_EVENT' || res.outcome === 'DUPLICATE_BANK_TX') {
+        metrics.increment('bankNotifDuplicateTotal');
+      }
+    }
+    return res;
   }
 
   async function processGmailNotificationMessage({
@@ -1203,7 +1216,15 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
         publicMessage: err.message,
       });
     }
-    return engine.processNormalizedEvent(normalized, { nowMs, correlationId });
+    const res = await engine.processNormalizedEvent(normalized, { nowMs, correlationId });
+    if (metrics && res && typeof res.outcome === 'string') {
+      if (res.outcome === 'UNTRUSTED_SOURCE') metrics.increment('bankNotifUntrustedTotal');
+      else if (res.outcome === 'AMOUNT_MISMATCH') metrics.increment('bankNotifAmountMismatchTotal');
+      else if (res.outcome === 'DUPLICATE_SOURCE_EVENT' || res.outcome === 'DUPLICATE_BANK_TX') {
+        metrics.increment('bankNotifDuplicateTotal');
+      }
+    }
+    return res;
   }
 
   return Object.freeze({

@@ -1,25 +1,37 @@
 {
-  "program": "HDS-FULL-PRODUCT-01 / HDS-FINAL-01",
-  "workspace": "hds-prod-release-candidate",
-  "updatedAtUtc7": "2026-12-18T20:00:00+07:00",
+  "program": "HDS-MASTER-02 — FULL PRODUCTION TRANSFORMATION",
+  "workspace": "hds-vercel-deploy",
+  "branch": "feat/tidb-and-bankqr",
+  "baseCommitBeforeTrack1": "8a64c8c",
+  "updatedAtUtc7": "2026-12-20T09:15:00+07:00",
   "status": {
-    "goldRcDemoReady": "ACCEPTED / DEMO READY",
-    "hdsFinal01EngineeringDeliverables": "COMPLETE_IN_ISOLATED_RC",
-    "productionCandidateImplementationComplete": "BLOCKED_ON_EXTERNAL_INPUTS",
-    "productionRelease": "NOT_YET_ACHIEVED"
+    "academicProduct73648e4": "ACCEPTED / CLOSED",
+    "onlineCore": "VERIFIED",
+    "releaseA": "ACCEPTED / CLOSED",
+    "track1EngineeringPrep": "IMPLEMENTED_IN_REPO_PENDING_VERIFICATION",
+    "productionQualification": "IN PROGRESS — NOT YET QUALIFIED",
+    "productionGoLive": "BLOCKED / NOT AUTHORIZED"
   },
   "dependenciesPinned": {
+    "bcryptjs": "3.0.3",
     "ejs": "3.1.10",
     "express": "4.22.3",
+    "fabric": "7.4.0",
     "helmet": "7.2.0",
     "mysql2": "3.27.0",
     "zod": "4.6.7"
   },
+  "runtimeBaseline": {
+    "engines": ">=22.0.0",
+    "dockerfiles": "node:24-slim",
+    "localQualificationNode": "v24.12.0",
+    "vercelPreviewObserved": "26.x"
+  },
   "databaseArtifacts": {
-    "engine": "MySQL 8.4 InnoDB utf8mb4_unicode_ci (+07:00)",
-    "tableCount": 20,
-    "triggerCount": 2,
-    "migrations": [
+    "previewTargetEngine": "TiDB Cloud Serverless v8.5.3 (MYSQL_8_COMPATIBLE, tidb_enable_check_constraint=OFF)",
+    "tableCount": 21,
+    "triggerCount": 0,
+    "migrationsMysql": [
       {
         "file": "database/migrations/001_core_catalog_and_users.sql",
         "sha256": "79143d82ae96683cc329ab130c04f0ce45db14d5d80167e4a37693d799bd18ec"
@@ -33,7 +45,29 @@
         "sha256": "f0a8a818d21029a69a7269e54fa8d3396da43a58056cb74b6a08a08340c8411a"
       }
     ],
+    "migrationsTidb": [
+      {
+        "file": "database/tidb/001_core_catalog_and_users.sql",
+        "sha256": "79143d82ae96683cc329ab130c04f0ce45db14d5d80167e4a37693d799bd18ec"
+      },
+      {
+        "file": "database/tidb/002_cart_orders_payments_inventory.sql",
+        "sha256": "1b8cf9dba4264db388f7b1874ab098b98f36ceddf5ec12996e2ea2559488cc68"
+      },
+      {
+        "file": "database/tidb/003_preview_outbox_audit_assets.sql",
+        "sha256": "ca4578f3d9fb3f737b0246744211eda1ccf5cd0310063aeed5777845384ec0db"
+      },
+      {
+        "file": "database/tidb/004_unified_payments_bank_qr_and_payos_live.sql",
+        "sha256": "bf243fb2348c3ddc1a5cca99054d1608225c8c28f6063ce7783b7629faaa804e"
+      }
+    ],
     "rollbacks": [
+      {
+        "file": "docs/proposed_migrations/004_down.sql",
+        "sha256": "c88eb3be6284c1944f8a42f7d7231d36c9eafc6b18210fa26a4a4dc880966049"
+      },
       {
         "file": "database/rollbacks/003_down.sql",
         "sha256": "461da28ba025c3f3d76c1bd9ae9158cc8ae8587fe5ab84b376dc477f8ed7a067"
@@ -54,16 +88,20 @@
   },
   "productionOpsDeliverables": [
     "Dockerfile",
+    "worker/Dockerfile",
     ".dockerignore",
     "ops/nginx/homedecor-studio.conf",
     "ops/systemd/homedecor-studio.service",
     "ops/monitoring/alerts.yml",
-    "ops/scripts/backup_mysql.ps1",
-    "ops/scripts/restore_mysql.ps1",
-    "ops/scripts/backup_mysql.sh",
-    "ops/scripts/restore_mysql.sh",
+    "ops/scripts/apply_tidb_mig004.js",
+    "ops/scripts/tidb_backup_and_verify.js",
+    "ops/scripts/load_test_runner.js",
     "ops/scripts/verify_odg06_assets.js",
     "src/infra/payosLiveAdapter.js",
+    "src/infra/gmailReconciliationAdapter.js",
+    "src/infra/gmailOidcAndApiClient.js",
+    "src/infra/distributedRateLimitStore.js",
+    "src/infra/privateObjectStorageAdapter.js",
     "src/services/reconciliationService.js"
   ],
   "externalBlockersOpen": [
@@ -77,25 +115,37 @@
       "id": "BLK-02-PAYOS-LIVE-FINANCE",
       "owner": "PO / Finance",
       "status": "BLOCKED",
-      "detail": "PayOS Live adapter & reconciliation engine implemented and fail-closed; live merchant credentials, webhook activation, and Finance signoff pending."
+      "detail": "PayOS Live adapter, migration 004 columns, and PAYOS_LIVE_SCHEMA_004_VERIFIED gate ready; live merchant KYC, credentials, Finance signoff, and real small-value refund test pending."
     },
     {
       "id": "BLK-03-PO-DECISIONS",
       "owner": "PO",
       "status": "BLOCKED",
-      "detail": "PO-PROD-01..10, T9 (COMPLETED -> REFUNDED, locked 409), and CANCELLED -> PAID (locked 409) await explicit signed PO decisions."
+      "detail": "PO-PROD-01..10, T9 (COMPLETED -> REFUNDED, locked 409), CANCELLED -> PAID (locked 409), and AI Vision deferral signoff pending."
     },
     {
       "id": "BLK-04-LEGAL-LAW-91-2025",
       "owner": "Legal / PO",
       "status": "BLOCKED",
-      "detail": "Consent ledger, DSAR export, and withdrawal endpoints implemented; formal Legal signoff on Law 91/2025/QH15 & Decree 356/2025/ND-CP pending."
+      "detail": "Formal Legal signoff on Law 91/2025/QH15 & Decree 356/2025/ND-CP (including cross-border data transfer if hosted in Singapore) pending."
     },
     {
-      "id": "BLK-05-PROD-INFRA-AND-DDL",
+      "id": "BLK-05-COMMERCIAL-HOSTING-DB-SLA",
       "owner": "Ops / DBA / PO",
       "status": "BLOCKED",
-      "detail": "Dockerfile, Nginx Condition A, systemd SIGTERM, alerts, and backup/restore scripts delivered; live Linux host SIGTERM test, live Reverse Proxy test, Final Production DDL approval, and Production Root promotion authorization pending."
+      "detail": "Currently on Vercel Hobby + TiDB Serverless Starter ($0). Commercial SLA hosting, Redis instance, Object Storage bucket, hosted worker, automated backup/PITR, and 100/250/500 load test pending."
+    },
+    {
+      "id": "BLK-06-GMAIL-OAUTH-AND-BANK-OWNER",
+      "owner": "PO / Finance",
+      "status": "BLOCKED",
+      "detail": "OIDC JWT verifier and metadata-only gmail.readonly client implemented and OFF; real GCP project, OAuth mailbox consent, authorized bank account, and live bank email samples pending."
+    },
+    {
+      "id": "BLK-07-ROOT-PASSWORD-AND-SECRETS-ROTATION",
+      "owner": "Account Owner / Security",
+      "status": "BLOCKED",
+      "detail": "TiDB root password rotation status is UNKNOWN; Preview BANK_WEBHOOK_SECRET is a disposable test key and must be rotated before Release B / Production."
     }
   ]
 }

@@ -1,6 +1,7 @@
 # HomeDecor Studio — Production Release Candidate Container Image
 # Target: Linux runtime with real PID 1 POSIX SIGTERM delivery (exec-form CMD, non-root user)
-FROM node:22-slim AS runtime
+# Node 24 Active LTS aligns with local qualification runtime (v24.12.0); engines allows >=22.0.0.
+FROM node:24-slim AS runtime
 
 ENV NODE_ENV=production \
     TZ=Asia/Ho_Chi_Minh \

@@ -1,7 +1,8 @@
 # HomeDecor Studio — Dedicated Background Worker Container
 # Deploy either as an independent managed Node worker (exact 30s cadence, Preview + Prod)
 # OR under Vercel Daemons (Public Beta — Production deployments only; requires root context).
-FROM node:22-slim
+# Node 24 Active LTS aligns with root Dockerfile and local qualification runtime (v24.12.0).
+FROM node:24-slim
 
 ENV NODE_ENV=production
 ENV TZ=Asia/Ho_Chi_Minh

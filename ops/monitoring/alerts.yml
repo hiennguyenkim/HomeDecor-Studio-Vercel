@@ -53,3 +53,53 @@ groups:
           component: http_runtime
         annotations:
           summary: "HTTP p95 latency exceeded 500ms"
+
+      # Bank QR / Gmail reconciliation anomaly alerts (HDS-MASTER-02 Track 1)
+      - alert: HdsBankNotificationUntrustedSpike
+        expr: increase(hds_bank_notif_untrusted_total[5m]) >= 3
+        for: 0m
+        labels:
+          severity: high
+          component: bank_reconciliation
+        annotations:
+          summary: "Repeated untrusted Bank/Gmail notifications rejected (SPF/DKIM/DMARC or sender mismatch)"
+          description: "Inspect sender allowlist and Authentication-Results headers. Never bypass fail-closed verification."
+
+      - alert: HdsBankNotificationAmountMismatch
+        expr: increase(hds_bank_notif_amount_mismatch_total[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          component: bank_reconciliation
+        annotations:
+          summary: "Bank transfer amount mismatch requires Admin manual reconciliation (ADR-06)"
+
+      - alert: HdsBankNotificationDuplicateSpike
+        expr: increase(hds_bank_notif_duplicate_total[5m]) >= 10
+        for: 2m
+        labels:
+          severity: warning
+          component: bank_reconciliation
+        annotations:
+          summary: "High rate of duplicate bank notification events detected (retry storm or replay probe)"
+
+      # TiDB / MySQL connection pool saturation alert
+      - alert: HdsDbPoolAcquireTimeoutDetected
+        expr: increase(hds_db_pool_acquire_timeout_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          component: db_pool
+        annotations:
+          summary: "Database pool acquire timeout detected (TiDB 2+1 budget or slow query saturation)"
+
+      # Dedicated background worker heartbeat staleness alert
+      - alert: HdsWorkerHeartbeatStale
+        expr: (hds_worker_last_heartbeat_epoch_sec > 0) and ((time() - hds_worker_last_heartbeat_epoch_sec) > 180)
+        for: 2m
+        labels:
+          severity: critical
+          component: background_worker
+        annotations:
+          summary: "Background worker heartbeat stale for > 180 seconds"
+          description: "Check worker container/process and MySQL GET_LOCK state; outbox/expiry jobs may be stalled."

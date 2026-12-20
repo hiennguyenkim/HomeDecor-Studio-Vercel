@@ -130,6 +130,10 @@ function createBackgroundWorker({
       return res;
     });
 
+    if (metrics && typeof metrics.setGauge === 'function') {
+      metrics.setGauge('workerLastHeartbeatEpochSec', Math.floor(Date.now() / 1000));
+    }
+
     return results;
   }
 

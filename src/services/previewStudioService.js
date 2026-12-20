@@ -11,17 +11,34 @@ const {
 } = require('../domain/canvasDraftSerializer');
 const { buildCanvasPurchaseHandoff } = require('../domain/canvasPurchaseHandoff');
 const { validateRoomImageUpload, constantTimeStringEqual } = require('../infra/cryptoSecurity');
+const {
+  createLocalPrivateObjectStorage,
+  createHttpSignedObjectStorageAdapter,
+} = require('../infra/privateObjectStorageAdapter');
 const { STUDIO_PRESET_ROOMS, STUDIO_PRESET_OBJECTS } = require('../config/catalogSeedData');
 const { formatUtcPlus7Iso } = require('../config/timezone');
 const { AppError } = require('../middlewares/errorHandler');
 
 const SAFE_STORAGE_KEY_RE = /^(?:(?:temp_rooms|private)\/)?[A-Za-z0-9._-]{4,128}$/;
 
-function createPreviewStudioService({ repository, cartService, config, logger = null }) {
+function createPreviewStudioService({ repository, cartService, config, logger = null, storageAdapter = null }) {
   const privateUploadRootDir = path.resolve(
     (config && config.server && config.server.privateUploadDir) ||
       path.resolve(__dirname, '..', '..', 'storage', 'temp_rooms')
   );
+  const activeStorageAdapter =
+    storageAdapter ||
+    (config &&
+    config.server &&
+    config.server.privateUploadStorageDriver === 's3_presigned_http' &&
+    config.server.objectStorageEndpoint
+      ? createHttpSignedObjectStorageAdapter({
+          endpoint: config.server.objectStorageEndpoint,
+          bucket: config.server.objectStorageBucket,
+          accessKeyId: config.server.objectStorageAccessKeyId,
+          secretAccessKey: config.server.objectStorageSecretAccessKey,
+        })
+      : createLocalPrivateObjectStorage({ rootDir: privateUploadRootDir }));
 
   function resolveCanonicalPrivateFilePath(storageKey) {
     const rawKey = String(storageKey || '');
@@ -264,9 +281,12 @@ function createPreviewStudioService({ repository, cartService, config, logger = 
     const shouldWriteDisk = Boolean(persistPrivateFile && config.features.privateRoomUpload);
     let storedPhysically = false;
     if (shouldWriteDisk) {
-      const { resolved } = resolveCanonicalPrivateFilePath(validation.storageKey);
-      await fs.promises.mkdir(privateUploadRootDir, { recursive: true });
-      await fs.promises.writeFile(resolved, buffer, { mode: 0o600 });
+      resolveCanonicalPrivateFilePath(validation.storageKey);
+      await activeStorageAdapter.putObject({
+        storageKey: validation.storageKey,
+        buffer,
+        contentType: validation.detectedMime,
+      });
       storedPhysically = true;
     }
 
@@ -286,8 +306,7 @@ function createPreviewStudioService({ repository, cartService, config, logger = 
     } catch (dbErr) {
       if (storedPhysically) {
         try {
-          const { resolved } = resolveCanonicalPrivateFilePath(validation.storageKey);
-          await fs.promises.unlink(resolved);
+          await activeStorageAdapter.deleteObject({ storageKey: validation.storageKey });
         } catch (_) {}
       }
       throw dbErr;
@@ -335,10 +354,10 @@ function createPreviewStudioService({ repository, cartService, config, logger = 
         publicMessage: 'Ảnh phòng đã hết hạn lưu trữ 24 giờ.',
       });
     }
-    const { resolved } = resolveCanonicalPrivateFilePath(record.storageKey);
+    resolveCanonicalPrivateFilePath(record.storageKey);
     let buffer;
     try {
-      buffer = await fs.promises.readFile(resolved);
+      buffer = await activeStorageAdapter.getObject({ storageKey: record.storageKey });
     } catch (err) {
       if (err && err.code === 'ENOENT') {
         throw new AppError('Private room file missing on disk', {
@@ -367,9 +386,9 @@ function createPreviewStudioService({ repository, cartService, config, logger = 
     let unlinkError = null;
     if (record.storageKey) {
       try {
-        const { resolved } = resolveCanonicalPrivateFilePath(record.storageKey);
-        await fs.promises.unlink(resolved);
-        fileUnlinked = true;
+        resolveCanonicalPrivateFilePath(record.storageKey);
+        const delRes = await activeStorageAdapter.deleteObject({ storageKey: record.storageKey });
+        fileUnlinked = Boolean(delRes && delRes.deleted);
       } catch (err) {
         if (!err || err.code !== 'ENOENT') {
           unlinkError = err ? err.code || err.message : 'UNLINK_FAILED';
@@ -416,9 +435,9 @@ function createPreviewStudioService({ repository, cartService, config, logger = 
       const fileUnlinkErrors = [];
       for (const key of keys) {
         try {
-          const { resolved } = resolveCanonicalPrivateFilePath(key);
-          await fs.promises.unlink(resolved);
-          filesUnlinkedCount += 1;
+          resolveCanonicalPrivateFilePath(key);
+          const delRes = await activeStorageAdapter.deleteObject({ storageKey: key });
+          if (delRes && delRes.deleted) filesUnlinkedCount += 1;
         } catch (err) {
           if (err && err.code !== 'ENOENT') {
             fileUnlinkErrors.push({ key: path.basename(String(key)), code: err.code || 'UNLINK_ERROR' });
@@ -442,9 +461,9 @@ function createPreviewStudioService({ repository, cartService, config, logger = 
       let safeToDeleteDb = true;
       if (rec.storageKey) {
         try {
-          const { resolved } = resolveCanonicalPrivateFilePath(rec.storageKey);
-          await fs.promises.unlink(resolved);
-          filesUnlinkedCount += 1;
+          resolveCanonicalPrivateFilePath(rec.storageKey);
+          const delRes = await activeStorageAdapter.deleteObject({ storageKey: rec.storageKey });
+          if (delRes && delRes.deleted) filesUnlinkedCount += 1;
         } catch (err) {
           if (err && err.code === 'ENOENT') {
             // File already absent (or metadata-only validation record) -> safe to remove DB row

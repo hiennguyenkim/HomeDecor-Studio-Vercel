@@ -285,6 +285,7 @@ test('Unit 01.5: TLS-01 parity across RC env.js, dbPool.js, and mysqlReadinessSe
       PORT: '3100',
       COOKIE_SECURE: 'true',
       SESSION_SECRET: 'production-secret-string-at-least-32-chars-long',
+      PAYOS_WEBHOOK_SECRET: 'prod-payos-webhook-secret-32chars-explicit',
       STORAGE_DRIVER: 'mysql',
       DB_ENABLED: 'true',
       DB_HOST: '127.0.0.1',

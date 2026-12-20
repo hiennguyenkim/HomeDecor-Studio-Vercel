@@ -27,6 +27,13 @@ function createMetricsRegistry({ maxLatencySamples = 2000 } = {}) {
     outboxDeadLetterTotal: 0,
     workerJobRunsTotal: 0,
     workerJobErrorsTotal: 0,
+    bankNotifUntrustedTotal: 0,
+    bankNotifAmountMismatchTotal: 0,
+    bankNotifDuplicateTotal: 0,
+    dbPoolAcquireTimeoutTotal: 0,
+  };
+  const gauges = {
+    workerLastHeartbeatEpochSec: 0,
   };
   const latenciesMs = [];
 
@@ -48,11 +55,18 @@ function createMetricsRegistry({ maxLatencySamples = 2000 } = {}) {
     }
   }
 
+  function setGauge(gaugeName, value) {
+    if (Object.prototype.hasOwnProperty.call(gauges, gaugeName) && Number.isFinite(Number(value))) {
+      gauges[gaugeName] = Number(value);
+    }
+  }
+
   function snapshot() {
     const sorted = [...latenciesMs].sort((a, b) => a - b);
     return {
       uptimeSeconds: Number(((Date.now() - startedAtMs) / 1000).toFixed(2)),
       counters: { ...counters },
+      gauges: { ...gauges },
       httpLatencyMs: {
         samples: sorted.length,
         p50: computePercentile(sorted, 50),
@@ -66,6 +80,7 @@ function createMetricsRegistry({ maxLatencySamples = 2000 } = {}) {
   return Object.freeze({
     recordHttpRequest,
     increment,
+    setGauge,
     snapshot,
   });
 }

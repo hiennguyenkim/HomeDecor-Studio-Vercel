@@ -13,6 +13,9 @@ const FORBIDDEN_DB_NAMES = new Set([
   'homedecor_academic_demo',
 ]);
 
+const DEFAULT_DEV_SESSION_SECRET = 'dev-only-session-secret-change-in-production-32chars';
+const DEFAULT_DEV_PAYOS_WEBHOOK_SECRET = 'sandbox-payos-webhook-secret-local-only';
+
 const SENSITIVE_ENV_KEYS = new Set([
   'DB_PASSWORD',
   'SESSION_SECRET',
@@ -23,6 +26,11 @@ const SENSITIVE_ENV_KEYS = new Set([
   'PAYOS_WEBHOOK_SECRET',
   'BANK_WEBHOOK_SECRET',
   'BANK_QR_ACCOUNT_NUMBER',
+  'GMAIL_OAUTH_CLIENT_SECRET',
+  'GMAIL_OAUTH_REFRESH_TOKEN',
+  'UPSTASH_REDIS_REST_TOKEN',
+  'OBJECT_STORAGE_ACCESS_KEY_ID',
+  'OBJECT_STORAGE_SECRET_ACCESS_KEY',
   'ENCRYPTION_KEY',
   'METRICS_TOKEN',
   'ADMIN_BOOTSTRAP_PASSWORD',
@@ -165,11 +173,15 @@ const rawEnvSchema = z
     PRIVATE_UPLOAD_DIR: z.string().trim().optional().default(''),
 
     // Security & Session
-    SESSION_SECRET: z.string().min(32).default('dev-only-session-secret-change-in-production-32chars'),
+    SESSION_SECRET: z.string().min(32).default(DEFAULT_DEV_SESSION_SECRET),
     SESSION_TTL_MS: createIntSchema(60000, 30 * 24 * 3600 * 1000, 24 * 3600 * 1000),
     COOKIE_SECURE: createBooleanSchema(false),
     RATE_LIMIT_ENABLED: createBooleanSchema(true),
+    RATE_LIMIT_STORE: z.enum(['memory', 'upstash_redis']).default('memory'),
+    UPSTASH_REDIS_REST_URL: z.string().trim().optional().default(''),
+    UPSTASH_REDIS_REST_TOKEN: z.string().trim().optional().default(''),
     METRICS_TOKEN: z.string().optional().default(''),
+    WORKER_HEARTBEAT_STALE_SECONDS: createIntSchema(30, 3600, 180),
 
     // Storage Driver: 'memory' (isolated automated/E2E adapter) or 'mysql' (MySQL 8.4 production repository)
     STORAGE_DRIVER: z.enum(['memory', 'mysql']).default('memory'),
@@ -203,12 +215,13 @@ const rawEnvSchema = z
     // Payment Gateway — defaults to 'simulated'; 'live' is fail-closed until PO/Finance signoff & live credentials exist
     PAYOS_MODE: z.enum(['simulated', 'live']).default('simulated'),
     PAYOS_LIVE_ENABLED: createBooleanSchema(false),
+    PAYOS_LIVE_SCHEMA_004_VERIFIED: createBooleanSchema(false),
     PAYOS_CLIENT_ID: z.string().trim().optional().default(''),
     PAYOS_API_KEY: z.string().trim().optional().default(''),
     PAYOS_CHECKSUM_KEY: z.string().trim().optional().default(''),
     PAYOS_API_BASE_URL: z.string().trim().default('https://api-merchant.payos.vn'),
     FINANCE_LIVE_SIGNOFF_REF: z.string().trim().optional().default(''),
-    PAYOS_WEBHOOK_SECRET: z.string().min(16).default('sandbox-payos-webhook-secret-local-only'),
+    PAYOS_WEBHOOK_SECRET: z.string().min(16).default(DEFAULT_DEV_PAYOS_WEBHOOK_SECRET),
     MERCHANT_CONTRACT_LIMIT_VND: z
       .string()
       .trim()
@@ -232,9 +245,21 @@ const rawEnvSchema = z
       .regex(/^[a-z0-9_-]+@v[0-9]+$/i, 'BANK_EMAIL_PARSER_ID must look like <bank>@v1')
       .default('generic_vn_bank@v1'),
     GMAIL_PUBSUB_EXPECTED_EMAIL: z.string().trim().optional().default(''),
+    GMAIL_PUBSUB_VERIFY_OIDC: createBooleanSchema(false),
+    GMAIL_PUBSUB_OIDC_AUDIENCE: z.string().trim().optional().default(''),
+    GMAIL_PUBSUB_OIDC_SERVICE_ACCOUNT: z.string().trim().optional().default(''),
+    GMAIL_API_SYNC_ENABLED: createBooleanSchema(false),
+    GMAIL_OAUTH_CLIENT_ID: z.string().trim().optional().default(''),
+    GMAIL_OAUTH_CLIENT_SECRET: z.string().trim().optional().default(''),
+    GMAIL_OAUTH_REFRESH_TOKEN: z.string().trim().optional().default(''),
     FEATURE_ROOM_UPLOAD_VALIDATION: createBooleanSchema(true),
     // ADR-04 / P1-02: Private room upload storage & preview stay strictly OFF by default until Legal/Security gate closes
     FEATURE_PRIVATE_ROOM_UPLOAD: createBooleanSchema(false),
+    PRIVATE_UPLOAD_STORAGE_DRIVER: z.enum(['local', 's3_presigned_http']).default('local'),
+    OBJECT_STORAGE_ENDPOINT: z.string().trim().optional().default(''),
+    OBJECT_STORAGE_BUCKET: z.string().trim().optional().default(''),
+    OBJECT_STORAGE_ACCESS_KEY_ID: z.string().trim().optional().default(''),
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: z.string().trim().optional().default(''),
     // ADR-PROD-06: Cloud AI Vision stays strictly deferred in Release 1
     FEATURE_AI_VISION: z.literal(false).default(false),
   })
@@ -259,11 +284,18 @@ const rawEnvSchema = z
       if (data.PORT === 0) {
         ctx.addIssue({ code: 'custom', path: ['PORT'], message: 'PORT must be >= 1 in production' });
       }
-      if (data.SESSION_SECRET === 'dev-only-session-secret-change-in-production-32chars') {
+      if (data.SESSION_SECRET === DEFAULT_DEV_SESSION_SECRET) {
         ctx.addIssue({
           code: 'custom',
           path: ['SESSION_SECRET'],
           message: 'SESSION_SECRET must be explicitly provisioned in production',
+        });
+      }
+      if (data.PAYOS_WEBHOOK_SECRET === DEFAULT_DEV_PAYOS_WEBHOOK_SECRET) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PAYOS_WEBHOOK_SECRET'],
+          message: 'PAYOS_WEBHOOK_SECRET must be explicitly provisioned in production (default literal rejected)',
         });
       }
       if (!data.COOKIE_SECURE) {
@@ -423,6 +455,109 @@ const rawEnvSchema = z
           message: 'BANK_QR_ACCOUNT_NUMBER is required when FEATURE_BANK_TRANSFER_QR=true (value redacted)',
         });
       }
+      if (data.BANK_WEBHOOK_SECRET && data.BANK_WEBHOOK_SECRET.length < 16) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BANK_WEBHOOK_SECRET'],
+          message: 'BANK_WEBHOOK_SECRET must be at least 16 characters when configured',
+        });
+      }
+      if (data.NODE_ENV === 'production' && !data.BANK_QR_SIMULATION_ENABLED) {
+        const hasBankWebhook = data.BANK_WEBHOOK_SECRET.length >= 16;
+        const hasGmailChannel =
+          Boolean(data.GMAIL_PUBSUB_EXPECTED_EMAIL) && data.BANK_EMAIL_TRUSTED_SENDERS.trim().length > 0;
+        if (!hasBankWebhook && !hasGmailChannel) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['BANK_WEBHOOK_SECRET'],
+            message:
+              'Production Bank QR mode requires BANK_WEBHOOK_SECRET (>=16 chars) or (GMAIL_PUBSUB_EXPECTED_EMAIL + BANK_EMAIL_TRUSTED_SENDERS)',
+          });
+        }
+      }
+    }
+
+    if (data.NODE_ENV === 'production' && data.GMAIL_PUBSUB_EXPECTED_EMAIL) {
+      if (!data.GMAIL_PUBSUB_VERIFY_OIDC) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GMAIL_PUBSUB_VERIFY_OIDC'],
+          message: 'GMAIL_PUBSUB_VERIFY_OIDC=true is mandatory in production when GMAIL_PUBSUB_EXPECTED_EMAIL is set',
+        });
+      }
+      if (!data.GMAIL_PUBSUB_OIDC_AUDIENCE) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GMAIL_PUBSUB_OIDC_AUDIENCE'],
+          message: 'GMAIL_PUBSUB_OIDC_AUDIENCE is required in production for Pub/Sub OIDC verification',
+        });
+      }
+      if (!data.GMAIL_PUBSUB_OIDC_SERVICE_ACCOUNT) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GMAIL_PUBSUB_OIDC_SERVICE_ACCOUNT'],
+          message: 'GMAIL_PUBSUB_OIDC_SERVICE_ACCOUNT is required in production for Pub/Sub OIDC verification',
+        });
+      }
+    }
+
+    if (data.GMAIL_API_SYNC_ENABLED) {
+      if (!data.GMAIL_OAUTH_CLIENT_ID || !data.GMAIL_OAUTH_CLIENT_SECRET || !data.GMAIL_OAUTH_REFRESH_TOKEN) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GMAIL_API_SYNC_ENABLED'],
+          message:
+            'GMAIL_API_SYNC_ENABLED=true requires GMAIL_OAUTH_CLIENT_ID, GMAIL_OAUTH_CLIENT_SECRET, and GMAIL_OAUTH_REFRESH_TOKEN',
+        });
+      }
+    }
+
+    if (data.RATE_LIMIT_STORE === 'upstash_redis') {
+      let parsedRedisUrl = null;
+      try {
+        parsedRedisUrl = new URL(data.UPSTASH_REDIS_REST_URL);
+      } catch (_) {
+        parsedRedisUrl = null;
+      }
+      if (!parsedRedisUrl || parsedRedisUrl.protocol !== 'https:') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['UPSTASH_REDIS_REST_URL'],
+          message: 'UPSTASH_REDIS_REST_URL must be a valid HTTPS URL when RATE_LIMIT_STORE=upstash_redis',
+        });
+      }
+      if (!data.UPSTASH_REDIS_REST_TOKEN) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['UPSTASH_REDIS_REST_TOKEN'],
+          message: 'UPSTASH_REDIS_REST_TOKEN is required when RATE_LIMIT_STORE=upstash_redis',
+        });
+      }
+    }
+
+    if (data.PRIVATE_UPLOAD_STORAGE_DRIVER === 's3_presigned_http') {
+      let parsedEndpoint = null;
+      try {
+        parsedEndpoint = new URL(data.OBJECT_STORAGE_ENDPOINT);
+      } catch (_) {
+        parsedEndpoint = null;
+      }
+      if (!parsedEndpoint || (data.NODE_ENV === 'production' && parsedEndpoint.protocol !== 'https:')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['OBJECT_STORAGE_ENDPOINT'],
+          message:
+            'OBJECT_STORAGE_ENDPOINT must be a valid URL (HTTPS in production) when PRIVATE_UPLOAD_STORAGE_DRIVER=s3_presigned_http',
+        });
+      }
+      if (!data.OBJECT_STORAGE_BUCKET || !data.OBJECT_STORAGE_ACCESS_KEY_ID || !data.OBJECT_STORAGE_SECRET_ACCESS_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PRIVATE_UPLOAD_STORAGE_DRIVER'],
+          message:
+            'OBJECT_STORAGE_BUCKET, OBJECT_STORAGE_ACCESS_KEY_ID, and OBJECT_STORAGE_SECRET_ACCESS_KEY are required when PRIVATE_UPLOAD_STORAGE_DRIVER=s3_presigned_http',
+        });
+      }
     }
 
     if (data.DB_DIALECT === 'tidb') {
@@ -530,7 +665,11 @@ function loadConfig(rawEnv = process.env) {
     SESSION_TTL_MS: rawEnv.SESSION_TTL_MS,
     COOKIE_SECURE: rawEnv.COOKIE_SECURE,
     RATE_LIMIT_ENABLED: rawEnv.RATE_LIMIT_ENABLED,
+    RATE_LIMIT_STORE: rawEnv.RATE_LIMIT_STORE === '' ? undefined : rawEnv.RATE_LIMIT_STORE,
+    UPSTASH_REDIS_REST_URL: rawEnv.UPSTASH_REDIS_REST_URL,
+    UPSTASH_REDIS_REST_TOKEN: rawEnv.UPSTASH_REDIS_REST_TOKEN,
     METRICS_TOKEN: rawEnv.METRICS_TOKEN,
+    WORKER_HEARTBEAT_STALE_SECONDS: rawEnv.WORKER_HEARTBEAT_STALE_SECONDS,
     STORAGE_DRIVER: rawEnv.STORAGE_DRIVER === '' ? undefined : rawEnv.STORAGE_DRIVER,
     DB_ENABLED: rawEnv.DB_ENABLED,
     DB_HOST: rawEnv.DB_HOST === '' ? undefined : rawEnv.DB_HOST,
@@ -557,6 +696,7 @@ function loadConfig(rawEnv = process.env) {
     DB_ALLOW_PUBLIC_KEY_RETRIEVAL: rawEnv.DB_ALLOW_PUBLIC_KEY_RETRIEVAL,
     PAYOS_MODE: rawEnv.PAYOS_MODE === '' ? undefined : rawEnv.PAYOS_MODE,
     PAYOS_LIVE_ENABLED: rawEnv.PAYOS_LIVE_ENABLED,
+    PAYOS_LIVE_SCHEMA_004_VERIFIED: rawEnv.PAYOS_LIVE_SCHEMA_004_VERIFIED,
     PAYOS_CLIENT_ID: rawEnv.PAYOS_CLIENT_ID,
     PAYOS_API_KEY: rawEnv.PAYOS_API_KEY,
     PAYOS_CHECKSUM_KEY: rawEnv.PAYOS_CHECKSUM_KEY,
@@ -577,8 +717,21 @@ function loadConfig(rawEnv = process.env) {
     BANK_EMAIL_TRUSTED_SENDERS: rawEnv.BANK_EMAIL_TRUSTED_SENDERS,
     BANK_EMAIL_PARSER_ID: rawEnv.BANK_EMAIL_PARSER_ID === '' ? undefined : rawEnv.BANK_EMAIL_PARSER_ID,
     GMAIL_PUBSUB_EXPECTED_EMAIL: rawEnv.GMAIL_PUBSUB_EXPECTED_EMAIL,
+    GMAIL_PUBSUB_VERIFY_OIDC: rawEnv.GMAIL_PUBSUB_VERIFY_OIDC,
+    GMAIL_PUBSUB_OIDC_AUDIENCE: rawEnv.GMAIL_PUBSUB_OIDC_AUDIENCE,
+    GMAIL_PUBSUB_OIDC_SERVICE_ACCOUNT: rawEnv.GMAIL_PUBSUB_OIDC_SERVICE_ACCOUNT,
+    GMAIL_API_SYNC_ENABLED: rawEnv.GMAIL_API_SYNC_ENABLED,
+    GMAIL_OAUTH_CLIENT_ID: rawEnv.GMAIL_OAUTH_CLIENT_ID,
+    GMAIL_OAUTH_CLIENT_SECRET: rawEnv.GMAIL_OAUTH_CLIENT_SECRET,
+    GMAIL_OAUTH_REFRESH_TOKEN: rawEnv.GMAIL_OAUTH_REFRESH_TOKEN,
     FEATURE_ROOM_UPLOAD_VALIDATION: rawEnv.FEATURE_ROOM_UPLOAD_VALIDATION,
     FEATURE_PRIVATE_ROOM_UPLOAD: rawEnv.FEATURE_PRIVATE_ROOM_UPLOAD,
+    PRIVATE_UPLOAD_STORAGE_DRIVER:
+      rawEnv.PRIVATE_UPLOAD_STORAGE_DRIVER === '' ? undefined : rawEnv.PRIVATE_UPLOAD_STORAGE_DRIVER,
+    OBJECT_STORAGE_ENDPOINT: rawEnv.OBJECT_STORAGE_ENDPOINT,
+    OBJECT_STORAGE_BUCKET: rawEnv.OBJECT_STORAGE_BUCKET,
+    OBJECT_STORAGE_ACCESS_KEY_ID: rawEnv.OBJECT_STORAGE_ACCESS_KEY_ID,
+    OBJECT_STORAGE_SECRET_ACCESS_KEY: rawEnv.OBJECT_STORAGE_SECRET_ACCESS_KEY,
     FEATURE_AI_VISION:
       rawEnv.FEATURE_AI_VISION === undefined || rawEnv.FEATURE_AI_VISION === ''
         ? false
@@ -630,9 +783,18 @@ function loadConfig(rawEnv = process.env) {
       requestBodyLimit: parsed.REQUEST_BODY_LIMIT,
       uploadRequestBodyLimit: parsed.UPLOAD_REQUEST_BODY_LIMIT,
       privateUploadDir: parsed.PRIVATE_UPLOAD_DIR || null,
+      privateUploadStorageDriver: parsed.PRIVATE_UPLOAD_STORAGE_DRIVER,
+      objectStorageEndpoint: parsed.OBJECT_STORAGE_ENDPOINT || null,
+      objectStorageBucket: parsed.OBJECT_STORAGE_BUCKET || null,
+      objectStorageAccessKeyId: parsed.OBJECT_STORAGE_ACCESS_KEY_ID || null,
+      objectStorageSecretAccessKey: parsed.OBJECT_STORAGE_SECRET_ACCESS_KEY || null,
       cookieSecure: parsed.COOKIE_SECURE,
       rateLimitEnabled: parsed.RATE_LIMIT_ENABLED,
+      rateLimitStore: parsed.RATE_LIMIT_STORE,
+      upstashRedisRestUrl: parsed.UPSTASH_REDIS_REST_URL || null,
+      upstashRedisRestToken: parsed.UPSTASH_REDIS_REST_TOKEN || null,
       metricsToken: parsed.METRICS_TOKEN || null,
+      workerHeartbeatStaleSeconds: parsed.WORKER_HEARTBEAT_STALE_SECONDS,
     },
     security: {
       sessionSecret: parsed.SESSION_SECRET,
@@ -679,6 +841,7 @@ function loadConfig(rawEnv = process.env) {
     payments: {
       payosMode: parsed.PAYOS_MODE,
       payosLiveEnabled: parsed.PAYOS_LIVE_ENABLED,
+      payosLiveSchema004Verified: parsed.PAYOS_LIVE_SCHEMA_004_VERIFIED,
       payosClientId: parsed.PAYOS_CLIENT_ID || null,
       payosApiKey: parsed.PAYOS_API_KEY || null,
       payosChecksumKey: parsed.PAYOS_CHECKSUM_KEY || null,
@@ -693,6 +856,13 @@ function loadConfig(rawEnv = process.env) {
         : [],
       bankEmailParserId: parsed.BANK_EMAIL_PARSER_ID,
       gmailPubSubExpectedEmail: parsed.GMAIL_PUBSUB_EXPECTED_EMAIL || null,
+      gmailPubSubVerifyOidc: parsed.GMAIL_PUBSUB_VERIFY_OIDC,
+      gmailPubSubOidcAudience: parsed.GMAIL_PUBSUB_OIDC_AUDIENCE || null,
+      gmailPubSubOidcServiceAccount: parsed.GMAIL_PUBSUB_OIDC_SERVICE_ACCOUNT || null,
+      gmailApiSyncEnabled: parsed.GMAIL_API_SYNC_ENABLED,
+      gmailOauthClientId: parsed.GMAIL_OAUTH_CLIENT_ID || null,
+      gmailOauthClientSecret: parsed.GMAIL_OAUTH_CLIENT_SECRET || null,
+      gmailOauthRefreshToken: parsed.GMAIL_OAUTH_REFRESH_TOKEN || null,
       merchantContractLimitVnd: BigInt(parsed.MERCHANT_CONTRACT_LIMIT_VND),
     },
     features: {
@@ -715,6 +885,9 @@ function sanitizeConfigForLog(config) {
     server: {
       ...config.server,
       metricsToken: config.server.metricsToken ? '[REDACTED]' : null,
+      upstashRedisRestToken: config.server.upstashRedisRestToken ? '[REDACTED]' : null,
+      objectStorageAccessKeyId: config.server.objectStorageAccessKeyId ? '[REDACTED]' : null,
+      objectStorageSecretAccessKey: config.server.objectStorageSecretAccessKey ? '[REDACTED]' : null,
     },
     security: {
       sessionSecret: '[REDACTED]',
@@ -744,6 +917,7 @@ function sanitizeConfigForLog(config) {
     payments: {
       payosMode: config.payments.payosMode,
       payosLiveEnabled: config.payments.payosLiveEnabled,
+      payosLiveSchema004Verified: Boolean(config.payments.payosLiveSchema004Verified),
       payosLiveCredentialsConfigured: Boolean(
         config.payments.payosClientId && config.payments.payosApiKey && config.payments.payosChecksumKey
       ),
@@ -758,6 +932,13 @@ function sanitizeConfigForLog(config) {
         : 0,
       bankEmailParserId: config.payments.bankEmailParserId || 'generic_vn_bank@v1',
       gmailPubSubConfigured: Boolean(config.payments.gmailPubSubExpectedEmail),
+      gmailPubSubVerifyOidc: Boolean(config.payments.gmailPubSubVerifyOidc),
+      gmailApiSyncEnabled: Boolean(config.payments.gmailApiSyncEnabled),
+      gmailOauthConfigured: Boolean(
+        config.payments.gmailOauthClientId &&
+          config.payments.gmailOauthClientSecret &&
+          config.payments.gmailOauthRefreshToken
+      ),
       merchantContractLimitVnd: config.payments.merchantContractLimitVnd.toString(10),
     },
     features: { ...config.features },

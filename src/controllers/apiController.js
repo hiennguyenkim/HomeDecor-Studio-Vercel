@@ -5,6 +5,9 @@ const { z } = require('zod');
 const { AppError } = require('../middlewares/errorHandler');
 const { isSimulationEnvironmentAllowed } = require('../config/env');
 const { validateGmailPubSubPush } = require('../infra/gmailReconciliationAdapter');
+const { verifyGooglePubSubOidcJwt, createGoogleJwksCache } = require('../infra/gmailOidcAndApiClient');
+
+const defaultGoogleJwksCache = createGoogleJwksCache();
 
 function hashGuestToken(sessionId) {
   if (!sessionId) return null;
@@ -878,15 +881,33 @@ function createApiController({
       }
     },
 
-    handleGmailPubSubPush(req, res, next) {
+    async handleGmailPubSubPush(req, res, next) {
       try {
-        const expectedEmail = config && config.payments ? config.payments.gmailPubSubExpectedEmail : null;
+        const paymentsCfg = (config && config.payments) || {};
+        const expectedEmail = paymentsCfg.gmailPubSubExpectedEmail || null;
         if (!expectedEmail) {
           throw new AppError('Gmail Pub/Sub push endpoint is disabled (GMAIL_PUBSUB_EXPECTED_EMAIL not configured)', {
             statusCode: 503,
             code: 'GMAIL_PUBSUB_DISABLED',
             publicMessage: 'Kênh thông báo Gmail Pub/Sub chưa được cấu hình.',
           });
+        }
+        const mustVerifyOidc =
+          Boolean(paymentsCfg.gmailPubSubVerifyOidc) || (config && config.nodeEnv === 'production');
+        if (mustVerifyOidc) {
+          const oidc = await verifyGooglePubSubOidcJwt({
+            authorizationHeader: req.get('authorization') || '',
+            expectedAudience: paymentsCfg.gmailPubSubOidcAudience || '',
+            expectedServiceAccount: paymentsCfg.gmailPubSubOidcServiceAccount || '',
+            jwksCache: defaultGoogleJwksCache,
+          });
+          if (!oidc.valid) {
+            throw new AppError(`Invalid Gmail Pub/Sub OIDC token (${oidc.reason})`, {
+              statusCode: oidc.statusCode || 401,
+              code: oidc.reason,
+              publicMessage: 'Xác thực OIDC của Gmail Pub/Sub không hợp lệ.',
+            });
+          }
         }
         const check = validateGmailPubSubPush({ body: req.body, expectedEmailAddress: expectedEmail });
         if (!check.valid) {
@@ -900,6 +921,8 @@ function createApiController({
         return res.status(200).json({
           accepted: true,
           mode: 'EVENT_DRIVEN_READONLY_MAILBOX',
+          oidcVerified: mustVerifyOidc,
+          gmailApiSyncEnabled: Boolean(paymentsCfg.gmailApiSyncEnabled),
           historyId: check.historyId,
           messageId: check.messageId,
         });

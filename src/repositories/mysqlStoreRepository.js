@@ -275,6 +275,9 @@ function mapPaymentRow(r, order = null, bankQrSimulationEnabled = false) {
     transactionId: r.transaction_id || null,
     refundTransactionId: r.refund_transaction_id || null,
     paymentReference: r.payment_reference || null,
+    paymentLinkId: r.payment_link_id || null,
+    payosOrderCode:
+      r.payos_order_code !== null && r.payos_order_code !== undefined ? Number(r.payos_order_code) : null,
     qrCode: r.qr_code || null,
     qrPayload: r.qr_code || null,
     bankBin: r.bank_bin || null,
@@ -283,12 +286,18 @@ function mapPaymentRow(r, order = null, bankQrSimulationEnabled = false) {
     providerSequence: Number(r.provider_sequence || 0),
     providerEventAt: fromMysqlDatetime3(r.provider_event_at),
     paidAt: fromMysqlDatetime3(r.paid_at),
-    checkoutUrl: isPayOs && order ? `/orders/${order.id}?sandboxPayos=${encodeURIComponent(order.orderCode)}` : null,
+    checkoutUrl:
+      r.checkout_url ||
+      (isPayOs && r.provider_mode !== 'PAYOS_LIVE' && order
+        ? `/orders/${order.id}?sandboxPayos=${encodeURIComponent(order.orderCode)}`
+        : null),
     expiresAt,
     expiresAtMs: expiresAt ? Date.parse(expiresAt) : null,
     expectedAmountVnd: String(r.amount_vnd),
     qualificationNotice: isPayOs
-      ? PAYOS_SANDBOX_TAG
+      ? r.provider_mode === 'PAYOS_LIVE'
+        ? 'PAYOS_LIVE'
+        : PAYOS_SANDBOX_TAG
       : isBankQr
         ? bankQrSimulationEnabled
           ? 'BANK_QR_TEST_SIMULATED_ONLY'
@@ -1210,10 +1219,18 @@ function createMysqlStoreRepository({
           );
         }
 
-        if (payment.method === 'BANK_TRANSFER_QR' || payment.paymentReference) {
-          // Requires draft migration 004 applied on target DB (zero impact on COD/PAYOS 20-table schema)
+        const needsMig004Columns =
+          payment.method === 'BANK_TRANSFER_QR' ||
+          Boolean(payment.paymentReference) ||
+          payment.providerMode === 'PAYOS_LIVE' ||
+          Boolean(payment.paymentLinkId) ||
+          (payment.payosOrderCode !== null && payment.payosOrderCode !== undefined) ||
+          Boolean(payment.checkoutUrl);
+
+        if (needsMig004Columns) {
+          // Requires migration 004 applied on target DB (zero impact on legacy COD/PAYOS simulated 20-table schema)
           await exec(
-            'INSERT INTO payments (id, order_id, method, provider_mode, status, amount_vnd, refund_amount_vnd, transaction_id, refund_transaction_id, payment_reference, qr_code, bank_bin, beneficiary_account_masked, reconciliation_source, provider_sequence, provider_event_at, paid_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO payments (id, order_id, method, provider_mode, status, amount_vnd, refund_amount_vnd, transaction_id, refund_transaction_id, payment_reference, payment_link_id, payos_order_code, checkout_url, qr_code, bank_bin, beneficiary_account_masked, reconciliation_source, provider_sequence, provider_event_at, paid_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
               payment.id,
               order.id,
@@ -1225,6 +1242,9 @@ function createMysqlStoreRepository({
               payment.transactionId || null,
               payment.refundTransactionId || null,
               payment.paymentReference || null,
+              payment.paymentLinkId || null,
+              payment.payosOrderCode !== null && payment.payosOrderCode !== undefined ? String(payment.payosOrderCode) : null,
+              payment.checkoutUrl || null,
               payment.qrCode || payment.qrPayload || null,
               payment.bankBin || null,
               payment.beneficiaryAccountMasked || null,
@@ -1345,6 +1365,11 @@ function createMysqlStoreRepository({
           status: 'status',
           transactionId: 'transaction_id',
           refundTransactionId: 'refund_transaction_id',
+          paymentLinkId: 'payment_link_id',
+          payosOrderCode: 'payos_order_code',
+          checkoutUrl: 'checkout_url',
+          qrCode: 'qr_code',
+          reconciliationSource: 'reconciliation_source',
           providerSequence: 'provider_sequence',
         };
         for (const [jsKey, col] of Object.entries(directCols)) {
