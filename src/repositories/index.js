@@ -22,7 +22,11 @@ function createRepository({ config, pool = null, seedDefaultAccounts = true }) {
         sslCaPath: config.db.sslCaPath,
         sslVerifyIdentity: config.db.sslVerifyIdentity,
       });
-    return createMysqlStoreRepository({ pool: managedPool, dbConfig: config.db });
+    return createMysqlStoreRepository({
+      pool: managedPool,
+      dbConfig: config.db,
+      bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
+    });
   }
   return createMemoryStoreRepository({ seedDefaultAccounts });
 }

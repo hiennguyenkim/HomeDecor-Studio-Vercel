@@ -258,7 +258,7 @@ function mapOrderItemRow(r) {
   };
 }
 
-function mapPaymentRow(r, order = null) {
+function mapPaymentRow(r, order = null, bankQrSimulationEnabled = false) {
   if (!r) return null;
   const isPayOs = r.method === 'PAYOS';
   const isBankQr = r.method === 'BANK_TRANSFER_QR';
@@ -290,7 +290,9 @@ function mapPaymentRow(r, order = null) {
     qualificationNotice: isPayOs
       ? PAYOS_SANDBOX_TAG
       : isBankQr
-        ? 'BANK_TRANSFER_QR_AUTO_PENDING_MIGRATION_004'
+        ? bankQrSimulationEnabled
+          ? 'BANK_QR_TEST_SIMULATED_ONLY'
+          : 'BANK_QR_AUTO_PENDING_OWNER_VERIFICATION'
         : 'COD_LOCAL_NATIVE',
     createdAt: fromMysqlDatetime3(r.created_at),
     updatedAt: fromMysqlDatetime3(r.updated_at),
@@ -405,7 +407,12 @@ function mapAssetSlotRow(r) {
   };
 }
 
-function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolForUnitTests = false }) {
+function createMysqlStoreRepository({
+  pool,
+  dbConfig = null,
+  bankQrSimulationEnabled = false,
+  allowUnmanagedPoolForUnitTests = false,
+}) {
   if (!pool) {
     const err = new Error('MySQL repository requires an active managed createDatabasePool() instance');
     err.code = 'MYSQL_POOL_REQUIRED';
@@ -485,7 +492,7 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
       return orders.map((order) => ({
         order,
         items: itemsByOrder.get(order.id) || [],
-        payment: mapPaymentRow(paymentRowByOrder.get(order.id) || null, order),
+        payment: mapPaymentRow(paymentRowByOrder.get(order.id) || null, order, bankQrSimulationEnabled),
       }));
     };
 
@@ -1328,7 +1335,7 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
         const clean = String(transactionId || '').trim();
         if (!clean) return null;
         const rows = await exec('SELECT * FROM payments WHERE transaction_id = ? LIMIT 1', [clean]);
-        return Array.isArray(rows) && rows[0] ? mapPaymentRow(rows[0]) : null;
+        return Array.isArray(rows) && rows[0] ? mapPaymentRow(rows[0], null, bankQrSimulationEnabled) : null;
       },
 
       async updatePaymentByOrderId(orderId, patch) {
@@ -1360,7 +1367,7 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
         }
         if (sets.length === 0) {
           const rows = await exec('SELECT * FROM payments WHERE order_id = ? LIMIT 1', [orderId]);
-          return Array.isArray(rows) && rows[0] ? mapPaymentRow(rows[0]) : null;
+          return Array.isArray(rows) && rows[0] ? mapPaymentRow(rows[0], null, bankQrSimulationEnabled) : null;
         }
         sets.push('updated_at = NOW(3)');
         params.push(orderId);
@@ -1377,7 +1384,7 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
           throw err;
         }
         const rows = await exec('SELECT * FROM payments WHERE order_id = ? LIMIT 1', [orderId]);
-        return Array.isArray(rows) && rows[0] ? mapPaymentRow(rows[0]) : null;
+        return Array.isArray(rows) && rows[0] ? mapPaymentRow(rows[0], null, bankQrSimulationEnabled) : null;
       },
 
       async findWebhookEventById(webhookEventId) {
@@ -1492,7 +1499,7 @@ function createMysqlStoreRepository({ pool, dbConfig = null, allowUnmanagedPoolF
         }
         return {
           order: bundle.order,
-          payment: mapPaymentRow(pRows[0], bundle.order),
+          payment: mapPaymentRow(pRows[0], bundle.order, bankQrSimulationEnabled),
         };
       },
 
