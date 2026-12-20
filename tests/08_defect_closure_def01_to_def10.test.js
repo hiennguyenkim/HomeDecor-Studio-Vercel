@@ -271,6 +271,10 @@ test('DEF-04, DEF-05 & DEF-06: Customer timeline hides internal metadata, passwo
     PORT: '3198',
     COOKIE_SECURE: 'true',
     SESSION_SECRET: 'production-secret-string-at-least-32-chars-long',
+    PAYOS_WEBHOOK_SECRET: 'prod-payos-webhook-secret-32chars-explicit',
+    RATE_LIMIT_STORE: 'upstash_redis',
+    UPSTASH_REDIS_REST_URL: 'https://redis.example.upstash.io',
+    UPSTASH_REDIS_REST_TOKEN: 'upstash-prod-token-explicit-9876543210',
   });
   try {
     assert.equal(await prodSrv.runtime.repository.findUserByEmail('admin@homedecor.local'), null);

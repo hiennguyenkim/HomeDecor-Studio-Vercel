@@ -21,6 +21,12 @@ const {
 } = require('../src/infra/privateObjectStorageAdapter');
 const { createMetricsRegistry } = require('../src/infra/metricsRegistry');
 const { createHealthController } = require('../src/controllers/healthController');
+const { createRouter } = require('../src/routes');
+const {
+  MIGRATION_004_VERSION,
+  CANONICAL_TIDB_004_SHA256,
+  verifyPayOsLiveSchema004,
+} = require('../src/infra/payosSchemaVerifier');
 const { validateTarget, runLoadTest } = require('../ops/scripts/load_test_runner');
 
 const BASE_PROD_ENV = Object.freeze({
@@ -29,6 +35,9 @@ const BASE_PROD_ENV = Object.freeze({
   COOKIE_SECURE: 'true',
   SESSION_SECRET: 'prod-session-secret-explicitly-32plus-chars',
   PAYOS_WEBHOOK_SECRET: 'prod-payos-webhook-secret-explicit-32chars',
+  RATE_LIMIT_STORE: 'upstash_redis',
+  UPSTASH_REDIS_REST_URL: 'https://redis.example.upstash.io',
+  UPSTASH_REDIS_REST_TOKEN: 'upstash-prod-token-explicit-9876543210',
 });
 
 function signTestRs256Jwt({ header, payload, privateKey }) {
@@ -143,7 +152,49 @@ describe('HDS-MASTER-02 Track 1: Production Prep & Security Hardening', () => {
       (err) => err.code === 'ZERO_DDL_PAYMENTS_SCHEMA_LIMITATION' && err.statusCode === 503
     );
 
-    // When schema 004 verified = true, calls live adapter and returns link metadata (mocked fetch)
+    // When schema 004 verified = true WITHOUT real DB verifier -> STILL fail-closed (503)
+    const pgNoVerifier = createPaymentGatewayService({
+      repository: {},
+      config: {
+        ...baseCfg,
+        payments: { ...baseCfg.payments, payosLiveSchema004Verified: true },
+      },
+    });
+    await assert.rejects(
+      () =>
+        pgNoVerifier.prepareCheckoutPayment({
+          orderId: 'ord-1',
+          orderCode: 'HDS-20261220-ABCDEF',
+          paymentMethod: 'PAYOS',
+          amountVnd: '1000000',
+        }),
+      (err) => err.code === 'PAYOS_LIVE_SCHEMA_VERIFIER_UNAVAILABLE' && err.statusCode === 503
+    );
+
+    // When schema 004 verified = true WITH mismatching DB verifier -> STILL fail-closed (503)
+    const pgMismatch = createPaymentGatewayService({
+      repository: {
+        async verifyPayOsLiveSchema004() {
+          return { ok: false, code: 'PAYOS_LIVE_SCHEMA_MISMATCH', reasons: ['MISSING_ENUM_VALUE:payments.provider_mode:PAYOS_LIVE'] };
+        },
+      },
+      config: {
+        ...baseCfg,
+        payments: { ...baseCfg.payments, payosLiveSchema004Verified: true },
+      },
+    });
+    await assert.rejects(
+      () =>
+        pgMismatch.prepareCheckoutPayment({
+          orderId: 'ord-1',
+          orderCode: 'HDS-20261220-ABCDEF',
+          paymentMethod: 'PAYOS',
+          amountVnd: '1000000',
+        }),
+      (err) => err.code === 'PAYOS_LIVE_SCHEMA_MISMATCH' && err.statusCode === 503
+    );
+
+    // When schema 004 verified = true AND real DB verifier passes -> calls live adapter and returns link metadata (mocked fetch)
     const origFetch = global.fetch;
     global.fetch = async (url) => {
       assert.ok(String(url).startsWith('https://api-merchant.payos.vn/'));
@@ -173,7 +224,11 @@ describe('HDS-MASTER-02 Track 1: Production Prep & Security Hardening', () => {
     };
     try {
       const pgReady = createPaymentGatewayService({
-        repository: {},
+        repository: {
+          async verifyPayOsLiveSchema004() {
+            return { ok: true, code: 'PAYOS_LIVE_SCHEMA_VERIFIED' };
+          },
+        },
         config: {
           ...baseCfg,
           payments: { ...baseCfg.payments, payosLiveSchema004Verified: true },
@@ -507,5 +562,217 @@ describe('HDS-MASTER-02 Track 1: Production Prep & Security Hardening', () => {
     );
     const dry = await runLoadTest({ baseUrl: 'https://staging.example.com', vus: 100, durationSec: 30, confirmNonFallback: true, dryRun: true, paths: ['/'] });
     assert.equal(dry.dryRun, true);
+  });
+
+  it('19.8 Strict distributed Redis enforcement: Production rejects memory & override=false; Preview allows memory unless explicitly overridden', () => {
+    // 1. VERCEL_ENV=production + memory (even with REQUIRE_DISTRIBUTED_RATE_LIMIT=false) MUST fail
+    assert.throws(
+      () =>
+        loadConfig({
+          ...BASE_PROD_ENV,
+          VERCEL_ENV: 'production',
+          VERCEL: '1',
+          REQUIRE_DISTRIBUTED_RATE_LIMIT: 'false',
+          RATE_LIMIT_STORE: 'memory',
+          UPSTASH_REDIS_REST_URL: '',
+          UPSTASH_REDIS_REST_TOKEN: '',
+        }),
+      /RATE_LIMIT_STORE=upstash_redis/
+    );
+
+    // 2. Local NODE_ENV=production without VERCEL_ENV=preview + memory MUST fail
+    assert.throws(
+      () =>
+        loadConfig({
+          ...BASE_PROD_ENV,
+          RATE_LIMIT_STORE: 'memory',
+          UPSTASH_REDIS_REST_URL: '',
+          UPSTASH_REDIS_REST_TOKEN: '',
+        }),
+      /RATE_LIMIT_STORE=upstash_redis/
+    );
+
+    // 3. Production + upstash_redis + missing credentials MUST fail
+    assert.throws(
+      () =>
+        loadConfig({
+          ...BASE_PROD_ENV,
+          VERCEL_ENV: 'production',
+          UPSTASH_REDIS_REST_URL: '',
+          UPSTASH_REDIS_REST_TOKEN: '',
+        }),
+      /UPSTASH_REDIS_REST_URL/
+    );
+
+    // 4. VERCEL_ENV=preview + memory remains supported
+    const previewCfg = loadConfig({
+      NODE_ENV: 'production',
+      VERCEL: '1',
+      VERCEL_ENV: 'preview',
+      PORT: '3100',
+      COOKIE_SECURE: 'true',
+      SESSION_SECRET: 'preview-session-secret-explicit-32plus-chars',
+      PAYOS_WEBHOOK_SECRET: 'preview-payos-webhook-secret-32chars-xyz',
+      RATE_LIMIT_STORE: 'memory',
+    });
+    assert.equal(previewCfg.server.requiresDistributedRateLimit, false);
+    assert.equal(previewCfg.server.rateLimitStore, 'memory');
+
+    // 5. Explicit REQUIRE_DISTRIBUTED_RATE_LIMIT=true overrides Preview memory allowance
+    assert.throws(
+      () =>
+        loadConfig({
+          NODE_ENV: 'production',
+          VERCEL: '1',
+          VERCEL_ENV: 'preview',
+          PORT: '3100',
+          COOKIE_SECURE: 'true',
+          SESSION_SECRET: 'preview-session-secret-explicit-32plus-chars',
+          PAYOS_WEBHOOK_SECRET: 'preview-payos-webhook-secret-32chars-xyz',
+          REQUIRE_DISTRIBUTED_RATE_LIMIT: 'true',
+          RATE_LIMIT_STORE: 'memory',
+        }),
+      /RATE_LIMIT_STORE=upstash_redis/
+    );
+
+    // 6. Defense-in-depth: createRouter refuses memory fallback if requiresDistributedRateLimit=true
+    assert.throws(
+      () =>
+        createRouter({
+          healthController: {},
+          apiController: {},
+          webController: {},
+          config: { server: { rateLimitEnabled: true, requiresDistributedRateLimit: true, rateLimitStore: 'memory' } },
+          metrics: null,
+        }),
+      (err) => err.code === 'DISTRIBUTED_RATE_LIMIT_REQUIRED'
+    );
+  });
+
+  it('19.9 verifyPayOsLiveSchema004 inspects information_schema & schema_migrations accurately (pass + mismatch matrix)', async () => {
+    function makeMockSchemaPool({
+      columns = [
+        { COLUMN_NAME: 'payment_link_id', DATA_TYPE: 'varchar', COLUMN_TYPE: 'varchar(128)', CHARACTER_MAXIMUM_LENGTH: 128, IS_NULLABLE: 'YES' },
+        { COLUMN_NAME: 'payos_order_code', DATA_TYPE: 'bigint', COLUMN_TYPE: 'bigint unsigned', CHARACTER_MAXIMUM_LENGTH: null, IS_NULLABLE: 'YES' },
+        { COLUMN_NAME: 'checkout_url', DATA_TYPE: 'varchar', COLUMN_TYPE: 'varchar(512)', CHARACTER_MAXIMUM_LENGTH: 512, IS_NULLABLE: 'YES' },
+        { COLUMN_NAME: 'provider_mode', DATA_TYPE: 'enum', COLUMN_TYPE: "enum('COD_LOCAL','SIMULATED_SANDBOX','PAYOS_LIVE','BANK_QR_AUTO')", CHARACTER_MAXIMUM_LENGTH: null, IS_NULLABLE: 'NO' },
+      ],
+      stats = [
+        { INDEX_NAME: 'uq_payments_payment_link_id', NON_UNIQUE: 0, SEQ_IN_INDEX: 1, COLUMN_NAME: 'payment_link_id' },
+        { INDEX_NAME: 'uq_payments_payos_order_code', NON_UNIQUE: 0, SEQ_IN_INDEX: 1, COLUMN_NAME: 'payos_order_code' },
+      ],
+      migrations = [{ version: MIGRATION_004_VERSION, checksum_sha256: CANONICAL_TIDB_004_SHA256 }],
+    } = {}) {
+      return {
+        async query(sql) {
+          if (/information_schema\.COLUMNS/i.test(sql)) return [columns];
+          if (/information_schema\.STATISTICS/i.test(sql)) return [stats];
+          if (/FROM schema_migrations/i.test(sql)) return [migrations];
+          return [[]];
+        },
+      };
+    }
+
+    // Valid schema passes
+    const ok = await verifyPayOsLiveSchema004(makeMockSchemaPool());
+    assert.equal(ok.ok, true);
+    assert.equal(ok.code, 'PAYOS_LIVE_SCHEMA_VERIFIED');
+    assert.equal(ok.providerModeHasPayOsLive, true);
+
+    // Missing checkout_url column fails closed
+    const missCol = await verifyPayOsLiveSchema004(
+      makeMockSchemaPool({
+        columns: [
+          { COLUMN_NAME: 'payment_link_id', DATA_TYPE: 'varchar', COLUMN_TYPE: 'varchar(128)', CHARACTER_MAXIMUM_LENGTH: 128, IS_NULLABLE: 'YES' },
+          { COLUMN_NAME: 'payos_order_code', DATA_TYPE: 'bigint', COLUMN_TYPE: 'bigint unsigned', CHARACTER_MAXIMUM_LENGTH: null, IS_NULLABLE: 'YES' },
+          { COLUMN_NAME: 'provider_mode', DATA_TYPE: 'enum', COLUMN_TYPE: "enum('COD_LOCAL','SIMULATED_SANDBOX','PAYOS_LIVE','BANK_QR_AUTO')", CHARACTER_MAXIMUM_LENGTH: null, IS_NULLABLE: 'NO' },
+        ],
+      })
+    );
+    assert.equal(missCol.ok, false);
+    assert.ok(missCol.reasons.includes('MISSING_COLUMN:payments.checkout_url'));
+
+    // Non-unique index fails closed
+    const nonUnique = await verifyPayOsLiveSchema004(
+      makeMockSchemaPool({
+        stats: [
+          { INDEX_NAME: 'uq_payments_payment_link_id', NON_UNIQUE: 1, SEQ_IN_INDEX: 1, COLUMN_NAME: 'payment_link_id' },
+          { INDEX_NAME: 'uq_payments_payos_order_code', NON_UNIQUE: 0, SEQ_IN_INDEX: 1, COLUMN_NAME: 'payos_order_code' },
+        ],
+      })
+    );
+    assert.equal(nonUnique.ok, false);
+    assert.ok(nonUnique.reasons.includes('INDEX_NOT_UNIQUE:payments.uq_payments_payment_link_id'));
+
+    // Missing PAYOS_LIVE enum fails closed
+    const noEnum = await verifyPayOsLiveSchema004(
+      makeMockSchemaPool({
+        columns: [
+          { COLUMN_NAME: 'payment_link_id', DATA_TYPE: 'varchar', COLUMN_TYPE: 'varchar(128)', CHARACTER_MAXIMUM_LENGTH: 128, IS_NULLABLE: 'YES' },
+          { COLUMN_NAME: 'payos_order_code', DATA_TYPE: 'bigint', COLUMN_TYPE: 'bigint unsigned', CHARACTER_MAXIMUM_LENGTH: null, IS_NULLABLE: 'YES' },
+          { COLUMN_NAME: 'checkout_url', DATA_TYPE: 'varchar', COLUMN_TYPE: 'varchar(512)', CHARACTER_MAXIMUM_LENGTH: 512, IS_NULLABLE: 'YES' },
+          { COLUMN_NAME: 'provider_mode', DATA_TYPE: 'enum', COLUMN_TYPE: "enum('COD_LOCAL','SIMULATED_SANDBOX')", CHARACTER_MAXIMUM_LENGTH: null, IS_NULLABLE: 'NO' },
+        ],
+      })
+    );
+    assert.equal(noEnum.ok, false);
+    assert.ok(noEnum.reasons.includes('MISSING_ENUM_VALUE:payments.provider_mode:PAYOS_LIVE'));
+
+    // Checksum drift in schema_migrations fails closed
+    const badSha = await verifyPayOsLiveSchema004(
+      makeMockSchemaPool({
+        migrations: [{ version: MIGRATION_004_VERSION, checksum_sha256: '0'.repeat(64) }],
+      })
+    );
+    assert.equal(badSha.ok, false);
+    assert.ok(badSha.reasons.includes(`MIGRATION_CHECKSUM_MISMATCH:${MIGRATION_004_VERSION}`));
+  });
+
+  it('19.10 Webhook secret separation, weak/placeholder rejection & pinned CI Docker Trivy workflow check', () => {
+    // Identical BANK_WEBHOOK_SECRET and PAYOS_WEBHOOK_SECRET rejected even when Bank QR feature flag is OFF
+    assert.throws(
+      () =>
+        loadConfig({
+          ...BASE_PROD_ENV,
+          FEATURE_BANK_TRANSFER_QR: 'false',
+          BANK_WEBHOOK_SECRET: BASE_PROD_ENV.PAYOS_WEBHOOK_SECRET,
+        }),
+      /BANK_WEBHOOK_SECRET/
+    );
+
+    // Weak / placeholder webhook secrets rejected in production (both PayOS & Bank)
+    for (const weak of [
+      'sandbox-payos-webhook-secret-local-only',
+      'replace-with-real-webhook-secret-value',
+      'test-payos-webhook-secret-9876543210',
+      'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    ]) {
+      assert.throws(
+        () => loadConfig({ ...BASE_PROD_ENV, PAYOS_WEBHOOK_SECRET: weak }),
+        /PAYOS_WEBHOOK_SECRET/
+      );
+      assert.throws(
+        () => loadConfig({ ...BASE_PROD_ENV, BANK_WEBHOOK_SECRET: weak }),
+        /BANK_WEBHOOK_SECRET/
+      );
+    }
+
+    // CI Docker security workflow exists, scans both images, exports SBOM/JSON, and pins every `uses:` to a 40-char SHA
+    const wfPath = path.join(__dirname, '..', '.github', 'workflows', 'ci-docker-security.yml');
+    const wf = fs.readFileSync(wfPath, 'utf8');
+    assert.ok(wf.includes('file: Dockerfile'));
+    assert.ok(wf.includes('file: worker/Dockerfile'));
+    assert.ok(wf.includes('severity: HIGH,CRITICAL'));
+    assert.ok(wf.includes('format: cyclonedx'));
+    assert.ok(wf.includes('trivy-app-report.json'));
+    assert.ok(wf.includes('trivy-worker-report.json'));
+    assert.ok(wf.includes('sbom-app.cdx.json'));
+    assert.ok(wf.includes('sbom-worker.cdx.json'));
+    assert.ok(wf.includes('if: always()'));
+    const usesMatches = [...wf.matchAll(/uses:\s+([^\s#]+)/g)].map((m) => m[1]);
+    assert.ok(usesMatches.length >= 6);
+    for (const ref of usesMatches) {
+      assert.match(ref, /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/, `Unpinned GitHub Action ref: ${ref}`);
+    }
   });
 });

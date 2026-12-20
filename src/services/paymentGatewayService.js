@@ -195,20 +195,57 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
       return baseRecord;
     }
 
-    if (
-      config.storage &&
-      config.storage.driver === 'mysql' &&
-      !(config.payments && config.payments.payosLiveSchema004Verified === true)
-    ) {
-      throw new AppError(
-        'BLOCKED — ZERO-DDL SCHEMA LIMITATION: MySQL payments table requires verified migration 004 (set PAYOS_LIVE_SCHEMA_004_VERIFIED=true only after migration 004 is applied) for PAYOS_LIVE ENUM and payment link persistence',
-        {
-          statusCode: 503,
-          code: 'ZERO_DDL_PAYMENTS_SCHEMA_LIMITATION',
-          publicMessage:
-            'Chế độ PayOS Live đang khóa do chưa xác nhận migration 004 trên database đích.',
-        }
-      );
+    if (config.storage && config.storage.driver === 'mysql') {
+      if (!(config.payments && config.payments.payosLiveSchema004Verified === true)) {
+        throw new AppError(
+          'BLOCKED — ZERO-DDL SCHEMA LIMITATION: MySQL payments table requires verified migration 004 and explicit kill-switch opt-in (PAYOS_LIVE_SCHEMA_004_VERIFIED=true)',
+          {
+            statusCode: 503,
+            code: 'ZERO_DDL_PAYMENTS_SCHEMA_LIMITATION',
+            publicMessage:
+              'Chế độ PayOS Live đang khóa do chưa xác nhận migration 004 trên database đích.',
+          }
+        );
+      }
+      if (!repository || typeof repository.verifyPayOsLiveSchema004 !== 'function') {
+        throw new AppError(
+          'BLOCKED — PayOS Live schema verifier unavailable; PAYOS_LIVE_SCHEMA_004_VERIFIED env flag is NOT accepted as sole proof',
+          {
+            statusCode: 503,
+            code: 'PAYOS_LIVE_SCHEMA_VERIFIER_UNAVAILABLE',
+            publicMessage:
+              'Chế độ PayOS Live bị khóa do thiếu bộ kiểm tra schema thực tế trên database.',
+          }
+        );
+      }
+      let schemaCheck;
+      try {
+        schemaCheck = await repository.verifyPayOsLiveSchema004();
+      } catch (err) {
+        throw new AppError(
+          `BLOCKED — PayOS Live schema verification error (${(err && err.code) || 'SCHEMA_QUERY_ERROR'})`,
+          {
+            statusCode: 503,
+            code: 'PAYOS_LIVE_SCHEMA_VERIFICATION_FAILED',
+            publicMessage:
+              'Không thể xác minh schema migration 004 trên database đích; PayOS Live vẫn bị khóa.',
+          }
+        );
+      }
+      if (!schemaCheck || schemaCheck.ok !== true) {
+        const summary = Array.isArray(schemaCheck && schemaCheck.reasons)
+          ? schemaCheck.reasons.join(', ')
+          : (schemaCheck && schemaCheck.code) || 'UNKNOWN_SCHEMA_MISMATCH';
+        throw new AppError(
+          `BLOCKED — PayOS Live schema mismatch (${summary})`,
+          {
+            statusCode: 503,
+            code: 'PAYOS_LIVE_SCHEMA_MISMATCH',
+            publicMessage:
+              'Schema database không khớp migration 004 cho PayOS Live; giao dịch live đã bị chặn fail-closed.',
+          }
+        );
+      }
     }
 
     const adapter = buildLiveAdapterIfConfigured();

@@ -8,6 +8,9 @@ const { createUpstashRedisRateLimitStore } = require('../infra/distributedRateLi
 function createRouter({ healthController, apiController, webController, config, metrics }) {
   const router = express.Router();
 
+  const requiresDistributedRateLimit = Boolean(
+    config.server && config.server.requiresDistributedRateLimit
+  );
   const sharedRateLimitStore =
     config.server &&
     config.server.rateLimitStore === 'upstash_redis' &&
@@ -19,6 +22,14 @@ function createRouter({ healthController, apiController, webController, config, 
           failClosed: true,
         })
       : null;
+  if (requiresDistributedRateLimit && !sharedRateLimitStore) {
+    throw Object.assign(
+      new Error(
+        'Distributed Upstash Redis rate-limit store is mandatory in Production or when REQUIRE_DISTRIBUTED_RATE_LIMIT=true'
+      ),
+      { code: 'DISTRIBUTED_RATE_LIMIT_REQUIRED' }
+    );
+  }
 
   const authRateLimit = createRateLimitMiddleware({
     enabled: config.server.rateLimitEnabled,

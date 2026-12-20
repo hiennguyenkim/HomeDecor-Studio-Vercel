@@ -1,9 +1,41 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const net = require('node:net');
 const { z } = require('zod');
 const { APP_TIMEZONE, MYSQL_SESSION_TIMEZONE } = require('./timezone');
 const { loadPublicCaPemFromFile, validatePublicCaPemContent } = require('./mysqlTls');
+
+function secretsEqualConstantTime(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isWeakOrPlaceholderSecret(val, defaultLiteral = '') {
+  const raw = String(val || '');
+  if (raw.length < 16) return true;
+  if (defaultLiteral && secretsEqualConstantTime(raw, defaultLiteral)) return true;
+  if (/^(?:replace[-_]?with|change[-_]?me|placeholder|dummy|example|sandbox[-_]|local[-_]?only|dev[-_]?only|test[-_])/i.test(raw)) {
+    return true;
+  }
+  if (/(?:local[-_]?only|placeholder|changeme|replace[-_]?with|default[-_]?secret)/i.test(raw)) {
+    return true;
+  }
+  if (new Set(raw).size < 8) return true;
+  return false;
+}
+
+function isDistributedRateLimitRequired({ nodeEnv, vercelEnv = null, requireDistributedFlag = false } = {}) {
+  const cleanVercelEnv =
+    typeof vercelEnv === 'string' && vercelEnv.trim() !== '' ? vercelEnv.trim().toLowerCase() : null;
+  return (
+    requireDistributedFlag === true ||
+    cleanVercelEnv === 'production' ||
+    (String(nodeEnv || '').toLowerCase() === 'production' && cleanVercelEnv !== 'preview')
+  );
+}
 
 const FORBIDDEN_DB_NAMES = new Set([
   'mysql',
@@ -177,6 +209,7 @@ const rawEnvSchema = z
     SESSION_TTL_MS: createIntSchema(60000, 30 * 24 * 3600 * 1000, 24 * 3600 * 1000),
     COOKIE_SECURE: createBooleanSchema(false),
     RATE_LIMIT_ENABLED: createBooleanSchema(true),
+    REQUIRE_DISTRIBUTED_RATE_LIMIT: createBooleanSchema(false),
     RATE_LIMIT_STORE: z.enum(['memory', 'upstash_redis']).default('memory'),
     UPSTASH_REDIS_REST_URL: z.string().trim().optional().default(''),
     UPSTASH_REDIS_REST_TOKEN: z.string().trim().optional().default(''),
@@ -280,6 +313,37 @@ const rawEnvSchema = z
       }
     }
 
+    if (data.BANK_WEBHOOK_SECRET) {
+      if (data.BANK_WEBHOOK_SECRET.length < 16) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BANK_WEBHOOK_SECRET'],
+          message: 'BANK_WEBHOOK_SECRET must be at least 16 characters when configured',
+        });
+      }
+      if (secretsEqualConstantTime(data.BANK_WEBHOOK_SECRET, data.PAYOS_WEBHOOK_SECRET)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BANK_WEBHOOK_SECRET'],
+          message: 'BANK_WEBHOOK_SECRET and PAYOS_WEBHOOK_SECRET must be independent (distinct values required)',
+        });
+      }
+    }
+
+    const requiresDistributedRateLimit = isDistributedRateLimitRequired({
+      nodeEnv: data.NODE_ENV,
+      vercelEnv: data.VERCEL_ENV_RAW || null,
+      requireDistributedFlag: data.REQUIRE_DISTRIBUTED_RATE_LIMIT,
+    });
+    if (requiresDistributedRateLimit && data.RATE_LIMIT_STORE !== 'upstash_redis') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RATE_LIMIT_STORE'],
+        message:
+          'RATE_LIMIT_STORE=upstash_redis is mandatory in Production or when REQUIRE_DISTRIBUTED_RATE_LIMIT=true (memory forbidden)',
+      });
+    }
+
     if (data.NODE_ENV === 'production') {
       if (data.PORT === 0) {
         ctx.addIssue({ code: 'custom', path: ['PORT'], message: 'PORT must be >= 1 in production' });
@@ -291,11 +355,18 @@ const rawEnvSchema = z
           message: 'SESSION_SECRET must be explicitly provisioned in production',
         });
       }
-      if (data.PAYOS_WEBHOOK_SECRET === DEFAULT_DEV_PAYOS_WEBHOOK_SECRET) {
+      if (isWeakOrPlaceholderSecret(data.PAYOS_WEBHOOK_SECRET, DEFAULT_DEV_PAYOS_WEBHOOK_SECRET)) {
         ctx.addIssue({
           code: 'custom',
           path: ['PAYOS_WEBHOOK_SECRET'],
-          message: 'PAYOS_WEBHOOK_SECRET must be explicitly provisioned in production (default literal rejected)',
+          message: 'PAYOS_WEBHOOK_SECRET must be a strong non-default secret in production',
+        });
+      }
+      if (data.BANK_WEBHOOK_SECRET && isWeakOrPlaceholderSecret(data.BANK_WEBHOOK_SECRET)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BANK_WEBHOOK_SECRET'],
+          message: 'BANK_WEBHOOK_SECRET must be a strong non-placeholder secret in production',
         });
       }
       if (!data.COOKIE_SECURE) {
@@ -453,13 +524,6 @@ const rawEnvSchema = z
           code: 'custom',
           path: ['BANK_QR_ACCOUNT_NUMBER'],
           message: 'BANK_QR_ACCOUNT_NUMBER is required when FEATURE_BANK_TRANSFER_QR=true (value redacted)',
-        });
-      }
-      if (data.BANK_WEBHOOK_SECRET && data.BANK_WEBHOOK_SECRET.length < 16) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['BANK_WEBHOOK_SECRET'],
-          message: 'BANK_WEBHOOK_SECRET must be at least 16 characters when configured',
         });
       }
       if (data.NODE_ENV === 'production' && !data.BANK_QR_SIMULATION_ENABLED) {
@@ -665,6 +729,7 @@ function loadConfig(rawEnv = process.env) {
     SESSION_TTL_MS: rawEnv.SESSION_TTL_MS,
     COOKIE_SECURE: rawEnv.COOKIE_SECURE,
     RATE_LIMIT_ENABLED: rawEnv.RATE_LIMIT_ENABLED,
+    REQUIRE_DISTRIBUTED_RATE_LIMIT: rawEnv.REQUIRE_DISTRIBUTED_RATE_LIMIT,
     RATE_LIMIT_STORE: rawEnv.RATE_LIMIT_STORE === '' ? undefined : rawEnv.RATE_LIMIT_STORE,
     UPSTASH_REDIS_REST_URL: rawEnv.UPSTASH_REDIS_REST_URL,
     UPSTASH_REDIS_REST_TOKEN: rawEnv.UPSTASH_REDIS_REST_TOKEN,
@@ -790,6 +855,12 @@ function loadConfig(rawEnv = process.env) {
       objectStorageSecretAccessKey: parsed.OBJECT_STORAGE_SECRET_ACCESS_KEY || null,
       cookieSecure: parsed.COOKIE_SECURE,
       rateLimitEnabled: parsed.RATE_LIMIT_ENABLED,
+      requireDistributedRateLimit: parsed.REQUIRE_DISTRIBUTED_RATE_LIMIT,
+      requiresDistributedRateLimit: isDistributedRateLimitRequired({
+        nodeEnv: parsed.NODE_ENV,
+        vercelEnv: parsed.VERCEL_ENV_RAW || null,
+        requireDistributedFlag: parsed.REQUIRE_DISTRIBUTED_RATE_LIMIT,
+      }),
       rateLimitStore: parsed.RATE_LIMIT_STORE,
       upstashRedisRestUrl: parsed.UPSTASH_REDIS_REST_URL || null,
       upstashRedisRestToken: parsed.UPSTASH_REDIS_REST_TOKEN || null,
@@ -950,6 +1021,8 @@ module.exports = Object.freeze({
   ConfigValidationError,
   parseTrustProxyValue,
   isSimulationEnvironmentAllowed,
+  isDistributedRateLimitRequired,
+  isWeakOrPlaceholderSecret,
   loadConfig,
   sanitizeConfigForLog,
 });

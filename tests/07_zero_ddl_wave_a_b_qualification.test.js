@@ -103,6 +103,10 @@ test('WaveA 07.1: P0 fixes — ODG-06 verifier magic-bytes + T04 alpha check, CO
     PORT: '3199',
     COOKIE_SECURE: 'true',
     SESSION_SECRET: 'production-secret-string-at-least-32-chars-long',
+    PAYOS_WEBHOOK_SECRET: 'prod-payos-webhook-secret-32chars-explicit',
+    RATE_LIMIT_STORE: 'upstash_redis',
+    UPSTASH_REDIS_REST_URL: 'https://redis.example.upstash.io',
+    UPSTASH_REDIS_REST_TOKEN: 'upstash-prod-token-explicit-9876543210',
   });
   try {
     const loginRes = await fetch(`${prodSrv.baseUrl}/auth/login`);

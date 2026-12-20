@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { acquirePoolConnection, closePoolGracefully } = require('../config/dbPool');
 const { verifyTlsSocketIdentity } = require('../config/mysqlTls');
 const { withTransaction: withFnd02Transaction } = require('../infra/dbTransaction');
+const { verifyPayOsLiveSchema004 } = require('../infra/payosSchemaVerifier');
 const { MYSQL_INIT_TIMEZONE_SQL, formatUtcPlus7Iso } = require('../config/timezone');
 
 /**
@@ -2035,6 +2036,7 @@ function createMysqlStoreRepository({
     driver: 'mysql',
     qualificationTag: 'MYSQL_8_4_PARAMETERIZED_SQL_REPOSITORY',
     withTransaction,
+    verifyPayOsLiveSchema004: () => verifyPayOsLiveSchema004(pool),
     ...makeDao(rootExecutor, { inTransaction: false }),
     async close() {
       if (isManagedDatabasePool) {
