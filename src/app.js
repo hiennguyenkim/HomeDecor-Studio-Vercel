@@ -83,6 +83,7 @@ function createApp({
   const assetVersion = assetVersionHash.digest('hex').slice(0, 10);
 
   const staticMiddleware = express.static(staticRoot, { etag: true, maxAge: '1h' });
+  const resolvedStaticRoot = path.resolve(staticRoot) + path.sep;
   app.use((req, res, next) => {
     const origEnd = res.end;
     res.end = function markStaticEnd(...args) {
@@ -91,6 +92,15 @@ function createApp({
       }
       return origEnd.apply(this, args);
     };
+    if ((req.method === 'GET' || req.method === 'HEAD') && req.query && req.query.v === assetVersion) {
+      try {
+        const relPath = decodeURIComponent(req.path || '').replace(/^\/+/, '');
+        const absCandidate = path.resolve(staticRoot, relPath);
+        if (absCandidate.startsWith(resolvedStaticRoot) && fs.existsSync(absCandidate) && fs.statSync(absCandidate).isFile()) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+      } catch (_) {}
+    }
     staticMiddleware(req, res, (err) => {
       res.end = origEnd;
       next(err);

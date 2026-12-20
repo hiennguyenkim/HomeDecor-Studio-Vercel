@@ -167,9 +167,29 @@
   <section class="section grid-2">
     <div class="card card-stone">
       <h3>Ưu đãi &amp; Vận chuyển</h3>
-      <p class="muted">
-        Giá và chiết khấu tính chính xác đến từng đồng VND. <strong>Miễn phí giao lắp nội thành TP.HCM / Hà Nội (chính sách demo)</strong>; các tỉnh khác tính phí tự động tại trang thanh toán.
-      </p>
+      <%
+        const _netVnd = BigInt(cart.finalTotalVnd || '0');
+        const _tier2 = 15000000n;
+        const _tier3 = 20000000n;
+        const _fmtVnd = function(v) { return Number(v).toLocaleString('vi-VN') + ' ₫'; };
+        const _pct = _netVnd >= _tier3 ? 100 : Math.min(100, Number((_netVnd * 100n) / _tier3));
+      %>
+      <div class="freeship-progress-box">
+        <div class="card-meta-row">
+          <strong>Tiến độ miễn phí giao hàng liên tỉnh (Demo)</strong>
+          <span class="mono nowrap"><%= _pct %>%</span>
+        </div>
+        <progress class="freeship-progress" max="100" value="<%= _pct %>"><%= _pct %>%</progress>
+        <p class="muted freeship-caption">
+          <% if (_netVnd >= _tier3) { %>
+            Đơn đủ điều kiện <strong>miễn phí giao hàng toàn quốc</strong> (từ 20.000.000 ₫). Nội thành TP.HCM / Hà Nội luôn miễn phí.
+          <% } else if (_netVnd >= _tier2) { %>
+            Đã đạt <strong>miễn phí giao hàng tỉnh lân cận</strong>! Mua thêm <strong><%= _fmtVnd(_tier3 - _netVnd) %></strong> để miễn phí toàn quốc.
+          <% } else { %>
+            Nội thành TP.HCM / Hà Nội <strong>miễn phí</strong> · Mua thêm <strong><%= _fmtVnd(_tier2 - _netVnd) %></strong> để miễn phí tỉnh lân cận (15.000.000 ₫).
+          <% } %>
+        </p>
+      </div>
       <% if (typeof activeCoupons !== 'undefined' && activeCoupons && activeCoupons.length > 0) { %>
         <div class="voucher-hints">
           <small class="eyebrow">Mã giảm giá đang mở (Demo)</small>
@@ -177,8 +197,11 @@
             <% activeCoupons.forEach(function(cp) { %>
               <div class="voucher-pill-row">
                 <span class="badge badge-dark mono nowrap"><%= cp.code %></span>
-                <span class="muted"><%= cp.title %> (tối thiểu <%= cp.minOrderFormatted %>)</span>
-                <button type="button" class="btn btn-secondary btn-xs nowrap" data-copy-text="<%= cp.code %>" data-copy-label="mã giảm giá <%= cp.code %>">Sao chép</button>
+                <span class="muted voucher-desc"><%= cp.title %> (tối thiểu <%= cp.minOrderFormatted %>)</span>
+                <div class="voucher-actions">
+                  <a class="btn btn-primary btn-xs nowrap" href="/checkout?coupon=<%= encodeURIComponent(cp.code) %>">Dùng ngay</a>
+                  <button type="button" class="btn btn-secondary btn-xs nowrap" data-copy-text="<%= cp.code %>" data-copy-label="mã giảm giá <%= cp.code %>">Chép</button>
+                </div>
               </div>
             <% }) %>
           </div>

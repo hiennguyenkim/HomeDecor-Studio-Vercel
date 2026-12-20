@@ -425,6 +425,9 @@
       refreshCheckoutQuote();
     });
   });
+  if (couponInput && couponInput.value.trim()) {
+    refreshCheckoutQuote();
+  }
 
   // 15. Product Review submission on PDP
   var reviewForm = document.getElementById('pdp-review-form');

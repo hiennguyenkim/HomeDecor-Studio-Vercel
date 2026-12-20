@@ -290,7 +290,8 @@ function createWebController({
 
     async renderStudio(req, res, next) {
       try {
-        const [catalogPage, drafts, cartCount] = await Promise.all([
+        const [categories, catalogPage, drafts, cartCount] = await Promise.all([
+          catalogService.listCategories(),
           catalogService.searchProducts({ page: 1, pageSize: 20 }),
           req.user ? previewStudioService.listUserDrafts(req.user.id) : Promise.resolve([]),
           loadCartCount(req),
@@ -306,6 +307,7 @@ function createWebController({
             description: 'Công cụ bố trí nội thất 2.5D tương tác Fabric.js theo đúng tỷ lệ tường thực (cm), lưu bản phối phòng và chuyển thẳng sang giỏ hàng.',
             canonicalPath: '/studio',
           }),
+          categories,
           products: catalogPage.items,
           presets,
           drafts,
@@ -344,6 +346,8 @@ function createWebController({
         if (cart.items.length === 0) {
           return res.redirect('/cart');
         }
+        const rawCoupon = typeof req.query.coupon === 'string' ? req.query.coupon.trim().toUpperCase() : '';
+        const prefillCoupon = /^[A-Z0-9_-]{3,32}$/.test(rawCoupon) ? rawCoupon : '';
         return res.status(200).render('checkout', {
           title: 'Thanh Toán — HomeDecor Studio',
           seo: buildSeo(req, config, {
@@ -363,7 +367,7 @@ function createWebController({
             address: '',
             province: '',
             paymentMethod: 'COD',
-            couponCode: '',
+            couponCode: prefillCoupon,
           },
           errorMessage: null,
         });

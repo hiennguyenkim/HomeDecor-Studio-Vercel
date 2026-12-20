@@ -69,16 +69,26 @@
       </section>
 
       <section id="studio-tab-products" class="card" data-tab-panel="studio">
-        <h3>Sản phẩm (<%= products.length %> SKU)</h3>
+        <div class="card-meta-row">
+          <h3>Sản phẩm (<span id="studio-palette-count"><%= products.length %></span> SKU)</h3>
+        </div>
+        <% if (typeof categories !== 'undefined' && categories && categories.length > 0) { %>
+          <div class="studio-palette-filters" role="group" aria-label="Lọc nhanh sản phẩm theo không gian">
+            <button type="button" class="f-chip f-chip-xs is-active" data-studio-cat-filter="" aria-pressed="true">Tất cả</button>
+            <% categories.forEach(function(cat) { %>
+              <button type="button" class="f-chip f-chip-xs" data-studio-cat-filter="<%= cat.id %>" aria-pressed="false"><%= cat.name.replace(/^Phòng\s+/i, '').replace(/\s*&\s*Ánh\s*Sáng/i, '') %></button>
+            <% }) %>
+          </div>
+        <% } %>
         <div class="palette-list">
           <% products.forEach(function(p) { %>
             <% const _stImg = typeof getProductImage === 'function' ? getProductImage(p) : null; %>
-            <div class="palette-item palette-item-photo">
+            <div class="palette-item palette-item-photo" data-studio-product-item="1" data-category-id="<%= p.categoryId %>">
               <% if (_stImg) { %>
                 <img class="palette-thumb" src="<%= _stImg.imageUrl %>" alt="" loading="lazy" decoding="async">
               <% } %>
               <div class="palette-item-info">
-                <strong><%= p.name %></strong>
+                <strong title="<%= p.name %>"><%= p.name %></strong>
                 <div class="muted mono"><%= p.lengthCm %>×<%= p.heightCm %> cm · <span class="price-nowrap"><%= p.priceFormatted %></span></div>
               </div>
               <button
@@ -115,9 +125,15 @@
 
     <section class="studio-stage-card">
       <div class="studio-toolbar">
-        <span id="studio-scale-meta" class="mono muted">Đang khởi tạo bàn vẽ 2.5D...</span>
-        <div class="header-actions">
+        <div class="studio-toolbar-meta">
+          <span id="studio-scale-meta" class="mono muted">Đang khởi tạo bàn vẽ 2.5D...</span>
+          <span id="studio-fit-badge" class="badge badge-sage nowrap">Bố cục: Sẵn sàng</span>
+          <span id="studio-autosave-status" class="muted mono">Autosave 30s</span>
+        </div>
+        <div class="header-actions studio-toolbar-actions">
           <button id="studio-restore-autosave" type="button" class="btn btn-secondary btn-sm hidden">Khôi phục bản lưu tạm</button>
+          <button id="studio-export-png" type="button" class="btn btn-secondary btn-sm">Tải PNG</button>
+          <button id="studio-share-btn" type="button" class="btn btn-secondary btn-sm">Chia sẻ link</button>
           <button id="studio-clear-btn" type="button" class="btn btn-secondary btn-sm">Xóa canvas</button>
           <button id="studio-handoff-btn" type="button" class="btn btn-primary btn-sm">Chuyển SP vào giỏ</button>
         </div>
@@ -135,7 +151,6 @@
         <label class="studio-snap-toggle" for="studio-snap-grid">
           <input id="studio-snap-grid" type="checkbox" checked> Bắt lưới 10cm
         </label>
-        <span id="studio-autosave-status" class="muted mono">Autosave 30s</span>
       </div>
 
       <div id="studio-canvas-wrap" class="studio-canvas-wrap" tabindex="0" aria-label="Khung canvas Fabric.js 2.5D — nhấn phím mũi tên để di chuyển, R để xoay, [ hoặc ] để đổi lớp, Delete để xóa">

@@ -40,13 +40,23 @@
           </thead>
           <tbody>
             <% combo.detailedItems.forEach(function(it) { %>
+              <% const _cImg = typeof getProductImage === 'function' ? getProductImage(it.productId || it) : null; %>
               <tr>
                 <td>
-                  <a href="/products/<%= encodeURIComponent(it.productId) %>"><strong><%= it.name %></strong></a>
-                  <div class="muted mono"><%= it.sku %> · <%= it.lengthCm %>×<%= it.depthCm %>×<%= it.heightCm %>cm</div>
+                  <div class="media-row">
+                    <% if (_cImg) { %>
+                      <span class="thumb-mini thumb-combo" aria-hidden="true">
+                        <img class="thumb-mini-img" src="<%= _cImg.imageUrl %>" alt="" loading="eager" decoding="async">
+                      </span>
+                    <% } %>
+                    <div>
+                      <a href="/products/<%= encodeURIComponent(it.productId) %>"><strong><%= it.name %></strong></a>
+                      <div class="muted mono"><%= it.sku %> · <%= it.lengthCm %>×<%= it.depthCm %>×<%= it.heightCm %>cm</div>
+                    </div>
+                  </div>
                 </td>
                 <td><%= it.quantity %></td>
-                <td><%= it.priceFormatted %></td>
+                <td class="price-nowrap"><%= it.priceFormatted %></td>
                 <td><%= it.stockQuantity %></td>
               </tr>
             <% }) %>
@@ -56,10 +66,10 @@
 
       <div class="card-meta-row">
         <div>
-          <span class="price-strike">Giá lẻ: <%= combo.originalSubtotalFormatted %></span>
-          <div class="price-text">Giá trọn bộ: <%= combo.finalComboPriceFormatted %></div>
+          <span class="price-strike price-nowrap">Giá lẻ: <%= combo.originalSubtotalFormatted %></span>
+          <div class="price-text price-nowrap">Giá trọn bộ: <%= combo.finalComboPriceFormatted %></div>
         </div>
-        <span class="badge badge-sage">Tiết kiệm <%= combo.comboDiscountFormatted %></span>
+        <span class="badge badge-sage nowrap">Tiết kiệm <%= combo.comboDiscountFormatted %></span>
       </div>
 
       <div class="card-actions">

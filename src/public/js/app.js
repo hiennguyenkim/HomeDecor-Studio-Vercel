@@ -66,6 +66,12 @@
     if (badge) badge.textContent = String(totalUnits);
     const mobileBadge = document.getElementById('nav-cart-count-mobile');
     if (mobileBadge) mobileBadge.textContent = String(totalUnits);
+    document.querySelectorAll('.cart-pill').forEach(function pulsePill(pill) {
+      pill.classList.remove('is-pulsing');
+      void pill.offsetWidth;
+      pill.classList.add('is-pulsing');
+      window.setTimeout(function clearPulse() { pill.classList.remove('is-pulsing'); }, 450);
+    });
   }
 
   function redirectUnauthenticatedToLogin() {

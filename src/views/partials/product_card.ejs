@@ -21,11 +21,12 @@
   const _variant = typeof cardVariant !== 'undefined' ? cardVariant : 'catalog';
   const _pUrl = '/san-pham/' + encodeURIComponent(p.slug || p.id);
   const _img = typeof getProductImage === 'function' ? getProductImage(p) : null;
+  const _eager = Boolean(typeof eagerLoad !== 'undefined' && eagerLoad);
 %>
 <article class="f-card <%= _variant === 'bento' ? 'f-bento-tile f-rv' : '' %>">
   <a class="f-card-stage <%= _img ? 'has-photo' : '' %>" href="<%= _pUrl %>" aria-label="<%= p.name %>">
     <% if (_img) { %>
-      <img class="f-card-img" src="<%= _img.imageUrl %>" alt="<%= _img.alt %>" loading="lazy" decoding="async">
+      <img class="f-card-img" src="<%= _img.imageUrl %>" alt="<%= _img.alt %>" loading="<%= _eager ? 'eager' : 'lazy' %>"<% if (_eager) { %> fetchpriority="high"<% } %> decoding="async">
       <span class="f-card-demo-pill"><%= _img.sourceType === 'DEMO_SYNTHETIC_GENERATED' ? 'Ảnh AI Demo' : 'Ảnh Demo' %></span>
     <% } else { %>
       <svg class="f-card-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= p.name %>">

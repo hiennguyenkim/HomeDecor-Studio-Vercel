@@ -35,6 +35,39 @@
     <a class="btn <%= query.categoryId === c.id ? 'btn-primary' : 'btn-secondary' %> btn-sm" href="/catalog?categoryId=<%= encodeURIComponent(c.id) %>"><%= c.name %></a>
   <% }) %>
 </div>
+<%
+  const _qBase = function(overrides) {
+    const p = new URLSearchParams();
+    const merged = {
+      q: query.q || '',
+      categoryId: query.categoryId || '',
+      style: query.style || '',
+      sort: query.sort || 'featured',
+      minPriceVnd: query.minPriceVnd || '',
+      maxPriceVnd: query.maxPriceVnd || '',
+      ...overrides,
+    };
+    Object.keys(merged).forEach(function(k) {
+      if (merged[k] !== '' && merged[k] !== null && merged[k] !== undefined) p.set(k, String(merged[k]));
+    });
+    const qs = p.toString();
+    return '/catalog' + (qs ? '?' + qs : '');
+  };
+  const _minP = String(query.minPriceVnd || '');
+  const _maxP = String(query.maxPriceVnd || '');
+  const _priceBand = (!_minP && !_maxP) ? 'all'
+    : (!_minP && _maxP === '3000000') ? 'lt3'
+    : (_minP === '3000000' && _maxP === '10000000') ? '3to10'
+    : (_minP === '10000000' && !_maxP) ? 'gt10'
+    : 'custom';
+%>
+<div class="catalog-price-chips" role="group" aria-label="Lọc nhanh khoảng giá">
+  <span class="muted catalog-chip-label">Khoảng giá:</span>
+  <a class="f-chip f-chip-xs <%= _priceBand === 'all' ? 'is-active' : '' %>" href="<%= _qBase({ minPriceVnd: '', maxPriceVnd: '' }) %>">Tất cả giá</a>
+  <a class="f-chip f-chip-xs <%= _priceBand === 'lt3' ? 'is-active' : '' %>" href="<%= _qBase({ minPriceVnd: '', maxPriceVnd: '3000000' }) %>">&lt; 3 triệu</a>
+  <a class="f-chip f-chip-xs <%= _priceBand === '3to10' ? 'is-active' : '' %>" href="<%= _qBase({ minPriceVnd: '3000000', maxPriceVnd: '10000000' }) %>">3 – 10 triệu</a>
+  <a class="f-chip f-chip-xs <%= _priceBand === 'gt10' ? 'is-active' : '' %>" href="<%= _qBase({ minPriceVnd: '10000000', maxPriceVnd: '' }) %>">&gt; 10 triệu</a>
+</div>
 
 <form method="get" action="/catalog">
   <div class="catalog-toolbar">
@@ -152,8 +185,8 @@
     </div>
   <% } else { %>
     <div class="grid-4">
-      <% result.items.forEach(function(p) { %>
-        <%- include('partials/product_card', { p, cardVariant: 'catalog' }) %>
+      <% result.items.forEach(function(p, idx) { %>
+        <%- include('partials/product_card', { p, cardVariant: 'catalog', eagerLoad: idx < 4 }) %>
       <% }) %>
     </div>
   <% } %>

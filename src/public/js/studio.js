@@ -22,8 +22,12 @@
   const uploadStatus = document.getElementById('studio-upload-status');
   const clearBgBtn = document.getElementById('studio-clear-bg-btn');
   const autosaveStatus = document.getElementById('studio-autosave-status');
+  const fitBadge = document.getElementById('studio-fit-badge');
   const restoreAutosaveBtn = document.getElementById('studio-restore-autosave');
   const snapGridCheckbox = document.getElementById('studio-snap-grid');
+  const exportPngBtn = document.getElementById('studio-export-png');
+  const shareBtn = document.getElementById('studio-share-btn');
+  const paletteCountEl = document.getElementById('studio-palette-count');
 
   const hdsClient = window.HDSClient || window.HDS;
   const apiRequest = hdsClient && hdsClient.apiRequest;
@@ -450,7 +454,7 @@
    * Draws an exact-size rounded cover-cropped product photo onto an offscreen <canvas>
    * so FabricImage renders at scaleX=1, scaleY=1 (completely eliminates Fabric 7 clipPath scaling bug!).
    */
-  function createRoundedPhotoCanvas(img, width, height, radius, captionText, opacityAlpha) {
+  function createRoundedPhotoCanvas(img, width, height, radius, captionText, opacityAlpha, productType) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const cvs = document.createElement('canvas');
     cvs.width = Math.max(1, Math.round(width * dpr));
@@ -474,32 +478,129 @@
     ctx.closePath();
     ctx.clip();
 
-    // Cover-crop natural photo into (width x height) with zero distortion
+    const boxRatio = width / Math.max(1, height);
     const natW = Math.max(1, img.naturalWidth || img.width || 800);
     const natH = Math.max(1, img.naturalHeight || img.height || 600);
     const imgRatio = natW / natH;
-    const boxRatio = width / Math.max(1, height);
-    let sx = 0, sy = 0, sw = natW, sh = natH;
-    if (imgRatio > boxRatio) {
-      sw = natH * boxRatio;
-      sx = (natW - sw) / 2;
-    } else if (imgRatio < boxRatio) {
-      sh = natW / boxRatio;
-      sy = (natH - sh) / 2;
+
+    // Tall/narrow items (e.g. floor lamp 42x158cm, mirror, tall plant): use a clean studio pedestal
+    // card with framed top photo + architectural silhouette instead of stretching a 4:3 room photo!
+    const usePedestalMode = boxRatio < 0.56 && height >= 95 && width >= 44;
+    if (usePedestalMode) {
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+      bgGrad.addColorStop(0, '#FAF8F3');
+      bgGrad.addColorStop(1, '#EDE6D9');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Clean framed real-photo inset at top
+      const pad = 6;
+      const thumbW = Math.max(24, width - pad * 2);
+      const thumbH = Math.min(Math.round(height * 0.34), Math.round(thumbW * 0.92));
+      ctx.save();
+      ctx.beginPath();
+      const tr = 5;
+      ctx.moveTo(pad + tr, pad);
+      ctx.lineTo(pad + thumbW - tr, pad);
+      ctx.quadraticCurveTo(pad + thumbW, pad, pad + thumbW, pad + tr);
+      ctx.lineTo(pad + thumbW, pad + thumbH - tr);
+      ctx.quadraticCurveTo(pad + thumbW, pad + thumbH, pad + thumbW - tr, pad + thumbH);
+      ctx.lineTo(pad + tr, pad + thumbH);
+      ctx.quadraticCurveTo(pad, pad + thumbH, pad, pad + thumbH - tr);
+      ctx.lineTo(pad, pad + tr);
+      ctx.quadraticCurveTo(pad, pad, pad + tr, pad);
+      ctx.closePath();
+      ctx.clip();
+      let psx = 0, psy = 0, psw = natW, psh = natH;
+      const thumbRatio = thumbW / Math.max(1, thumbH);
+      if (imgRatio > thumbRatio) { psw = natH * thumbRatio; psx = (natW - psw) / 2; }
+      else { psh = natW / thumbRatio; psy = (natH - psh) / 2; }
+      ctx.drawImage(img, psx, psy, psw, psh, pad, pad, thumbW, thumbH);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(139, 101, 58, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pad + 0.5, pad + 0.5, thumbW - 1, thumbH - 1);
+
+      // Architectural minimal silhouette below photo inset
+      const cx = width / 2;
+      const silTop = pad + thumbH + 14;
+      const silBot = height - 30;
+      const silH = Math.max(24, silBot - silTop);
+      ctx.save();
+      const pType = String(productType || '').toLowerCase();
+      if (pType === 'mirror') {
+        const mw = Math.min(width * 0.56, 46);
+        ctx.strokeStyle = '#6E5A44';
+        ctx.lineWidth = 2.5;
+        ctx.fillStyle = 'rgba(218, 226, 232, 0.72)';
+        ctx.beginPath();
+        ctx.moveTo(cx - mw / 2, silBot);
+        ctx.lineTo(cx - mw / 2, silTop + mw / 2);
+        ctx.arc(cx, silTop + mw / 2, mw / 2, Math.PI, 0);
+        ctx.lineTo(cx + mw / 2, silBot);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (pType === 'plant') {
+        ctx.fillStyle = '#B8A894';
+        ctx.fillRect(cx - 10, silBot - 16, 20, 16);
+        ctx.fillStyle = '#5B7364';
+        ctx.beginPath();
+        ctx.ellipse(cx, silTop + silH * 0.42, Math.min(width * 0.3, 20), Math.max(14, silH * 0.35), 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // Default floor lamp silhouette
+        ctx.fillStyle = '#E5D3B3';
+        ctx.strokeStyle = '#8F7143';
+        ctx.lineWidth = 1.4;
+        const shadeTopW = Math.min(width * 0.32, 22);
+        const shadeBotW = Math.min(width * 0.58, 42);
+        const shadeH = Math.min(28, silH * 0.24);
+        ctx.beginPath();
+        ctx.moveTo(cx - shadeTopW / 2, silTop);
+        ctx.lineTo(cx + shadeTopW / 2, silTop);
+        ctx.lineTo(cx + shadeBotW / 2, silTop + shadeH);
+        ctx.lineTo(cx - shadeBotW / 2, silTop + shadeH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Brass stem & round base
+        ctx.strokeStyle = '#5A4A38';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(cx, silTop + shadeH);
+        ctx.lineTo(cx, silBot - 4);
+        ctx.stroke();
+        ctx.fillStyle = '#5A4A38';
+        ctx.beginPath();
+        ctx.ellipse(cx, silBot - 3, Math.min(width * 0.28, 18), 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else {
+      // Cover-crop natural photo into (width x height) with zero distortion
+      let sx = 0, sy = 0, sw = natW, sh = natH;
+      if (imgRatio > boxRatio) {
+        sw = natH * boxRatio;
+        sx = (natW - sw) / 2;
+      } else if (imgRatio < boxRatio) {
+        sh = natW / boxRatio;
+        sy = (natH - sh) / 2;
+      }
+      ctx.globalAlpha = typeof opacityAlpha === 'number' ? opacityAlpha : 1;
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = typeof opacityAlpha === 'number' ? opacityAlpha : 1;
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
-    ctx.globalAlpha = 1;
 
     // Clean inner bottom scrim + ellipsized caption (never overflows outside card!)
     if (captionText && width >= 54 && height >= 40) {
       const barH = Math.min(26, Math.max(18, Math.round(height * 0.2)));
       const grad = ctx.createLinearGradient(0, height - barH - 8, 0, height);
-      grad.addColorStop(0, 'rgba(20, 21, 20, 0)');
-      grad.addColorStop(0.35, 'rgba(20, 21, 20, 0.72)');
-      grad.addColorStop(1, 'rgba(20, 21, 20, 0.86)');
+      grad.addColorStop(0, usePedestalMode ? 'rgba(20, 21, 20, 0.85)' : 'rgba(20, 21, 20, 0)');
+      grad.addColorStop(0.35, usePedestalMode ? 'rgba(20, 21, 20, 0.90)' : 'rgba(20, 21, 20, 0.72)');
+      grad.addColorStop(1, usePedestalMode ? 'rgba(20, 21, 20, 0.94)' : 'rgba(20, 21, 20, 0.86)');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, height - barH - 8, width, barH + 8);
+      ctx.fillRect(0, height - (usePedestalMode ? barH : barH + 8), width, usePedestalMode ? barH : barH + 8);
 
       ctx.fillStyle = '#F5F2EC';
       ctx.font = (width < 110 ? '500 9px' : '500 10px') + ' "Segoe UI", system-ui, sans-serif';
@@ -517,7 +618,7 @@
     }
 
     // Subtle crisp frame stroke
-    ctx.strokeStyle = 'rgba(245, 242, 236, 0.55)';
+    ctx.strokeStyle = usePedestalMode ? 'rgba(139, 101, 58, 0.35)' : 'rgba(245, 242, 236, 0.55)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
@@ -574,7 +675,8 @@
         h,
         radius,
         compactCaption,
-        vis.floorRug ? 0.94 : 1
+        vis.floorRug ? 0.94 : 1,
+        vis.meta.productType
       );
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const fImg = new fabricLib.FabricImage(photoCanvas, {
@@ -787,7 +889,58 @@
     renderPlacedList();
   }
 
+  function updateFitBadge() {
+    if (!fitBadge) return;
+    if (state.items.length === 0) {
+      fitBadge.className = 'badge badge-sage nowrap';
+      fitBadge.textContent = 'Bố cục: Sẵn sàng';
+      return;
+    }
+    const pxPerCm = getPxPerCm();
+    let edgeWarningCount = 0;
+    const boxes = [];
+    state.items.forEach(function collectBox(it) {
+      const vis = getItemVisualCm(it);
+      const w = Math.max(MIN_VISUAL_PX, vis.wCm * pxPerCm);
+      const h = Math.max(MIN_VISUAL_PX, vis.hCm * pxPerCm);
+      const rawCx = it.xRatio * CANVAS_WIDTH;
+      const rawCy = it.yRatio * CANVAS_HEIGHT;
+      const cx = Math.max(w / 2 + 4, Math.min(CANVAS_WIDTH - w / 2 - 4, rawCx));
+      const cy = Math.max(h / 2 + 12, Math.min(CANVAS_HEIGHT - h / 2 - 8, rawCy));
+      if (w > CANVAS_WIDTH - 12 || h > CANVAS_HEIGHT - 24) {
+        edgeWarningCount += 1;
+      }
+      if (!it.isPreset && !vis.floorRug) {
+        boxes.push({ left: cx - w / 2, right: cx + w / 2, top: cy - h / 2, bottom: cy + h / 2, area: w * h });
+      }
+    });
+    let overlapPairs = 0;
+    for (let i = 0; i < boxes.length; i += 1) {
+      for (let j = i + 1; j < boxes.length; j += 1) {
+        const a = boxes[i], b = boxes[j];
+        const ox = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const oy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        const inter = ox * oy;
+        const minArea = Math.min(a.area, b.area);
+        if (inter > 0 && minArea > 0 && inter / minArea > 0.35) {
+          overlapPairs += 1;
+        }
+      }
+    }
+    if (edgeWarningCount > 0) {
+      fitBadge.className = 'badge badge-amber nowrap';
+      fitBadge.textContent = 'Sát mép tường (' + edgeWarningCount + ')';
+    } else if (overlapPairs > 0) {
+      fitBadge.className = 'badge badge-amber nowrap';
+      fitBadge.textContent = 'Chồng lấn (' + overlapPairs + ' cặp)';
+    } else {
+      fitBadge.className = 'badge badge-sage nowrap';
+      fitBadge.textContent = 'Bố cục: Vừa vặn';
+    }
+  }
+
   function renderPlacedList() {
+    updateFitBadge();
     if (!placedList) return;
     placedList.textContent = '';
     const activeObj = state.fabricCanvas && state.fabricCanvas.getActiveObject();
@@ -1262,6 +1415,150 @@
     });
   }
 
+  // Palette category quick-filter chips (instant client-side filtering, CSP-safe)
+  const studioFilterBtns = document.querySelectorAll('[data-studio-cat-filter]');
+  const studioProductItems = document.querySelectorAll('[data-studio-product-item]');
+  if (studioFilterBtns.length > 0 && studioProductItems.length > 0) {
+    studioFilterBtns.forEach(function bindCatFilter(btn) {
+      btn.addEventListener('click', function onCatFilter() {
+        const targetCat = btn.getAttribute('data-studio-cat-filter') || '';
+        let visibleCount = 0;
+        studioProductItems.forEach(function toggleCard(el) {
+          const match = !targetCat || el.getAttribute('data-category-id') === targetCat;
+          el.classList.toggle('hidden', !match);
+          if (match) visibleCount += 1;
+        });
+        if (paletteCountEl) paletteCountEl.textContent = String(visibleCount);
+        studioFilterBtns.forEach(function markBtn(b) {
+          const active = b === btn;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+      });
+    });
+  }
+
+  // Export clean 2x PNG snapshot of current layout (client-side only, zero upload)
+  if (exportPngBtn) {
+    exportPngBtn.addEventListener('click', function onExportPng() {
+      const fc = state.fabricCanvas;
+      if (!fc) return;
+      const activeObj = fc.getActiveObject ? fc.getActiveObject() : null;
+      if (activeObj && typeof fc.discardActiveObject === 'function') {
+        fc.discardActiveObject();
+        fc.renderAll();
+      }
+      try {
+        const dataUrl = fc.toDataURL({ format: 'png', multiplier: 2 });
+        const link = document.createElement('a');
+        link.href = dataUrl;
+        link.download = 'homedecor-studio-' + state.roomPresetId.toLowerCase() + '.png';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        showToast('Đã xuất ảnh bố cục PNG (2× độ phân giải).', 'success');
+      } catch (_) {
+        showToast('Không thể xuất ảnh PNG từ trình duyệt hiện tại.', 'error');
+      } finally {
+        if (activeObj && typeof fc.setActiveObject === 'function') {
+          fc.setActiveObject(activeObj);
+          fc.renderAll();
+        }
+      }
+    });
+  }
+
+  // Share read-only non-PII layout link via compact base64url ?layout=...
+  function encodeShareLayout(draft) {
+    const json = JSON.stringify({
+      v: 2,
+      r: draft.roomPresetId,
+      w: draft.roomWidthCm,
+      i: draft.items.slice(0, 40).map(function compact(it) {
+        return it.isPreset
+          ? [1, it.presetObjectCode, it.xRatio, it.yRatio, it.widthCm, it.heightCm, it.rotationDeg]
+          : [0, it.productId, it.xRatio, it.yRatio, it.widthCm, it.heightCm, it.rotationDeg];
+      }),
+    });
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let k = 0; k < bytes.length; k += 1) bin += String.fromCharCode(bytes[k]);
+    return window.btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function decodeShareLayout(token) {
+    if (!token || typeof token !== 'string' || token.length > 4096) return null;
+    if (!/^[A-Za-z0-9_-]+$/.test(token)) return null;
+    const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const bin = window.atob(b64 + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let k = 0; k < bin.length; k += 1) bytes[k] = bin.charCodeAt(k);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (!parsed || parsed.v !== 2 || !Array.isArray(parsed.i)) return null;
+    const allowedRoom = ROOM_PALETTES[parsed.r] ? parsed.r : 'LIVING_ROOM';
+    const roomWidthCm = Math.max(180, Math.min(1200, Number(parsed.w) || 420));
+    const safeItems = [];
+    parsed.i.slice(0, 40).forEach(function parseTuple(row, idx) {
+      if (!Array.isArray(row) || row.length < 7) return;
+      const isPreset = row[0] === 1;
+      const codeOrId = String(row[1] || '');
+      if (isPreset && !presetCatalogMap.has(codeOrId)) return;
+      if (!isPreset && !productCatalogMap.has(codeOrId)) return;
+      safeItems.push({
+        isPreset,
+        presetObjectCode: isPreset ? codeOrId : null,
+        productId: isPreset ? null : codeOrId,
+        xRatio: clampRatio(Number(row[2]) || 0.5),
+        yRatio: clampRatio(Number(row[3]) || 0.6),
+        widthCm: clampDim(Number(row[4]) || 100, MIN_DIM_CM, MAX_DIM_CM),
+        heightCm: isPreset ? clampDim(Number(row[5]) || 80, MIN_DIM_CM, MAX_DIM_CM) : clampDim(Number(row[5]) || 80, 1, MAX_DIM_CM),
+        rotationDeg: normalizeRotationDeg(row[6]),
+        zIndex: idx,
+      });
+    });
+    if (safeItems.length === 0) return null;
+    return { schemaVersion: 2, roomPresetId: allowedRoom, roomWidthCm, items: safeItems };
+  }
+
+  if (shareBtn) {
+    shareBtn.addEventListener('click', function onShareLayout() {
+      if (state.items.length === 0) {
+        showToast('Hãy đặt ít nhất 1 vật thể lên canvas trước khi chia sẻ.', 'error');
+        return;
+      }
+      const token = encodeShareLayout(buildStrictWhitelistDraft());
+      const shareUrl = window.location.origin + '/phong-thu?layout=' + encodeURIComponent(token);
+      if (window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(null, '', '/phong-thu?layout=' + encodeURIComponent(token));
+      }
+      const done = function () { showToast('Đã sao chép liên kết bố cục chỉ xem (không kèm dữ liệu cá nhân).', 'success'); };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(shareUrl).then(done).catch(done);
+      } else {
+        done();
+      }
+    });
+  }
+
+  function maybePreloadSharedLayout() {
+    try {
+      const qs = new URLSearchParams(window.location.search || '');
+      const token = qs.get('layout');
+      if (!token) return false;
+      const decoded = decodeShareLayout(token);
+      if (!decoded) return false;
+      loadDraftObjectIntoCanvas(decoded);
+      if (draftNameInput && !draftNameInput.value) {
+        draftNameInput.value = 'Bản phối chia sẻ';
+      }
+      showToast('Đã nạp bố cục từ liên kết chia sẻ (' + decoded.items.length + ' vật thể).', 'success');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   if (restoreAutosaveBtn) {
     restoreAutosaveBtn.addEventListener('click', function onRestoreAuto() {
       try {
@@ -1457,13 +1754,13 @@
   }
 
   function layoutHintForIndex(productType, idx, total) {
-    if (productType === 'rug') return { xRatio: 0.45, yRatio: 0.72 };
+    if (productType === 'rug') return { xRatio: 0.45, yRatio: 0.65 };
     if (productType === 'sofa' || productType === 'bed') return { xRatio: 0.44, yRatio: 0.44 };
-    if (productType === 'coffee_table' || productType === 'dining_table') return { xRatio: 0.44, yRatio: 0.73 };
+    if (productType === 'coffee_table' || productType === 'dining_table') return { xRatio: 0.44, yRatio: 0.70 };
     if (productType === 'lamp' || productType === 'plant' || productType === 'mirror') return { xRatio: 0.82, yRatio: 0.54 };
     if (productType === 'tv_shelf' || productType === 'wardrobe' || productType === 'wine_cabinet') return { xRatio: 0.18, yRatio: 0.50 };
     const spread = total > 1 ? 0.18 + (idx / (total - 1)) * 0.64 : 0.48;
-    return { xRatio: spread, yRatio: idx % 2 === 0 ? 0.46 : 0.72 };
+    return { xRatio: spread, yRatio: idx % 2 === 0 ? 0.46 : 0.68 };
   }
 
   async function maybePreloadCombo() {
@@ -1531,8 +1828,10 @@
   initFabricCanvas();
   redrawFabricCanvas();
   checkAutosaveAvailability();
-  maybePreloadCombo();
-  maybePreloadProduct();
+  if (!maybePreloadSharedLayout()) {
+    maybePreloadCombo();
+    maybePreloadProduct();
+  }
 
   window.setInterval(function autoSaveTick() {
     if (state.items.length > 0) {
