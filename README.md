@@ -1,10 +1,11 @@
 # HomeDecor Studio — Full-Stack B2C E-Commerce & Preview Your Space 2.5D
 
-[![Node.js >= 20](https://img.shields.io/badge/Node.js-%3E%3D20-339933)](#prerequisites)
-[![MySQL 8.4](https://img.shields.io/badge/MySQL-8.4%20InnoDB-00758F)](#mysql-84-setup-and-migrations)
+[![Node.js >= 22](https://img.shields.io/badge/Node.js-%3E%3D22-339933)](#prerequisites)
+[![MySQL 8.4 / TiDB](https://img.shields.io/badge/DB-MySQL%208.4%20%2F%20TiDB-00758F)](#mysql-84-setup-and-migrations)
+[![Tests](https://img.shields.io/badge/Tests-104%2F104%20PASS-2f5d46)](#testing-and-verification)
 [![Dependencies](https://img.shields.io/badge/npm%20audit-0%20vulnerabilities-2f5d46)](#testing-and-verification)
 
-> **Status:** `FULL PRODUCT — FUSION UI + E-COMMERCE EXTRAS COMPLETE (104/104 TESTS PASS)` *(Isolated Development Branch `feat/tidb-and-bankqr`)*
+> **Status:** `FULL PRODUCT — FUSION UI + E-COMMERCE EXTRAS COMPLETE (104/104 TESTS PASS)` *(Live Demo: [homedecor-studio-demo.vercel.app](https://homedecor-studio-demo.vercel.app))*
 > **Not Production-Released:** External commercial blockers (`ODG-06` 0/47 licensed assets, `PayOS Live`, real merchant VietQR, `Private Room Upload` server flag, `AI Vision`, formal Legal sign-off, and Linux Reverse Proxy/SIGTERM verification) remain explicitly **`BLOCKED`** — see [Known Limitations & External Blockers](#known-limitations-and-external-blockers).
 
 HomeDecor Studio is a Node.js (Express + EJS + MySQL 8.4 / TiDB Cloud Serverless) B2C furniture e-commerce application with the **Fusion Editorial Design System** (self-hosted Vietnamese `.woff2` fonts, zero external CDNs), integrated **Preview Your Space 2.5D Studio** (**Fabric.js 7.4.0**), **VietQR Demo** (zero-dependency pure-JS inline SVG QR), **manual Voucher coupons**, **Product Reviews & Ratings**, and **zone-based Demo Shipping Fee calculation**.
@@ -25,9 +26,9 @@ HomeDecor Studio is a Node.js (Express + EJS + MySQL 8.4 / TiDB Cloud Serverless
 
 ## Tech Stack
 
-- **Runtime:** Node.js `>= 20` (CommonJS)
+- **Runtime:** Node.js `>= 22` (CommonJS)
 - **Pinned dependencies (`package-lock.json`):** `express@4.22.3`, `ejs@3.1.10`, `helmet@7.2.0`, `mysql2@3.27.0`, `bcryptjs@3.0.3`, `fabric@7.4.0`, `zod@4.6.7`
-- **Database:** MySQL `8.4+` InnoDB, `utf8mb4_unicode_ci`, session timezone `+07:00` (`Asia/Ho_Chi_Minh`)
+- **Database:** MySQL `8.4+` InnoDB / TiDB Cloud Serverless, `utf8mb4_unicode_ci`, session timezone `+07:00` (`Asia/Ho_Chi_Minh`)
 - **Test runner:** Built-in `node:test` + `node:assert/strict` (zero extra dev dependencies)
 
 ---
@@ -54,29 +55,24 @@ HomeDecor Studio is a Node.js (Express + EJS + MySQL 8.4 / TiDB Cloud Serverless
 │   ├── app.js, server.js, worker.js
 │   ├── config/                         # env validation, TLS, dbPool, timezone, seed data
 │   ├── controllers/                    # healthController, apiController, webController
-│   ├── domain/                         # Pure business rules (money, state machine, fit check, serializer)
-│   ├── infra/                          # cryptoSecurity, dbTransaction, advisoryLock, payosLiveAdapter
+│   ├── domain/                         # money, state machine, fit check, serializer, couponAndShipping, simpleQrSvg, vietQrAndBankRef
+│   ├── infra/                          # cryptoSecurity, dbTransaction, advisoryLock, payosLiveAdapter, distributedRateLimitStore, gmail/bank adapters
 │   ├── middlewares/                    # auth, csrf, session, rateLimit, correlationId, errorHandler
-│   ├── public/                         # css/studio.css, js/app.js, js/studio.js, favicon.svg
+│   ├── public/                         # css/(fonts,studio).css, fonts/*.woff2, js/(app,studio,fusion).js, favicon.svg, og-homedecor.svg
 │   ├── repositories/                   # memoryStoreRepository.js & mysqlStoreRepository.js
 │   ├── routes/index.js
-│   ├── services/                       # catalog, cart, checkout, payment, studio, admin, reconciliation
-│   ├── views/                          # 22 SSR EJS views & partials
+│   ├── services/                       # catalog, cart, checkout, payment, studio, admin, reconciliation, commerceExtras
+│   ├── views/                          # SSR EJS views & partials (Fusion Editorial UI)
 │   └── workers/backgroundWorker.js
 ├── tests/
-│   ├── 01_unit_runtime_and_security.test.js
-│   ├── 02_unit_frozen_domain_and_sql_contracts.test.js
-│   ├── 03_integration_auth_catalog_cart_checkout.test.js
-│   ├── 04_integration_webhooks_outbox_studio_admin.test.js
-│   ├── 05_concurrency_load_and_resilience.test.js
-│   ├── 06_production_readiness_and_ops.test.js
-│   ├── 07_zero_ddl_wave_a_b_qualification.test.js
-│   ├── 08_defect_closure_def01_to_def10.test.js
-│   ├── 09_hds_final03_features.test.js
-│   ├── 10_hds_final04_handover.test.js
-│   ├── 11_hds_final05_draft_v2_and_ui.test.js
+│   ├── 01..11_*.test.js                # Core runtime, SQL contracts, integrations, concurrency, ops, Wave A/B, DEF-01..10, FINAL-03/04/05 (53 tests)
+│   ├── 12..19_*.test.js                # Vercel adapter, VietQR, TiDB compatibility, Bank QR E2E, race matrix, mig004 runner, prod hardening (49 tests)
+│   ├── 20_ecommerce_extras_and_seo.test.js  # Vouchers, reviews, zone shipping, SEO slugs & og:image (2 tests)
 │   ├── _helpers.js
 │   └── live_mysql84/06_live_mysql84_qualification.test.js  # Live MySQL 8.4 tests (06.1..06.11)
+├── api/index.js                        # Vercel serverless entry (Fluid Compute)
+├── scripts/prepare-vercel-static.js    # Populates public/ + vendor/fabric.min.js
+├── vercel.json
 ├── .env.example
 ├── .gitignore
 ├── Dockerfile
@@ -87,8 +83,8 @@ HomeDecor Studio is a Node.js (Express + EJS + MySQL 8.4 / TiDB Cloud Serverless
 
 ## Prerequisites
 
-- Node.js `>= 20.0.0` and npm
-- Optional (for persistent SQL mode & live qualification): **MySQL `8.4+`** with TLS enabled and a pinned public CA PEM stored **outside** the repository
+- Node.js `>= 22.0.0` and npm
+- Optional (for persistent SQL mode & live qualification): **MySQL `8.4+`** or **TiDB Cloud Serverless** with TLS enabled and a pinned public CA PEM stored **outside** the repository
 
 ---
 
@@ -170,7 +166,7 @@ Health & observability endpoints:
 ## Testing and Verification
 
 ```bash
-# Offline test suites 01..11 (53 tests: runtime/security, SQL contracts, integrations, concurrency, ops, Wave A/B, DEF-01..10, HDS-FINAL-03/04/05 draftJson v2 & UI closure)
+# Offline test suites 01..20 (104 tests: runtime/security, SQL contracts, integrations, concurrency, ops, Wave A/B, DEF-01..10, draftJson v2, Vercel/TiDB/Bank QR/hardening, vouchers, reviews, shipping zones & SEO slugs)
 npm test
 
 # Targeted offline subsets defined in package.json
@@ -201,9 +197,9 @@ Live MySQL 8.4 qualification (`tests/live_mysql84/06_live_mysql84_qualification.
 
 ## Demo Walkthrough
 
-1. **Customer Journey:** `/auth/register` (with privacy consent) → `/catalog` (search Vietnamese keywords + filter `material`, `minLengthCm`/`maxLengthCm`, price, sort) → `/products/p-01` (Wall Fit Check) → `/combos` → `/cart` (update qty + reload) → `/checkout` (COD or PayOS Simulated Sandbox) → `/orders` & Order Detail (sanitized timeline, `noindex`).
-2. **Preview Studio Journey:** `/studio` → place `p-01` (`220×82cm`) → rotate `+15°` ×2 → scale up (`242×90cm`) → layer up/down → save draft → reload (persisted) → update draft (`PUT`) → reload → handoff commercial SKUs to cart.
-3. **Admin Journey:** `/auth/login` (Admin) → `/admin` (Category create/update with ref counts, Product create/update/soft-delete/restore, Stock adjustment, Order transitions `T1..T8`, Finance Reconciliation JSON/CSV, Webhook/Outbox DLQ, Audit filters) → `/admin/customers` & Customer Detail (read-only safe fields).
+1. **Customer Journey:** `/auth/register` (with privacy consent) → `/catalog` (search Vietnamese keywords + filter `material`, `minLengthCm`/`maxLengthCm`, price, sort) → `/san-pham/sofa-vai-bac-au-oslo-3-cho` (color swatches, Wall Fit Check & Reviews) → `/combos` → `/cart` (update qty + apply voucher `CHAO2026` / `HOMEDECOR10` / `FREESHIP`) → `/checkout` (zone shipping fee quote + COD, PayOS Simulated Sandbox, or VietQR Demo when enabled) → `/orders` & Order Detail (sanitized Vietnamese timeline, `noindex`).
+2. **Preview Studio Journey:** `/studio?combo=COMBO-01` → place `p-01` (`220×82cm`) → rotate `+15°` ×2 → scale up (`242×90cm`) → layer up/down → save draft → reload (persisted) → update draft (`PUT`) → reload → handoff commercial SKUs to cart.
+3. **Admin Journey:** `/auth/login` (Admin) → `/admin` (KPIs, Category & Product CRUD/soft-delete/restore, **Voucher** CRUD/toggle, Stock adjustment, Order transitions `T1..T8`, Finance Reconciliation JSON/CSV, Webhook/Outbox DLQ, Audit filters) → `/admin/customers` & Customer Detail (read-only safe fields).
 
 ---
 
@@ -228,4 +224,4 @@ The following items are **intentionally fail-closed or out of scope** and preven
 4. **AI Vision (`OFF`):** `FEATURE_AI_VISION=false` (deferred per `ADR-PROD-06`).
 5. **Business & Legal Approvals:** Pending formal Legal sign-off (Law `91/2025/QH15`, Decree `356/2025/NĐ-CP`) and PO decisions on `T9` (`COMPLETED -> REFUNDED`, locked `409`) and `CANCELLED -> PAID` (locked `409`).
 6. **Production Infrastructure:** Live Linux host `SIGTERM` test, live Reverse Proxy strip/overwrite `X-Request-Id` test, and final Production deployment authorization are external operational tasks.
-7. **Academic scope exclusions:** Coupon/voucher codes, product variants, and shipping-fee calculators are outside the frozen SRS baseline.
+7. **Demo persistence for extras (proposed migration `005`):** Manual voucher codes (`CHAO2026`, `HOMEDECOR10`, `FREESHIP`), product reviews, and zone-based shipping fees are implemented and tested end-to-end; newly created vouchers/reviews run in-process (`commerceExtrasService.js`) while SQL tables stay on frozen migrations `001..004` (`docs/proposed_migrations/005_coupons_reviews_and_shipping.sql` is ready for DBA approval).
