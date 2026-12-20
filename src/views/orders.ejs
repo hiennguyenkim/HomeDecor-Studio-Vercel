@@ -1,10 +1,27 @@
 <%- include('partials/header', { title, cartCount }) %>
+<%
+  const STATUS_VI = {
+    PENDING: 'Chờ xử lý',
+    PAID: 'Đã thanh toán',
+    SHIPPING: 'Đang giao',
+    COMPLETED: 'Hoàn tất',
+    CANCELLED: 'Đã hủy',
+    REFUNDED: 'Đã hoàn tiền',
+  };
+  const METHOD_VI = {
+    COD: 'COD',
+    PAYOS: 'PayOS Demo',
+    BANK_TRANSFER_QR: 'VietQR Demo',
+  };
+  const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
+%>
 
 <h1>Đơn hàng của tôi</h1>
 
 <% if (orders.length === 0) { %>
-  <div class="card">
-    <p class="lead">Bạn chưa có đơn hàng nào.</p>
+  <div class="card card-stone">
+    <h3>Bạn chưa có đơn hàng nào</h3>
+    <p class="muted">Các đơn hàng demo sau khi thanh toán sẽ hiển thị tại đây để bạn theo dõi trạng thái.</p>
     <div class="card-actions">
       <a class="btn btn-primary" href="/catalog">Bắt đầu mua sắm</a>
     </div>
@@ -15,7 +32,7 @@
       <thead>
         <tr>
           <th>Mã đơn</th>
-          <th>Ngày đặt (+07:00)</th>
+          <th>Ngày đặt</th>
           <th>Thanh toán</th>
           <th>Trạng thái</th>
           <th>Tổng tiền</th>
@@ -25,12 +42,12 @@
       <tbody>
         <% orders.forEach(function(b) { %>
           <tr>
-            <td class="mono"><strong><%= b.order.orderCode %></strong></td>
-            <td class="mono"><%= b.order.createdAt %></td>
-            <td><%= b.order.paymentMethod %> (<%= b.payment ? b.payment.status : 'N/A' %>)</td>
-            <td><span class="badge <%= b.order.status === 'COMPLETED' || b.order.status === 'PAID' ? 'badge-sage' : b.order.status === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>"><%= b.order.status %></span></td>
-            <td><strong><%= b.order.finalAmountFormatted %></strong></td>
-            <td><a class="btn btn-secondary btn-sm" href="/orders/<%= encodeURIComponent(b.order.id) %>">Xem chi tiết</a></td>
+            <td class="mono nowrap"><strong><%= b.order.orderCode %></strong></td>
+            <td class="nowrap"><%= _fmtDate(b.order.createdAt) %></td>
+            <td><%= METHOD_VI[b.order.paymentMethod] || b.order.paymentMethod %> (<%= b.payment ? (STATUS_VI[b.payment.status] || b.payment.status) : '—' %>)</td>
+            <td><span class="badge nowrap <%= b.order.status === 'COMPLETED' || b.order.status === 'PAID' ? 'badge-sage' : b.order.status === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>"><%= STATUS_VI[b.order.status] || b.order.status %></span></td>
+            <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
+            <td><a class="btn btn-secondary btn-sm nowrap" href="/orders/<%= encodeURIComponent(b.order.id) %>">Xem chi tiết</a></td>
           </tr>
         <% }) %>
       </tbody>
@@ -38,16 +55,16 @@
   </div>
 <% } %>
 
-<section class="section card" id="privacy-controls-section">
-  <h2>Quyền Riêng Tư Dữ Liệu Cá Nhân (Luật 91/2025/QH15)</h2>
-  <p class="muted">Quản lý bản sao dữ liệu cá nhân (DSAR) và lịch sử đồng ý xử lý dữ liệu. Bản ghi tài chính/đơn hàng bất biến vẫn được lưu trữ theo quy định kế toán.</p>
+<section class="section card card-stone" id="privacy-controls-section">
+  <h2>Quyền riêng tư dữ liệu cá nhân</h2>
+  <p class="muted">Bạn có thể xuất bản sao dữ liệu cá nhân (DSAR) hoặc rút lại sự đồng ý xử lý dữ liệu tùy chọn theo Luật 91/2025/QH15.</p>
   <div class="header-actions">
-    <button type="button" class="btn btn-secondary btn-sm" data-action="privacy-export">Xuất dữ liệu cá nhân (DSAR JSON)</button>
-    <button type="button" class="btn btn-secondary btn-sm" data-action="privacy-export-download">Tải toàn bộ tệp DSAR (.json)</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-action="privacy-export">Xem dữ liệu cá nhân</button>
+    <button type="button" class="btn btn-secondary btn-sm" data-action="privacy-export-download">Tải tệp JSON</button>
   </div>
   <pre id="privacy-export-output" class="mono muted hidden"></pre>
-  <form id="privacy-withdraw-form" class="form-grid">
-    <input type="text" name="reason" class="input" placeholder="Lý do rút lại đồng ý xử lý dữ liệu tùy chọn" value="Khách hàng yêu cầu rút lại đồng ý">
+  <form id="privacy-withdraw-form" class="form-grid section">
+    <input type="text" name="reason" class="input" placeholder="Lý do rút lại đồng ý tùy chọn" value="Khách hàng yêu cầu rút lại đồng ý">
     <button type="submit" class="btn btn-secondary btn-sm">Ghi nhận rút lại đồng ý</button>
   </form>
   <div id="privacy-withdraw-status" class="muted"></div>

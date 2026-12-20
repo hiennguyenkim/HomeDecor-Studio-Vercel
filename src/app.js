@@ -39,6 +39,7 @@ function createApp({
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'"],
+          fontSrc: ["'self'"],
           imgSrc: ["'self'", 'data:'],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
@@ -71,7 +72,7 @@ function createApp({
 
   const staticRoot = path.join(__dirname, 'public');
   const assetVersionHash = crypto.createHash('sha256');
-  for (const rel of ['css/studio.css', 'js/app.js', 'js/studio.js']) {
+  for (const rel of ['css/fonts.css', 'css/studio.css', 'js/app.js', 'js/fusion.js', 'js/studio.js']) {
     const abs = path.join(staticRoot, rel);
     if (fs.existsSync(abs)) {
       assetVersionHash.update(rel);

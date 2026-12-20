@@ -1,4 +1,30 @@
 <%- include('partials/header', { title, cartCount }) %>
+<%
+  const cartSymMap = {
+    sofa: { id: 'hds-sym-sofa', vb: '0 0 300 150' },
+    chair: { id: 'hds-sym-chair', vb: '0 0 200 170' },
+    coffee_table: { id: 'hds-sym-coffee_table', vb: '0 0 240 120' },
+    lamp: { id: 'hds-sym-lamp', vb: '0 0 100 220' },
+    tv_shelf: { id: 'hds-sym-tv_shelf', vb: '0 0 280 120' },
+    bed: { id: 'hds-sym-bed', vb: '0 0 280 170' },
+    nightstand: { id: 'hds-sym-nightstand', vb: '0 0 140 140' },
+    wardrobe: { id: 'hds-sym-wardrobe', vb: '0 0 200 220' },
+    vanity: { id: 'hds-sym-vanity', vb: '0 0 200 180' },
+    mattress: { id: 'hds-sym-mattress', vb: '0 0 260 110' },
+    dining_table: { id: 'hds-sym-dining_table', vb: '0 0 260 140' },
+    kitchen_shelf: { id: 'hds-sym-kitchen_shelf', vb: '0 0 180 210' },
+    wine_cabinet: { id: 'hds-sym-wine_cabinet', vb: '0 0 170 220' },
+    rug: { id: 'hds-sym-rug', vb: '0 0 260 110' },
+    plant: { id: 'hds-sym-plant', vb: '0 0 130 220' },
+    mirror: { id: 'hds-sym-mirror', vb: '0 0 140 220' },
+  };
+%>
+
+<div class="stepper" aria-label="Tiến trình đặt hàng">
+  <span class="stepper-item active"><span class="stepper-num">1</span>Giỏ hàng</span>
+  <span class="stepper-item"><span class="stepper-num">2</span>Giao hàng &amp; Thanh toán</span>
+  <span class="stepper-item"><span class="stepper-num">3</span>Xác nhận đơn</span>
+</div>
 
 <h1>Giỏ hàng của bạn</h1>
 
@@ -7,23 +33,23 @@
 <% } %>
 
 <% if (cart.items.length === 0) { %>
-  <div class="card">
-    <p class="lead">Giỏ hàng hiện đang trống.</p>
+  <div class="card card-stone">
+    <h3>Giỏ hàng hiện đang trống</h3>
+    <p class="muted">Khám phá bộ sưu tập nội thất tối giản hoặc phối thử không gian của bạn trong Studio 2.5D.</p>
     <div class="card-actions">
       <a class="btn btn-primary" href="/catalog">Khám phá sản phẩm</a>
-      <a class="btn btn-secondary" href="/combos">Xem Curated Combos</a>
-      <a class="btn btn-sage" href="/studio">Phối phòng 2.5D</a>
+      <a class="btn btn-secondary" href="/combos">Xem Combo phối sẵn</a>
+      <a class="btn btn-secondary" href="/studio">Mở Studio 2.5D</a>
     </div>
   </div>
 <% } else { %>
   <% if (cart.comboInstances.length > 0) { %>
-    <section class="card">
+    <section class="card card-stone">
       <h3>Các gói Combo đang áp dụng chiết khấu</h3>
       <% cart.comboInstances.forEach(function(ci) { %>
         <div class="placed-row">
           <div>
             <strong><%= ci.comboName %></strong>
-            <span class="muted mono"> (Instance: <%= ci.comboInstanceId.slice(0, 8) %>)</span>
             <span class="badge badge-sage">Giảm <%= ci.discountFormatted %></span>
           </div>
           <button
@@ -31,9 +57,7 @@
             class="btn btn-danger btn-sm"
             data-action="cart-remove-combo"
             data-combo-instance-id="<%= ci.comboInstanceId %>"
-          >
-            Xóa cả bộ Combo
-          </button>
+          >Xóa cả bộ Combo</button>
         </div>
       <% }) %>
     </section>
@@ -47,79 +71,87 @@
           <th>Phân loại</th>
           <th>Đơn giá</th>
           <th>Số lượng</th>
-          <th>Giảm Combo</th>
+          <th>Giảm giá</th>
           <th>Thành tiền</th>
           <th>Thao tác</th>
         </tr>
       </thead>
       <tbody>
         <% cart.items.forEach(function(item) { %>
+          <% const itemSym = cartSymMap[item.productType] || cartSymMap.sofa; %>
           <tr>
             <td>
-              <a href="/products/<%= encodeURIComponent(item.productId) %>"><strong><%= item.productName %></strong></a>
-              <div class="muted mono"><%= item.sku %> · Tồn kho: <%= item.stockQuantity %></div>
+              <div class="media-row">
+                <span class="thumb-mini" aria-hidden="true">
+                  <svg viewBox="<%= itemSym.vb %>"><use href="#<%= itemSym.id %>"/></svg>
+                </span>
+                <div>
+                  <a href="/products/<%= encodeURIComponent(item.productId) %>"><strong><%= item.productName %></strong></a>
+                  <div class="muted mono"><%= item.sku %> · Tồn <%= item.stockQuantity %></div>
+                </div>
+              </div>
             </td>
             <td>
               <% if (item.comboInstanceId) { %>
-                <span class="badge badge-dark"><%= item.comboId %></span>
+                <span class="badge badge-dark nowrap"><%= item.comboId %></span>
               <% } else { %>
-                <span class="badge">Mua lẻ</span>
+                <span class="badge nowrap">Mua lẻ</span>
               <% } %>
             </td>
-            <td><%= item.unitPriceFormatted %></td>
+            <td class="price-nowrap"><%= item.unitPriceFormatted %></td>
             <td>
               <% if (item.comboInstanceId) { %>
                 <strong><%= item.quantity %></strong>
-                <div class="muted">Cố định theo bộ</div>
+                <div class="muted nowrap">Theo bộ</div>
               <% } else { %>
-                <div class="header-actions">
+                <div class="cart-qty-control">
+                  <div class="cart-qty-stepper">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      data-action="cart-qty"
+                      data-item-id="<%= item.cartItemId %>"
+                      data-mode="decrease"
+                      aria-label="Giảm số lượng"
+                    >-</button>
+                    <input
+                      id="cart-qty-<%= item.cartItemId %>"
+                      name="qty_<%= item.cartItemId %>"
+                      type="number"
+                      class="input qty-direct-input"
+                      min="1"
+                      max="<%= Math.max(1, item.stockQuantity) %>"
+                      value="<%= item.quantity %>"
+                      data-qty-item-id="<%= item.cartItemId %>"
+                      aria-label="Số lượng <%= item.productName %>"
+                    >
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      data-action="cart-qty"
+                      data-item-id="<%= item.cartItemId %>"
+                      data-mode="increase"
+                      aria-label="Tăng số lượng"
+                    >+</button>
+                  </div>
                   <button
                     type="button"
-                    class="btn btn-secondary btn-sm"
-                    data-action="cart-qty"
-                    data-item-id="<%= item.cartItemId %>"
-                    data-mode="decrease"
-                    aria-label="Giảm số lượng"
-                  >-</button>
-                  <input
-                    id="cart-qty-<%= item.cartItemId %>"
-                    name="qty_<%= item.cartItemId %>"
-                    type="number"
-                    class="input qty-direct-input"
-                    min="1"
-                    max="<%= Math.max(1, item.stockQuantity) %>"
-                    value="<%= item.quantity %>"
-                    data-qty-item-id="<%= item.cartItemId %>"
-                    aria-label="Số lượng <%= item.productName %>"
-                  >
-                  <button
-                    type="button"
-                    class="btn btn-secondary btn-sm"
-                    data-action="cart-qty"
-                    data-item-id="<%= item.cartItemId %>"
-                    data-mode="increase"
-                    aria-label="Tăng số lượng"
-                  >+</button>
-                  <button
-                    type="button"
-                    class="btn btn-secondary btn-sm"
+                    class="btn btn-secondary btn-xs nowrap"
                     data-action="cart-qty-set"
                     data-item-id="<%= item.cartItemId %>"
                   >Cập nhật</button>
                 </div>
               <% } %>
             </td>
-            <td><%= item.discountAllocatedVnd !== '0' ? '-' + item.discountAllocatedFormatted : '0 ₫' %></td>
-            <td><strong><%= item.finalLineTotalFormatted %></strong></td>
+            <td class="price-nowrap"><%= item.discountAllocatedVnd !== '0' ? '-' + item.discountAllocatedFormatted : '0 ₫' %></td>
+            <td class="price-nowrap"><strong><%= item.finalLineTotalFormatted %></strong></td>
             <td>
               <button
                 type="button"
-                class="btn btn-danger btn-sm"
+                class="btn btn-danger btn-sm nowrap"
                 data-action="cart-remove-item"
                 data-item-id="<%= item.cartItemId %>"
-              >
-                <%= item.comboInstanceId ? 'Tách & xóa món' : 'Xóa' %>
-              </button>
+              ><%= item.comboInstanceId ? 'Tách & xóa' : 'Xóa' %></button>
             </td>
           </tr>
         <% }) %>
@@ -128,17 +160,37 @@
   </section>
 
   <section class="section grid-2">
-    <div class="card">
-      <h3>Cam kết tính giá &amp; tồn kho</h3>
+    <div class="card card-stone">
+      <h3>Ưu đãi &amp; Vận chuyển</h3>
       <p class="muted">
-        Mọi phép tính sử dụng số nguyên VND (BIGINT). Tồn kho sẽ được khóa hàng theo thứ tự SKU tăng dần và khấu trừ có điều kiện trong giao dịch nguyên tử khi bạn bấm Đặt hàng.
+        Giá và chiết khấu tính chính xác đến từng đồng VND. <strong>Miễn phí giao lắp nội thành TP.HCM / Hà Nội</strong>; các tỉnh khác tính phí tự động tại trang thanh toán.
       </p>
+      <% if (typeof activeCoupons !== 'undefined' && activeCoupons && activeCoupons.length > 0) { %>
+        <div class="voucher-hints">
+          <small class="eyebrow">Mã giảm giá đang mở (Demo)</small>
+          <div class="voucher-list">
+            <% activeCoupons.forEach(function(cp) { %>
+              <div class="voucher-pill-row">
+                <span class="badge badge-dark mono nowrap"><%= cp.code %></span>
+                <span class="muted"><%= cp.title %> (tối thiểu <%= cp.minOrderFormatted %>)</span>
+                <button type="button" class="btn btn-secondary btn-xs nowrap" data-copy-text="<%= cp.code %>" data-copy-label="mã giảm giá <%= cp.code %>">Sao chép</button>
+              </div>
+            <% }) %>
+          </div>
+        </div>
+      <% } %>
     </div>
     <div class="card">
       <h3>Tổng kết đơn hàng</h3>
-      <div class="card-meta-row"><span>Tạm tính:</span><strong><%= cart.subtotalFormatted %></strong></div>
-      <div class="card-meta-row"><span>Chiết khấu Combo:</span><strong class="badge badge-sage">-<%= cart.discountFormatted %></strong></div>
-      <div class="card-meta-row"><span>Tổng thanh toán:</span><span class="price-text"><%= cart.finalTotalFormatted %></span></div>
+      <div class="f-spec">
+        <div><span>Tạm tính</span><strong class="price-nowrap"><%= cart.subtotalFormatted %></strong></div>
+        <div><span>Chiết khấu Combo</span><strong class="badge price-nowrap <%= cart.discountVnd !== '0' ? 'badge-sage' : '' %>"><%= cart.discountVnd !== '0' ? '-' + cart.discountFormatted : '0 ₫' %></strong></div>
+        <div><span>Giao lắp nội thành</span><span>Miễn phí</span></div>
+      </div>
+      <div class="card-meta-row">
+        <span>Tổng thanh toán</span>
+        <span class="price-lg price-nowrap"><%= cart.finalTotalFormatted %></span>
+      </div>
       <div class="card-actions">
         <a class="btn btn-primary" href="/checkout">Tiến hành thanh toán →</a>
         <a class="btn btn-secondary" href="/catalog">Tiếp tục mua sắm</a>

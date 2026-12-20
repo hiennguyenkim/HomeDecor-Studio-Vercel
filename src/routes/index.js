@@ -58,6 +58,7 @@ function createRouter({ healthController, apiController, webController, config, 
   router.get('/', webController.renderHome);
   router.get('/catalog', webController.renderCatalog);
   router.get('/products/:id', webController.renderProductDetail);
+  router.get('/san-pham/:slug', webController.renderProductDetailBySlug);
   router.get('/combos', webController.renderCombos);
   router.get('/studio', webController.renderStudio);
 
@@ -105,6 +106,10 @@ function createRouter({ healthController, apiController, webController, config, 
   router.get('/api/v1/categories', apiController.listCategories);
   router.get('/api/v1/products', apiController.searchProducts);
   router.get('/api/v1/products/:id', apiController.getProduct);
+  router.get('/api/v1/products/:id/reviews', apiController.listProductReviews);
+  router.post('/api/v1/products/:id/reviews', requireAuth, apiController.createProductReview);
+  router.get('/api/v1/coupons/active', apiController.listActiveCoupons);
+  router.get('/api/v1/checkout/quote', requireAuth, apiController.quoteCheckout);
   router.get('/api/v1/combos', apiController.listCombos);
   router.get('/api/v1/assets/readiness', apiController.getAssetReadiness);
 
@@ -182,6 +187,9 @@ function createRouter({ healthController, apiController, webController, config, 
   );
   router.post('/api/v1/admin/reconciliation/:orderId/resolve', requireAdmin, apiController.adminResolveReconciliation);
   router.post('/api/v1/admin/studio/purge-expired-uploads', requireAdmin, apiController.adminPurgeExpiredRoomUploads);
+  router.get('/api/v1/admin/coupons', requireAdmin, apiController.adminListCoupons);
+  router.post('/api/v1/admin/coupons', requireAdmin, apiController.adminCreateCoupon);
+  router.patch('/api/v1/admin/coupons/:code', requireAdmin, apiController.adminToggleCoupon);
 
   return router;
 }

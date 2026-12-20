@@ -350,8 +350,9 @@ describe('09 — HDS-FINAL-03 (Catalog Filters, Admin Products/Categories/Custom
     // /sitemap.xml includes active products and excludes soft-deleted p-99 + all private paths
     const sitemap = await anon.request('/sitemap.xml', { headers: { Accept: 'application/xml' } });
     assert.equal(sitemap.status, 200);
-    assert.match(sitemap.text, /<loc>http:\/\/127\.0\.0\.1:\d+\/products\/p-01<\/loc>/);
+    assert.match(sitemap.text, /<loc>http:\/\/127\.0\.0\.1:\d+\/san-pham\/sofa-vai-bac-au-oslo-3-cho<\/loc>/);
     assert.equal(sitemap.text.includes('/products/p-99'), false, 'Soft-deleted SKU must not appear in sitemap');
+    assert.equal(sitemap.text.includes('den-cam-tay-an-mem'), false, 'Soft-deleted SKU slug must not appear in sitemap');
     for (const forbidden of ['/admin', '/account', '/orders', '/cart', '/checkout', '/auth', '/tra-cuu-don-hang', '/payos', '/api/']) {
       assert.equal(sitemap.text.includes(forbidden), false, `Private path leaked into sitemap: ${forbidden}`);
     }

@@ -9,7 +9,7 @@
   },
   "rewrites": [
     {
-      "source": "/((?!css/|js/|vendor/|favicon\\.svg).*)",
+      "source": "/((?!css/|js/|fonts/|vendor/|favicon\\.svg|og-homedecor\\.svg).*)",
       "destination": "/api/index.js"
     }
   ]

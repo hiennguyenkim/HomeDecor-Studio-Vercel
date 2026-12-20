@@ -6,29 +6,30 @@
   data-studio-renderer="fabric-7.4.0"
   data-private-upload-enabled="<%= presets.privateRoomUploadEnabled ? 'true' : 'false' %>"
   data-preload-combo="<%= typeof preloadComboId !== 'undefined' && preloadComboId ? preloadComboId : '' %>"
+  data-preload-product="<%= typeof preloadProductId !== 'undefined' && preloadProductId ? preloadProductId : '' %>"
 >
   <div class="section-head">
     <div>
-      <h1>Preview Your Space — 2.5D Studio (Fabric.js 7.4.0)</h1>
-      <p class="lead">
-        Kéo thả, thay đổi tỷ lệ, xoay và xếp lớp nội thất đúng tỷ lệ thực (<span class="mono">pxPerCm = viewportWidth / roomWidthCm</span>),
-        tự động lưu nháp mỗi 30 giây, lưu/cập nhật bản phối preset (<span class="mono">WP-GREEN-05B</span>) và chuyển sản phẩm thương mại sang giỏ hàng.
-      </p>
+      <small class="eyebrow">Preview Your Space · 2.5D</small>
+      <h1>Phòng thử bố cục nội thất</h1>
+      <p class="lead">Kéo thả, xoay, thay đổi tỷ lệ đúng kích thước từng centimet, lưu lại thiết kế và chuyển sản phẩm thẳng sang giỏ hàng.</p>
     </div>
-    <span class="badge badge-amber">Renderer: Fabric.js 7.4.0 · AI Vision: TẮT (ADR-PROD-06) · ODG-06: 0/47 Placeholder</span>
-  </div>
-
-  <div class="alert alert-info">
-    <strong>Miễn trừ trách nhiệm ước lượng (±15% — FR-C8.3):</strong>
-    Mô phỏng 2.5D chỉ mang tính tham khảo bố cục theo tỷ lệ tường; sai số phối cảnh thực tế khoảng ±15%. Vui lòng kiểm tra kích thước thực tế trước khi đặt hàng.
+    <span class="badge badge-amber">Ước lượng bố cục ±15% · AI Vision: TẮT</span>
   </div>
 
   <div class="studio-layout">
     <aside class="studio-sidebar">
-      <section class="card">
-        <h3>1. Chọn không gian &amp; kích thước</h3>
+      <div class="tab-bar" role="tablist" aria-label="Bảng công cụ Studio" data-tab-group="studio" data-tab-initial="studio-tab-products">
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="studio-tab-room">Phòng</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="studio-tab-presets">Vật mẫu</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab-target="studio-tab-products">Sản phẩm</button>
+        <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="studio-tab-upload">Ảnh</button>
+      </div>
+
+      <section id="studio-tab-room" class="card hidden" data-tab-panel="studio">
+        <h3>Không gian &amp; kích thước tường</h3>
         <div class="field">
-          <label for="studio-room-select">Phòng mẫu (Preset-Only Draft)</label>
+          <label for="studio-room-select">Chọn phòng mẫu</label>
           <select id="studio-room-select" class="select">
             <% presets.rooms.forEach(function(rm) { %>
               <option value="<%= rm.id %>" data-width-cm="<%= rm.defaultWidthCm %>">
@@ -43,15 +44,15 @@
         </div>
       </section>
 
-      <section class="card">
-        <h3>2. Vật thể mẫu tham chiếu (Preset 0 VND)</h3>
-        <p class="muted">Các vật thể tham chiếu (độ mờ 70%) tự động bị loại bỏ 100% khi chuyển sang giỏ hàng.</p>
+      <section id="studio-tab-presets" class="card hidden" data-tab-panel="studio">
+        <h3>Vật thể tham chiếu (0 đ)</h3>
+        <p class="muted">Các vật mẫu (cửa, cửa sổ, TV, cây) không được đưa vào giỏ hàng khi đặt mua.</p>
         <div class="palette-list">
           <% presets.presetObjects.forEach(function(po) { %>
             <div class="palette-item">
               <div>
                 <strong><%= po.name %></strong>
-                <div class="muted mono"><%= po.code %> · <%= po.widthCm %>×<%= po.heightCm %>cm</div>
+                <div class="muted mono"><%= po.widthCm %>×<%= po.heightCm %> cm</div>
               </div>
               <button
                 type="button"
@@ -61,45 +62,42 @@
                 data-label="<%= po.name %>"
                 data-width-cm="<%= po.widthCm %>"
                 data-height-cm="<%= po.heightCm %>"
-              >
-                + Đặt
-              </button>
+              >+ Đặt</button>
             </div>
           <% }) %>
         </div>
       </section>
 
-      <section class="card">
-        <h3>3. Sản phẩm thương mại (<%= products.length %> SKU)</h3>
+      <section id="studio-tab-products" class="card" data-tab-panel="studio">
+        <h3>Sản phẩm (<%= products.length %> SKU)</h3>
         <div class="palette-list">
           <% products.forEach(function(p) { %>
             <div class="palette-item">
               <div>
                 <strong><%= p.name %></strong>
-                <div class="muted mono"><%= p.lengthCm %>×<%= p.heightCm %>cm · <%= p.priceFormatted %></div>
+                <div class="muted mono"><%= p.lengthCm %>×<%= p.heightCm %> cm · <span class="price-nowrap"><%= p.priceFormatted %></span></div>
               </div>
               <button
                 type="button"
-                class="btn btn-secondary btn-sm"
+                class="btn btn-primary btn-sm"
                 data-studio-add-product="1"
                 data-product-id="<%= p.id %>"
+                data-product-type="<%= p.productType %>"
                 data-label="<%= p.name %>"
                 data-width-cm="<%= p.lengthCm %>"
                 data-height-cm="<%= p.heightCm %>"
-              >
-                + Thêm
-              </button>
+                data-depth-cm="<%= p.depthCm %>"
+              >+ Thêm</button>
             </div>
           <% }) %>
         </div>
       </section>
 
-      <section class="card">
-        <h3>4. Ảnh phòng tải lên (ADR-LOCK-06 / ADR-04)</h3>
+      <section id="studio-tab-upload" class="card hidden" data-tab-panel="studio">
+        <h3>Ảnh phòng của bạn</h3>
         <p class="muted">
-          Xác thực magic bytes JPEG/PNG/WebP tối đa 5,000,000 bytes, hiển thị nền cục bộ trên canvas và <strong>KHÔNG</strong> lưu vào bản phối preset hay gửi AI Cloud.
-          Lưu trữ tệp riêng tư trên máy chủ hiện ở trạng thái:
-          <span class="mono"><%= presets.privateRoomUploadEnabled ? 'FEATURE_GATE_OPEN' : 'LOCKED_PENDING_P1_02_LEGAL' %></span>.
+          Hỗ trợ JPEG/PNG/WebP tối đa 5 MB. Ảnh chỉ dùng làm nền cục bộ trên trình duyệt, không lưu vào bản phối đám mây.
+          Lưu trữ riêng tư máy chủ: <span class="mono"><%= presets.privateRoomUploadEnabled ? 'OPEN' : 'OFF (Chờ duyệt Pháp lý)' %></span>.
         </p>
         <input id="studio-upload-input" class="input" type="file" accept="image/jpeg,image/png,image/webp">
         <div class="header-actions">
@@ -111,11 +109,11 @@
 
     <section class="studio-stage-card">
       <div class="studio-toolbar">
-        <span id="studio-scale-meta" class="mono muted">Đang khởi tạo Fabric.js 7.4.0...</span>
+        <span id="studio-scale-meta" class="mono muted">Đang khởi tạo bàn vẽ 2.5D...</span>
         <div class="header-actions">
-          <button id="studio-restore-autosave" type="button" class="btn btn-secondary btn-sm hidden">Khôi phục bản lưu tự động</button>
+          <button id="studio-restore-autosave" type="button" class="btn btn-secondary btn-sm hidden">Khôi phục bản lưu tạm</button>
           <button id="studio-clear-btn" type="button" class="btn btn-secondary btn-sm">Xóa canvas</button>
-          <button id="studio-handoff-btn" type="button" class="btn btn-primary btn-sm">Chuyển SP thương mại vào giỏ</button>
+          <button id="studio-handoff-btn" type="button" class="btn btn-primary btn-sm">Chuyển SP vào giỏ</button>
         </div>
       </div>
 
@@ -126,48 +124,41 @@
         <button id="studio-scale-up" type="button" class="btn btn-secondary btn-sm">Phóng to</button>
         <button id="studio-layer-up" type="button" class="btn btn-secondary btn-sm">Lên lớp</button>
         <button id="studio-layer-down" type="button" class="btn btn-secondary btn-sm">Xuống lớp</button>
-        <button id="studio-remove-selected" type="button" class="btn btn-danger btn-sm">Xóa vật thể chọn</button>
-        <span id="studio-autosave-status" class="muted mono">Autosave 30s sẵn sàng</span>
+        <button id="studio-remove-selected" type="button" class="btn btn-danger btn-sm">Xóa món chọn</button>
+        <span id="studio-autosave-status" class="muted mono">Autosave 30s</span>
       </div>
 
       <div id="studio-canvas-wrap" class="studio-canvas-wrap" tabindex="0" aria-label="Khung canvas Fabric.js 2.5D — nhấn phím mũi tên để di chuyển, R để xoay, [ hoặc ] để đổi lớp, Delete để xóa">
         <canvas id="studio-canvas" class="studio-canvas" width="840" height="500" aria-label="Bàn vẽ bố trí nội thất 2.5D"></canvas>
       </div>
-      <p class="muted">Hỗ trợ bàn phím khi chọn khung canvas: Mũi tên di chuyển (Shift + Mũi tên di chuyển nhanh), <span class="mono">R</span> xoay +15°, <span class="mono">[</span> / <span class="mono">]</span> đổi thứ tự lớp, <span class="mono">+</span> / <span class="mono">-</span> phóng to/thu nhỏ, <span class="mono">Delete</span> xóa.</p>
+      <p class="muted">Phím tắt: Mũi tên di chuyển · <span class="mono">R</span> xoay · <span class="mono">[</span>/<span class="mono">]</span> đổi lớp · <span class="mono">+</span>/<span class="mono">-</span> phóng thu · <span class="mono">Delete</span> xóa.</p>
 
       <div class="section">
-        <h3>Lưu / Cập nhật bản phối phòng (Preset Draft Whitelist)</h3>
-        <p class="muted">
-          Hợp đồng lưu trữ <span class="mono">draftJson schemaVersion: 2</span> (tương thích đọc <span class="mono">v1</span>):
-          lưu <span class="mono">roomPresetId</span>, <span class="mono">roomWidthCm</span>,
-          <span class="mono">xRatio</span>, <span class="mono">yRatio</span>, <span class="mono">widthCm</span>, <span class="mono">heightCm</span>,
-          <span class="mono">rotationDeg</span> (<span class="mono">0 ≤ x &lt; 360</span>, tối đa 2 chữ số thập phân),
-          <span class="mono">zIndex</span> (<span class="mono">0..n-1</span> liên tục, nền phòng luôn ở dưới cùng)
-          và <span class="mono">productId</span>/<span class="mono">presetObjectCode</span>; không lưu PII/ảnh upload.
-        </p>
+        <h3>Lưu bản phối của bạn</h3>
+        <p class="muted">Định dạng lưu trữ <span class="mono">draftJson schemaVersion: 2</span> (tương thích bản cũ v1), không lưu PII hay ảnh tải lên.</p>
         <p id="studio-editing-indicator" class="muted hidden"></p>
         <div class="form-grid studio-draft-form-grid">
           <div class="field">
             <label for="studio-draft-name">Tên bản phối</label>
-            <input id="studio-draft-name" class="input" type="text" placeholder="Ví dụ: Phòng khách Nordic 4.2m" maxlength="120">
+            <input id="studio-draft-name" class="input" type="text" placeholder="Ví dụ: Phòng khách Oslo 4.2m" maxlength="120">
           </div>
           <div class="header-actions studio-draft-actions">
-            <button id="studio-save-draft" type="button" class="btn btn-sage">Lưu bản phối mới</button>
-            <button id="studio-update-draft" type="button" class="btn btn-primary hidden">Cập nhật bản phối (PUT)</button>
-            <button id="studio-cancel-edit" type="button" class="btn btn-secondary btn-sm hidden">Hủy chế độ sửa</button>
+            <button id="studio-save-draft" type="button" class="btn btn-primary">Lưu bản phối mới</button>
+            <button id="studio-update-draft" type="button" class="btn btn-sage hidden">Cập nhật bản phối</button>
+            <button id="studio-cancel-edit" type="button" class="btn btn-secondary btn-sm hidden">Hủy sửa</button>
           </div>
         </div>
       </div>
 
       <div class="section">
-        <h3>Vật thể đang đặt trên canvas</h3>
+        <h3>Vật thể đang đặt</h3>
         <div id="studio-placed-list" class="placed-list"></div>
       </div>
 
       <div class="section" id="studio-drafts-list">
-        <h3>Bản phối đã lưu của bạn (<%= drafts.length %>)</h3>
+        <h3>Bản phối đã lưu (<%= drafts.length %>)</h3>
         <% if (!currentUser) { %>
-          <div class="alert alert-info">Hãy <a href="/auth/login">đăng nhập</a> để lưu, cập nhật và nạp lại các bản phối phòng cá nhân.</div>
+          <div class="alert alert-info">Hãy <a href="/auth/login">đăng nhập</a> để lưu và nạp lại bản phối phòng cá nhân.</div>
         <% } else if (drafts.length === 0) { %>
           <p class="muted">Bạn chưa lưu bản phối nào.</p>
         <% } else { %>
@@ -176,7 +167,7 @@
               <div class="placed-row">
                 <div>
                   <strong><%= dr.name %></strong>
-                  <span class="muted mono"> · <%= dr.roomPresetId %> · <%= dr.roomWidthCm %>cm · <%= dr.draftJson.items.length %> vật thể</span>
+                  <span class="muted mono"> · <%= dr.roomPresetId %> · <%= dr.roomWidthCm %>cm · <%= dr.draftJson.items.length %> món</span>
                 </div>
                 <div class="header-actions">
                   <button
@@ -185,16 +176,12 @@
                     data-load-draft-id="<%= dr.id %>"
                     data-load-draft-name="<%= dr.name %>"
                     data-load-draft-json="<%= JSON.stringify(dr.draftJson) %>"
-                  >
-                    Nạp lên canvas
-                  </button>
+                  >Nạp lên canvas</button>
                   <button
                     type="button"
                     class="btn btn-danger btn-sm"
                     data-delete-draft-id="<%= dr.id %>"
-                  >
-                    Xóa
-                  </button>
+                  >Xóa</button>
                 </div>
               </div>
             <% }) %>

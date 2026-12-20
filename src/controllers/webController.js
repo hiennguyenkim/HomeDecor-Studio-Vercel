@@ -1,6 +1,52 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { renderQrSvg } = require('../domain/simpleQrSvg');
+
+function sanitizeRelativeNextUrl(raw) {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s || s.length > 200) return '';
+  if (!s.startsWith('/') || s.startsWith('//') || s.includes('\\') || /[\r\n]/.test(s)) return '';
+  if (s.startsWith('/auth/')) return '';
+  return s;
+}
+
+function formatViDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const pick = (type) => (parts.find((p) => p.type === type) || {}).value || '';
+  return `${pick('day')}/${pick('month')}/${pick('year')} ${pick('hour')}:${pick('minute')}`;
+}
+
+function localizeCheckoutError(err) {
+  const raw = String((err && (err.publicMessage || err.message)) || '');
+  if (/phone number must be a valid 10-digit/i.test(raw)) {
+    return 'Số điện thoại phải gồm 10 chữ số Việt Nam bắt đầu bằng 03, 05, 07, 08 hoặc 09.';
+  }
+  if (/recipientname|recipient name/i.test(raw)) {
+    return 'Vui lòng nhập họ tên người nhận hợp lệ (tối thiểu 2 ký tự).';
+  }
+  if (/address/i.test(raw) && /too small|minimum|character|length/i.test(raw)) {
+    return 'Vui lòng nhập địa chỉ nhận hàng chi tiết hơn (tối thiểu 5 ký tự).';
+  }
+  if (/province/i.test(raw)) {
+    return 'Vui lòng nhập Tỉnh / Thành phố hợp lệ.';
+  }
+  if (/insufficient stock|out of stock/i.test(raw)) {
+    return 'Sản phẩm trong giỏ hiện không đủ tồn kho. Vui lòng cập nhật số lượng.';
+  }
+  return raw || 'Không thể hoàn tất đơn hàng.';
+}
 
 const CUSTOMER_ALLOWED_AUDIT_METADATA_KEYS = Object.freeze([
   'orderCode',
@@ -61,7 +107,7 @@ function resolvePublicOrigin(req, config) {
   return `http://127.0.0.1:${port}`;
 }
 
-function buildSeo(req, config, { description, robots = 'index, follow', ogType = 'website', canonicalPath = null }) {
+function buildSeo(req, config, { description, robots = 'index, follow', ogType = 'website', canonicalPath = null, ogImagePath = '/og-homedecor.svg' }) {
   const origin = resolvePublicOrigin(req, config);
   const pathPart = canonicalPath || req.path || '/';
   return {
@@ -69,6 +115,7 @@ function buildSeo(req, config, { description, robots = 'index, follow', ogType =
     robots,
     ogType,
     canonicalUrl: `${origin}${pathPart}`,
+    ogImage: `${origin}${ogImagePath}`,
   };
 }
 
@@ -79,9 +126,63 @@ function createWebController({
   checkoutAndOrderService,
   previewStudioService,
   adminService,
+  commerceExtrasService = null,
   authService,
   config,
 }) {
+  function attachReviewSummaries(items) {
+    if (!commerceExtrasService || !Array.isArray(items)) return items;
+    const summaryMap = commerceExtrasService.getReviewSummariesMap();
+    return items.map((item) => ({
+      ...item,
+      reviewSummary: summaryMap[item.id] || null,
+    }));
+  }
+
+  async function renderProductDetailCore(req, res, next, productId, canonicalMode = 'slug') {
+    try {
+      const [product, cartCount] = await Promise.all([
+        catalogService.getProductById(productId),
+        loadCartCount(req),
+      ]);
+      const relatedPage = await catalogService.searchProducts({
+        categoryId: product.categoryId,
+        page: 1,
+        pageSize: 8,
+      });
+      const relatedProducts = attachReviewSummaries(
+        (relatedPage.items || []).filter((item) => item.id !== product.id).slice(0, 4)
+      );
+      const defaultFit = previewStudioService.runWallFitCheck({
+        productLengthCm: product.lengthCm,
+        productDepthCm: product.depthCm,
+        room: { preset: 'STANDARD_2BR' },
+      });
+      const reviewsData = commerceExtrasService
+        ? commerceExtrasService.listProductReviews(product.id)
+        : { reviews: [], stats: { count: 0, averageRating: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } } };
+      return res.status(200).render('product_detail', {
+        title: `${product.name} — HomeDecor Studio`,
+        seo: buildSeo(req, config, {
+          description: `${product.name} (${product.lengthCm}×${product.depthCm}×${product.heightCm}cm, ${product.material}) — ${product.priceFormatted}. Kiểm tra độ vừa tường trực tuyến.`,
+          ogType: 'product',
+          canonicalPath:
+            canonicalMode === 'id'
+              ? `/products/${encodeURIComponent(product.id)}`
+              : `/san-pham/${encodeURIComponent(product.slug || product.id)}`,
+        }),
+        product,
+        relatedProducts,
+        defaultFit,
+        reviewsData,
+        formatViDateTime,
+        roomPresets: previewStudioService.getStudioPresets().wallFitRoomPresets,
+        cartCount,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
   async function loadCartCount(req) {
     if (!req.user) return 0;
     const summary = await cartService.buildCartSummary(req.user.id);
@@ -93,19 +194,26 @@ function createWebController({
       try {
         const [categories, catalogPage, comboData, assetSummary, cartCount] = await Promise.all([
           catalogService.listCategories(),
-          catalogService.searchProducts({ page: 1, pageSize: 8 }),
+          catalogService.searchProducts({ page: 1, pageSize: 20 }),
           catalogService.listCuratedCombos(),
           catalogService.getAssetReadinessSummary(),
           loadCartCount(req),
         ]);
+        const enrichedItems = attachReviewSummaries(catalogPage.items || []);
+        const byId = new Map(enrichedItems.map((item) => [item.id, item]));
+        const bentoIds = ['p-01', 'p-06', 'p-04', 'p-18'];
+        const bentoProducts = bentoIds.map((id) => byId.get(id)).filter(Boolean);
         return res.status(200).render('home', {
-          title: 'HomeDecor Studio — Nội Thất & Preview Your Space',
+          title: 'HomeDecor Studio — Nội Thất Cho Cuộc Sống Chậm',
           seo: buildSeo(req, config, {
             description: 'Khám phá nội thất phong cách Bắc Âu, Tối giản, Hiện đại kèm công cụ bố trí phòng Preview Your Space 2.5D tại HomeDecor Studio.',
             canonicalPath: '/',
           }),
+          bodyClass: 'page-home',
           categories,
-          featuredProducts: catalogPage.items,
+          featuredProducts: enrichedItems.slice(0, 8),
+          bentoProducts: bentoProducts.length === 4 ? bentoProducts : enrichedItems.slice(0, 4),
+          osloSofa: byId.get('p-01') || enrichedItems[0] || null,
           combos: comboData.combos.slice(0, 3),
           assetSummary,
           cartCount,
@@ -132,7 +240,7 @@ function createWebController({
             canonicalPath: '/catalog',
           }),
           categories,
-          result,
+          result: { ...result, items: attachReviewSummaries(result.items || []) },
           query: req.query,
           cartCount,
         });
@@ -142,28 +250,15 @@ function createWebController({
     },
 
     async renderProductDetail(req, res, next) {
+      return renderProductDetailCore(req, res, next, req.params.id, 'id');
+    },
+
+    async renderProductDetailBySlug(req, res, next) {
       try {
-        const [product, cartCount] = await Promise.all([
-          catalogService.getProductById(req.params.id),
-          loadCartCount(req),
-        ]);
-        const defaultFit = previewStudioService.runWallFitCheck({
-          productLengthCm: product.lengthCm,
-          productDepthCm: product.depthCm,
-          room: { preset: 'STANDARD_2BR' },
-        });
-        return res.status(200).render('product_detail', {
-          title: `${product.name} — HomeDecor Studio`,
-          seo: buildSeo(req, config, {
-            description: `${product.name} (${product.lengthCm}×${product.depthCm}×${product.heightCm}cm, ${product.material}) — ${product.priceFormatted}. Kiểm tra độ vừa tường trực tuyến.`,
-            ogType: 'product',
-            canonicalPath: `/products/${encodeURIComponent(product.id)}`,
-          }),
-          product,
-          defaultFit,
-          roomPresets: previewStudioService.getStudioPresets().wallFitRoomPresets,
-          cartCount,
-        });
+        const rawSlug = String(req.params.slug || '').trim().toLowerCase();
+        const products = await repository.listProducts({ includeDeleted: false });
+        const found = products.find((p) => (p.slug && p.slug.toLowerCase() === rawSlug) || p.id.toLowerCase() === rawSlug);
+        return renderProductDetailCore(req, res, next, found ? found.id : rawSlug);
       } catch (err) {
         return next(err);
       }
@@ -203,6 +298,8 @@ function createWebController({
         const presets = previewStudioService.getStudioPresets();
         const rawCombo = typeof req.query.combo === 'string' ? req.query.combo.trim().toUpperCase() : '';
         const preloadComboId = /^COMBO-0[1-6]$/.test(rawCombo) ? rawCombo : '';
+        const rawProductId = typeof req.query.productId === 'string' ? req.query.productId.trim() : '';
+        const preloadProductId = /^[a-z0-9_-]{1,32}$/i.test(rawProductId) ? rawProductId : '';
         return res.status(200).render('studio', {
           title: 'Preview Your Space 2.5D Studio — HomeDecor Studio',
           seo: buildSeo(req, config, {
@@ -213,6 +310,7 @@ function createWebController({
           presets,
           drafts,
           preloadComboId,
+          preloadProductId,
           cartCount,
         });
       } catch (err) {
@@ -231,6 +329,7 @@ function createWebController({
             canonicalPath: '/cart',
           }),
           cart,
+          activeCoupons: commerceExtrasService ? commerceExtrasService.listActiveCouponsPublic() : [],
           cartCount: cart.totalUnits,
           flash: req.query.msg || null,
         });
@@ -253,10 +352,19 @@ function createWebController({
             canonicalPath: '/checkout',
           }),
           cart,
+          activeCoupons: commerceExtrasService ? commerceExtrasService.listActiveCouponsPublic() : [],
           cartCount: cart.totalUnits,
           idempotencyKey: `chk-${crypto.randomUUID()}`,
           payosMode: config.payments.payosMode,
           bankTransferQrEnabled: Boolean(config.features && config.features.bankTransferQr),
+          formValues: {
+            recipientName: req.user ? req.user.fullName : '',
+            phone: req.user && req.user.phone ? req.user.phone : '',
+            address: '',
+            province: '',
+            paymentMethod: 'COD',
+            couponCode: '',
+          },
           errorMessage: null,
         });
       } catch (err) {
@@ -282,11 +390,20 @@ function createWebController({
               canonicalPath: '/checkout',
             }),
             cart,
+            activeCoupons: commerceExtrasService ? commerceExtrasService.listActiveCouponsPublic() : [],
             cartCount: cart.totalUnits,
             idempotencyKey: `chk-${crypto.randomUUID()}`,
             payosMode: config.payments.payosMode,
             bankTransferQrEnabled: Boolean(config.features && config.features.bankTransferQr),
-            errorMessage: err.publicMessage || 'Không thể hoàn tất đơn hàng.',
+            formValues: {
+              recipientName: typeof req.body.recipientName === 'string' ? req.body.recipientName : '',
+              phone: typeof req.body.phone === 'string' ? req.body.phone : '',
+              address: typeof req.body.address === 'string' ? req.body.address : '',
+              province: typeof req.body.province === 'string' ? req.body.province : '',
+              paymentMethod: typeof req.body.paymentMethod === 'string' ? req.body.paymentMethod : 'COD',
+              couponCode: typeof req.body.couponCode === 'string' ? req.body.couponCode : '',
+            },
+            errorMessage: localizeCheckoutError(err),
           });
         } catch (nestedErr) {
           return next(nestedErr);
@@ -308,6 +425,7 @@ function createWebController({
             canonicalPath: '/orders',
           }),
           orders,
+          formatViDateTime,
           cartCount,
         });
       } catch (err) {
@@ -330,6 +448,10 @@ function createWebController({
               })
             : [];
         const orderTimeline = sanitizeTimelineForActor(rawTimeline, req.user);
+        const qrSvg =
+          bundle.order.paymentMethod === 'BANK_TRANSFER_QR' && bundle.payment && bundle.payment.qrCode
+            ? renderQrSvg(bundle.payment.qrCode)
+            : null;
         return res.status(200).render('order_detail', {
           title: `Đơn Hàng ${bundle.order.orderCode} — HomeDecor Studio`,
           seo: buildSeo(req, config, {
@@ -339,6 +461,8 @@ function createWebController({
           }),
           bundle,
           orderTimeline,
+          qrSvg,
+          formatViDateTime,
           cartCount,
         });
       } catch (err) {
@@ -467,6 +591,7 @@ function createWebController({
 
     async renderLogin(req, res, next) {
       try {
+        const nextUrl = sanitizeRelativeNextUrl(req.query.next);
         return res.status(200).render('login', {
           title: 'Đăng Nhập — HomeDecor Studio',
           seo: buildSeo(req, config, {
@@ -474,6 +599,7 @@ function createWebController({
             robots: 'noindex, nofollow',
             canonicalPath: '/auth/login',
           }),
+          nextUrl,
           errorMessage: null,
           cartCount: await loadCartCount(req),
         });
@@ -483,11 +609,15 @@ function createWebController({
     },
 
     async handleWebLogin(req, res, next) {
+      const nextUrl = sanitizeRelativeNextUrl(req.body.next || req.query.next);
       try {
         const user = await authService.authenticate(req.body, { correlationId: req.correlationId });
         const guestSid = req.session.sessionId;
         await req.regenerateSession({ userId: user.id });
         await cartService.mergeGuestCartOnLogin(guestSid, user.id);
+        if (nextUrl) {
+          return res.redirect(303, nextUrl);
+        }
         return res.redirect(303, user.role === 'ADMIN' ? '/admin' : '/');
       } catch (err) {
         return res.status(err.statusCode || 401).render('login', {
@@ -497,6 +627,7 @@ function createWebController({
             robots: 'noindex, nofollow',
             canonicalPath: '/auth/login',
           }),
+          nextUrl,
           errorMessage: err.publicMessage || 'Đăng nhập thất bại.',
           cartCount: 0,
         });
@@ -590,7 +721,7 @@ function createWebController({
           { path: '/dieu-khoan', priority: '0.3', changefreq: 'monthly' },
         ];
         const productEntries = products.map((p) => ({
-          path: `/products/${encodeURIComponent(p.id)}`,
+          path: `/san-pham/${encodeURIComponent(p.slug || p.id)}`,
           priority: '0.7',
           changefreq: 'weekly',
         }));
@@ -627,9 +758,11 @@ function createWebController({
             canonicalPath: '/admin',
           }),
           dashboard,
+          coupons: commerceExtrasService ? commerceExtrasService.listAllCouponsAdmin() : [],
           auditFilters,
           catalogStyles: adminService.CATALOG_STYLES,
           catalogProductTypes: adminService.CATALOG_PRODUCT_TYPES,
+          formatViDateTime,
           cartCount,
           storageDriver: config.storage.driver,
           payosMode: config.payments.payosMode,

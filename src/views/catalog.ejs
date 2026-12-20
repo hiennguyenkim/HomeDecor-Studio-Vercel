@@ -1,158 +1,170 @@
 <%- include('partials/header', { title, cartCount }) %>
 
-<h1>Danh mục nội thất HomeDecor Studio</h1>
-<p class="lead">Tìm kiếm tiếng Việt không dấu, lọc theo không gian, phong cách, chất liệu, kích thước thực (cm), loại sản phẩm và khoảng giá nguyên đồng VND.</p>
-
-<form class="card" method="get" action="/catalog">
-  <div class="form-grid">
-    <div class="field">
-      <label for="q">Từ khóa</label>
-      <input id="q" class="input" type="search" name="q" value="<%= query.q || '' %>" placeholder="Ví dụ: sofa, bàn trà, tủ...">
-    </div>
-    <div class="field">
-      <label for="categoryId">Không gian</label>
-      <select id="categoryId" class="select" name="categoryId">
-        <option value="">Tất cả không gian</option>
-        <% categories.forEach(function(c) { %>
-          <option value="<%= c.id %>" <%= query.categoryId === c.id ? 'selected' : '' %>><%= c.name %></option>
-        <% }) %>
-      </select>
-    </div>
-    <div class="field">
-      <label for="style">Phong cách</label>
-      <select id="style" class="select" name="style">
-        <option value="">Tất cả phong cách</option>
-        <% result.facets.styles.forEach(function(st) { %>
-          <option value="<%= st %>" <%= (query.style || '').toUpperCase() === st ? 'selected' : '' %>><%= st %></option>
-        <% }) %>
-      </select>
-    </div>
-    <div class="field">
-      <label for="productType">Loại sản phẩm</label>
-      <select id="productType" class="select" name="productType">
-        <option value="">Tất cả loại (16 nhóm)</option>
-        <% result.facets.productTypes.forEach(function(pt) { %>
-          <option value="<%= pt %>" <%= query.productType === pt ? 'selected' : '' %>><%= pt %></option>
-        <% }) %>
-      </select>
-    </div>
-    <div class="field">
-      <label for="material">Chất liệu</label>
-      <input id="material" class="input" type="search" name="material" list="catalog-material-options" value="<%= query.material || '' %>" placeholder="Ví dụ: Gỗ sồi, vải nỉ...">
-      <datalist id="catalog-material-options">
-        <% (result.facets.materials || []).forEach(function(mat) { %>
-          <option value="<%= mat %>"></option>
-        <% }) %>
-      </datalist>
-    </div>
-    <div class="field">
-      <label for="minLengthCm">Dài từ (cm)</label>
-      <input id="minLengthCm" class="input" type="number" min="0" max="10000" step="1" name="minLengthCm" value="<%= query.minLengthCm || '' %>" placeholder="0">
-    </div>
-    <div class="field">
-      <label for="maxLengthCm">Dài đến (cm)</label>
-      <input id="maxLengthCm" class="input" type="number" min="0" max="10000" step="1" name="maxLengthCm" value="<%= query.maxLengthCm || '' %>" placeholder="300">
-    </div>
-    <div class="field">
-      <label for="minDepthCm">Sâu từ (cm)</label>
-      <input id="minDepthCm" class="input" type="number" min="0" max="10000" step="1" name="minDepthCm" value="<%= query.minDepthCm || '' %>" placeholder="0">
-    </div>
-    <div class="field">
-      <label for="maxDepthCm">Sâu đến (cm)</label>
-      <input id="maxDepthCm" class="input" type="number" min="0" max="10000" step="1" name="maxDepthCm" value="<%= query.maxDepthCm || '' %>" placeholder="200">
-    </div>
-    <div class="field">
-      <label for="minHeightCm">Cao từ (cm)</label>
-      <input id="minHeightCm" class="input" type="number" min="0" max="10000" step="1" name="minHeightCm" value="<%= query.minHeightCm || '' %>" placeholder="0">
-    </div>
-    <div class="field">
-      <label for="maxHeightCm">Cao đến (cm)</label>
-      <input id="maxHeightCm" class="input" type="number" min="0" max="10000" step="1" name="maxHeightCm" value="<%= query.maxHeightCm || '' %>" placeholder="250">
-    </div>
-    <div class="field">
-      <label for="minPriceVnd">Giá từ (VND)</label>
-      <input id="minPriceVnd" class="input" type="number" min="0" step="100000" name="minPriceVnd" value="<%= query.minPriceVnd || '' %>" placeholder="0">
-    </div>
-    <div class="field">
-      <label for="maxPriceVnd">Giá đến (VND)</label>
-      <input id="maxPriceVnd" class="input" type="number" min="0" step="100000" name="maxPriceVnd" value="<%= query.maxPriceVnd || '' %>" placeholder="20000000">
-    </div>
-    <div class="field">
-      <label for="sort">Sắp xếp</label>
-      <select id="sort" class="select" name="sort">
-        <option value="featured" <%= (query.sort || 'featured') === 'featured' ? 'selected' : '' %>>Mặc định (SKU)</option>
-        <option value="price_asc" <%= query.sort === 'price_asc' ? 'selected' : '' %>>Giá tăng dần</option>
-        <option value="price_desc" <%= query.sort === 'price_desc' ? 'selected' : '' %>>Giá giảm dần</option>
-      </select>
-    </div>
-    <div class="field">
-      <label class="checkbox-row">
-        <input type="checkbox" name="inStockOnly" value="true" <%= (query.inStockOnly === 'true' || query.inStockOnly === '1') ? 'checked' : '' %>>
-        <span>Chỉ hiện sản phẩm còn hàng</span>
-      </label>
-    </div>
-    <div class="field">
-      <button type="submit" class="btn btn-primary">Áp dụng lọc</button>
-      <a class="btn btn-secondary btn-sm" href="/catalog">Đặt lại</a>
-    </div>
+<%
+  const PRODUCT_TYPE_VI = {
+    sofa: 'Sofa',
+    chair: 'Ghế đơn / Ghế ăn',
+    coffee_table: 'Bàn trà',
+    tv_shelf: 'Kệ tivi',
+    bed: 'Giường ngủ',
+    nightstand: 'Tủ đầu giường',
+    wardrobe: 'Tủ quần áo',
+    vanity: 'Bàn trang điểm',
+    mattress: 'Nệm',
+    dining_table: 'Bàn ăn',
+    kitchen_shelf: 'Kệ bếp',
+    wine_cabinet: 'Tủ rượu',
+    rug: 'Thảm dệt',
+    lamp: 'Đèn sàn',
+    plant: 'Cây trang trí',
+    mirror: 'Gương đứng',
+  };
+%>
+<div class="section-head compact-head">
+  <div>
+    <small class="eyebrow">Bộ sưu tập 2026</small>
+    <h1>Danh mục sản phẩm</h1>
+    <p class="lead">Tìm kiếm tiếng Việt không dấu và lọc nhanh theo không gian, phong cách, chất liệu, kích thước thực (cm) hoặc giá bán VND.</p>
   </div>
+  <span class="badge"><%= result.pagination.totalItems %> sản phẩm</span>
+</div>
+
+<div class="hero-cta-row">
+  <a class="btn <%= !query.categoryId ? 'btn-primary' : 'btn-secondary' %> btn-sm" href="/catalog">Tất cả không gian</a>
+  <% categories.forEach(function(c) { %>
+    <a class="btn <%= query.categoryId === c.id ? 'btn-primary' : 'btn-secondary' %> btn-sm" href="/catalog?categoryId=<%= encodeURIComponent(c.id) %>"><%= c.name %></a>
+  <% }) %>
+</div>
+
+<form method="get" action="/catalog">
+  <div class="catalog-toolbar">
+    <input id="q" class="input catalog-search-input" type="search" name="q" value="<%= query.q || '' %>" placeholder="Tìm sofa, bàn trà, giường gỗ sồi, đèn sàn..." aria-label="Từ khóa tìm kiếm">
+    <select id="categoryId" class="select" name="categoryId" aria-label="Lọc không gian">
+      <option value="">Mọi không gian</option>
+      <% categories.forEach(function(c) { %>
+        <option value="<%= c.id %>" <%= query.categoryId === c.id ? 'selected' : '' %>><%= c.name %></option>
+      <% }) %>
+    </select>
+    <select id="style" class="select" name="style" aria-label="Lọc phong cách">
+      <option value="">Mọi phong cách</option>
+      <% result.facets.styles.forEach(function(st) { %>
+        <option value="<%= st %>" <%= (query.style || '').toUpperCase() === st ? 'selected' : '' %>><%= st %></option>
+      <% }) %>
+    </select>
+    <select id="sort" class="select" name="sort" aria-label="Sắp xếp">
+      <option value="featured" <%= (query.sort || 'featured') === 'featured' ? 'selected' : '' %>>Mặc định (SKU)</option>
+      <option value="price_asc" <%= query.sort === 'price_asc' ? 'selected' : '' %>>Giá tăng dần</option>
+      <option value="price_desc" <%= query.sort === 'price_desc' ? 'selected' : '' %>>Giá giảm dần</option>
+    </select>
+    <button type="submit" class="btn btn-primary btn-sm">Lọc</button>
+    <a class="btn btn-secondary btn-sm" href="/catalog">Đặt lại</a>
+  </div>
+
+  <%
+    const hasAdvancedFilter = Boolean(
+      query.productType || query.material ||
+      query.minLengthCm || query.maxLengthCm ||
+      query.minDepthCm || query.maxDepthCm ||
+      query.minHeightCm || query.maxHeightCm ||
+      query.minPriceVnd || query.maxPriceVnd ||
+      query.inStockOnly
+    );
+  %>
+  <details class="filter-details" <%= hasAdvancedFilter ? 'open' : '' %>>
+    <summary>Bộ lọc nâng cao (Loại, chất liệu, kích thước cm, khoảng giá)</summary>
+    <div class="form-grid">
+      <div class="field">
+        <label for="productType">Loại sản phẩm</label>
+        <select id="productType" class="select" name="productType">
+          <option value="">Tất cả loại (16 nhóm)</option>
+          <% result.facets.productTypes.forEach(function(pt) { %>
+            <option value="<%= pt %>" <%= query.productType === pt ? 'selected' : '' %>><%= PRODUCT_TYPE_VI[pt] || pt %></option>
+          <% }) %>
+        </select>
+      </div>
+      <div class="field">
+        <label for="material">Chất liệu</label>
+        <input id="material" class="input" type="search" name="material" list="catalog-material-options" value="<%= query.material || '' %>" placeholder="Gỗ sồi, vải bố, đá ceramic...">
+        <datalist id="catalog-material-options">
+          <% (result.facets.materials || []).forEach(function(mat) { %>
+            <option value="<%= mat %>"></option>
+          <% }) %>
+        </datalist>
+      </div>
+      <div class="field">
+        <label for="minLengthCm">Dài từ (cm)</label>
+        <input id="minLengthCm" class="input" type="number" min="0" max="10000" step="1" name="minLengthCm" value="<%= query.minLengthCm || '' %>" placeholder="0">
+      </div>
+      <div class="field">
+        <label for="maxLengthCm">Dài đến (cm)</label>
+        <input id="maxLengthCm" class="input" type="number" min="0" max="10000" step="1" name="maxLengthCm" value="<%= query.maxLengthCm || '' %>" placeholder="300">
+      </div>
+      <div class="field">
+        <label for="minDepthCm">Sâu từ (cm)</label>
+        <input id="minDepthCm" class="input" type="number" min="0" max="10000" step="1" name="minDepthCm" value="<%= query.minDepthCm || '' %>" placeholder="0">
+      </div>
+      <div class="field">
+        <label for="maxDepthCm">Sâu đến (cm)</label>
+        <input id="maxDepthCm" class="input" type="number" min="0" max="10000" step="1" name="maxDepthCm" value="<%= query.maxDepthCm || '' %>" placeholder="200">
+      </div>
+      <div class="field">
+        <label for="minHeightCm">Cao từ (cm)</label>
+        <input id="minHeightCm" class="input" type="number" min="0" max="10000" step="1" name="minHeightCm" value="<%= query.minHeightCm || '' %>" placeholder="0">
+      </div>
+      <div class="field">
+        <label for="maxHeightCm">Cao đến (cm)</label>
+        <input id="maxHeightCm" class="input" type="number" min="0" max="10000" step="1" name="maxHeightCm" value="<%= query.maxHeightCm || '' %>" placeholder="250">
+      </div>
+      <div class="field">
+        <label for="minPriceVnd">Giá từ (VND)</label>
+        <input id="minPriceVnd" class="input" type="number" min="0" step="100000" name="minPriceVnd" value="<%= query.minPriceVnd || '' %>" placeholder="0">
+      </div>
+      <div class="field">
+        <label for="maxPriceVnd">Giá đến (VND)</label>
+        <input id="maxPriceVnd" class="input" type="number" min="0" step="100000" name="maxPriceVnd" value="<%= query.maxPriceVnd || '' %>" placeholder="20000000">
+      </div>
+      <div class="field">
+        <label class="checkbox-row">
+          <input type="checkbox" name="inStockOnly" value="true" <%= (query.inStockOnly === 'true' || query.inStockOnly === '1') ? 'checked' : '' %>>
+          <span>Chỉ hiện sản phẩm còn hàng</span>
+        </label>
+      </div>
+      <div class="field">
+        <button type="submit" class="btn btn-primary btn-sm">Áp dụng bộ lọc</button>
+      </div>
+    </div>
+  </details>
 </form>
 
 <section class="section">
-  <div class="section-head">
-    <h2>Kết quả (<%= result.pagination.totalItems %> sản phẩm)</h2>
+  <div class="section-head compact-head">
+    <h2>Kết quả (<%= result.pagination.totalItems %>)</h2>
     <span class="muted">Trang <%= result.pagination.page %> / <%= result.pagination.totalPages %></span>
   </div>
 
   <% if (result.items.length === 0) { %>
-    <div class="alert alert-info">Không tìm thấy sản phẩm phù hợp với bộ lọc hiện tại. <a href="/catalog">Xóa bộ lọc</a></div>
+    <div class="card card-stone">
+      <h3>Không tìm thấy sản phẩm phù hợp</h3>
+      <p class="muted">Hãy thử nới lỏng từ khóa, khoảng giá hoặc kích thước để xem thêm gợi ý nội thất.</p>
+      <div class="card-actions">
+        <a class="btn btn-primary btn-sm" href="/catalog">Xem tất cả sản phẩm</a>
+      </div>
+    </div>
   <% } else { %>
     <div class="grid-4">
       <% result.items.forEach(function(p) { %>
-        <article class="card">
-          <div class="product-schematic">
-            <div class="card-meta-row">
-              <span class="badge"><%= p.style %></span>
-              <span class="badge badge-amber">Placeholder</span>
-            </div>
-            <svg class="schematic-svg" viewBox="0 0 220 74" role="img" aria-label="Sơ đồ <%= p.name %>">
-              <rect x="20" y="14" width="180" height="46" rx="4" fill="#e5dccd" stroke="#7c5128" stroke-width="1.5" />
-              <text x="110" y="42" text-anchor="middle" fill="#1e1b18" font-size="11" font-family="Consolas, monospace"><%= p.productType %></text>
-            </svg>
-            <span class="schematic-dims"><%= p.lengthCm %> × <%= p.depthCm %> × <%= p.heightCm %> cm</span>
-          </div>
-          <h3><a href="/products/<%= encodeURIComponent(p.id) %>"><%= p.name %></a></h3>
-          <p class="muted"><%= p.description %></p>
-          <div class="card-meta-row">
-            <span class="price-text"><%= p.priceFormatted %></span>
-            <span class="badge <%= p.stockQuantity > 0 ? 'badge-sage' : 'badge-danger' %>">Tồn: <%= p.stockQuantity %></span>
-          </div>
-          <div class="card-actions">
-            <a class="btn btn-secondary btn-sm" href="/products/<%= encodeURIComponent(p.id) %>">Chi tiết</a>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm"
-              data-action="add-to-cart"
-              data-product-id="<%= p.id %>"
-              <%= p.stockQuantity <= 0 ? 'disabled' : '' %>
-            >
-              Thêm giỏ
-            </button>
-          </div>
-        </article>
+        <%- include('partials/product_card', { p, cardVariant: 'catalog' }) %>
       <% }) %>
     </div>
   <% } %>
 
   <% if (result.pagination.totalPages > 1) { %>
-    <div class="hero-cta-row">
+    <div class="hero-cta-row section">
       <% for (let pg = 1; pg <= result.pagination.totalPages; pg += 1) { %>
         <a
           class="btn <%= pg === result.pagination.page ? 'btn-primary' : 'btn-secondary' %> btn-sm"
           href="/catalog?page=<%= pg %>&amp;q=<%= encodeURIComponent(query.q || '') %>&amp;categoryId=<%= encodeURIComponent(query.categoryId || '') %>&amp;style=<%= encodeURIComponent(query.style || '') %>&amp;productType=<%= encodeURIComponent(query.productType || '') %>&amp;material=<%= encodeURIComponent(query.material || '') %>&amp;minLengthCm=<%= encodeURIComponent(query.minLengthCm || '') %>&amp;maxLengthCm=<%= encodeURIComponent(query.maxLengthCm || '') %>&amp;minDepthCm=<%= encodeURIComponent(query.minDepthCm || '') %>&amp;maxDepthCm=<%= encodeURIComponent(query.maxDepthCm || '') %>&amp;minHeightCm=<%= encodeURIComponent(query.minHeightCm || '') %>&amp;maxHeightCm=<%= encodeURIComponent(query.maxHeightCm || '') %>&amp;minPriceVnd=<%= encodeURIComponent(query.minPriceVnd || '') %>&amp;maxPriceVnd=<%= encodeURIComponent(query.maxPriceVnd || '') %>&amp;inStockOnly=<%= encodeURIComponent(query.inStockOnly || '') %>&amp;sort=<%= encodeURIComponent(query.sort || 'featured') %>"
-        >
-          Trang <%= pg %>
-        </a>
+        >Trang <%= pg %></a>
       <% } %>
     </div>
   <% } %>

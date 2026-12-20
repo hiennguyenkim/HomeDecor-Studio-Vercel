@@ -1,0 +1,498 @@
+(function () {
+  'use strict';
+
+  var FAB_CLASSES = ['fab-charcoal', 'fab-stone', 'fab-moss', 'fab-ivory'];
+  var MT_CLASSES = ['mt-matte-black', 'mt-aged-brass', 'mt-nickel'];
+  var WALL_CLASSES = ['wall-stone', 'wall-cool-gray', 'wall-warm-beige'];
+
+  var FAB_NAMES = {
+    'fab-charcoal': 'Xám than',
+    'fab-stone': 'Be đá',
+    'fab-moss': 'Rêu đậm',
+    'fab-ivory': 'Ngà',
+  };
+  var MT_NAMES = {
+    'mt-matte-black': 'Đen mờ',
+    'mt-aged-brass': 'Đồng cổ',
+    'mt-nickel': 'Nickel',
+  };
+  var WALL_NAMES = {
+    'wall-stone': 'Đá',
+    'wall-cool-gray': 'Xám lạnh',
+    'wall-warm-beige': 'Be sáng',
+  };
+
+  function updateMaterialLabels(fabCls, mtCls, wallCls) {
+    var fabLbl = document.getElementById('fusion-fab-label');
+    if (fabLbl && fabCls) fabLbl.textContent = FAB_NAMES[fabCls] || '';
+    var mtLbl = document.getElementById('fusion-mt-label');
+    if (mtLbl && mtCls) mtLbl.textContent = MT_NAMES[mtCls] || '';
+    var wallLbl = document.getElementById('fusion-wall-label');
+    if (wallLbl && wallCls) wallLbl.textContent = WALL_NAMES[wallCls] || '';
+  }
+
+  function swapBodyClass(group, nextClass) {
+    for (var i = 0; i < group.length; i += 1) {
+      document.body.classList.remove(group[i]);
+    }
+    if (nextClass) document.body.classList.add(nextClass);
+  }
+
+  function showToast(message, durationMs) {
+    var region = document.getElementById('toast-region');
+    if (!region) return;
+    var node = document.createElement('div');
+    node.className = 'toast toast-success';
+    node.setAttribute('role', 'status');
+    node.textContent = message;
+    region.appendChild(node);
+    setTimeout(function () { node.remove(); }, Number(durationMs) > 0 ? Number(durationMs) : 2600);
+  }
+
+  // 1. Default Fusion material classes on body
+  if (!FAB_CLASSES.some(function (c) { return document.body.classList.contains(c); })) {
+    document.body.classList.add('fab-charcoal');
+  }
+  if (!MT_CLASSES.some(function (c) { return document.body.classList.contains(c); })) {
+    document.body.classList.add('mt-matte-black');
+  }
+  if (!WALL_CLASSES.some(function (c) { return document.body.classList.contains(c); })) {
+    document.body.classList.add('wall-stone');
+  }
+
+  // 2. Scroll progress bar (gold hairline at top, CSP-safe <progress> value)
+  var spBar = document.getElementById('scroll-progress');
+  var ticking = false;
+  function updateScroll() {
+    ticking = false;
+    if (!spBar) return;
+    var max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    var pct = Math.min(100, Math.max(0, (window.scrollY / max) * 100));
+    spBar.value = Math.round(pct * 10) / 10;
+  }
+  window.addEventListener('scroll', function () {
+    if (!ticking) {
+      ticking = true;
+      window.requestAnimationFrame(updateScroll);
+    }
+  }, { passive: true });
+  updateScroll();
+
+  // 3. Scroll reveal (progressive enhancement with generous margin & safety fallback)
+  if ('IntersectionObserver' in window && window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    var rvItems = document.querySelectorAll('.f-rv');
+    if (rvItems.length > 0) {
+      document.documentElement.classList.add('f-rv-init');
+      var revealEl = function (el) { el.classList.add('in'); };
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight + 120) {
+            revealEl(entry.target);
+            io.unobserve(entry.target);
+          }
+        });
+      }, { threshold: 0.01, rootMargin: '0px 0px 140px 0px' });
+      rvItems.forEach(function (el) {
+        if (el.getBoundingClientRect().top < window.innerHeight + 140) revealEl(el);
+        else io.observe(el);
+      });
+      // Safety net so fast mobile jumps never leave sections permanently invisible
+      window.addEventListener('scroll', function () {
+        rvItems.forEach(function (el) {
+          if (!el.classList.contains('in') && el.getBoundingClientRect().top < window.innerHeight + 220) {
+            revealEl(el);
+            io.unobserve(el);
+          }
+        });
+      }, { passive: true });
+      window.setTimeout(function () {
+        rvItems.forEach(revealEl);
+      }, 1500);
+    }
+  }
+
+  // 4. Live Material Studio chip selectors (homepage)
+  var currentFab = 'fab-charcoal';
+  function bindChipGroup(selector, classGroup, onSelect) {
+    var group = document.querySelector(selector);
+    if (!group) return;
+    group.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('.f-chip');
+      if (!btn) return;
+      var value = btn.getAttribute('data-material-class');
+      if (!value) return;
+      group.querySelectorAll('.f-chip').forEach(function (c) {
+        c.setAttribute('aria-checked', c === btn ? 'true' : 'false');
+      });
+      swapBodyClass(classGroup, value);
+      if (typeof onSelect === 'function') onSelect(value, btn);
+    });
+  }
+
+  bindChipGroup('#fusion-fab-chips', FAB_CLASSES, function (val) {
+    currentFab = val;
+    updateMaterialLabels(val, null, null);
+  });
+  bindChipGroup('#fusion-mt-chips', MT_CLASSES, function (val) {
+    updateMaterialLabels(null, val, null);
+  });
+  bindChipGroup('#fusion-wall-chips', WALL_CLASSES, function (val) {
+    updateMaterialLabels(null, null, val);
+  });
+
+  // 5. Floating "✦ Gợi ý phối đồ" quick recommender
+  var styToggle = document.getElementById('fusion-stylist-btn');
+  var styPanel = document.getElementById('fusion-stylist-panel');
+  var styRes = document.getElementById('fusion-stylist-res');
+  var styApply = document.getElementById('fusion-stylist-apply');
+  var styData = [
+    { name: 'Tối giản', fab: 'fab-ivory', mt: 'mt-nickel', wall: 'wall-cool-gray', why: 'vải ngà, kim loại nickel và tường xám lạnh cho cảm giác thoáng, sạch' },
+    { name: 'Ấm áp', fab: 'fab-stone', mt: 'mt-aged-brass', wall: 'wall-warm-beige', why: 'vải be đá, đồng cổ và tường be sáng tạo không khí ấm, thân thiện' },
+    { name: 'Sang trọng', fab: 'fab-charcoal', mt: 'mt-aged-brass', wall: 'wall-stone', why: 'vải xám than, đồng cổ và tường đá tương phản rõ nét' },
+    { name: 'Tự nhiên', fab: 'fab-moss', mt: 'mt-matte-black', wall: 'wall-warm-beige', why: 'vải rêu đậm, đen mờ và tường be sáng gần gũi cây xanh' },
+  ];
+  var selSty = 0;
+  var selSize = 0;
+  var activeRec = styData[0];
+
+  function renderStySuggestion() {
+    if (!styRes) return;
+    var base = styData[selSty] || styData[0];
+    var fab = base.fab;
+    var why = base.why;
+    if (selSize === 0 && (fab === 'fab-charcoal' || fab === 'fab-moss')) {
+      fab = 'fab-ivory';
+      why += '. Phòng nhỏ nên chuyển sang vải ngà cho sáng và rộng hơn.';
+    } else {
+      why += '.';
+    }
+    activeRec = { name: base.name, fab: fab, mt: base.mt, wall: base.wall };
+    styRes.classList.remove('hidden');
+    var txt = document.getElementById('fusion-stylist-text');
+    if (txt) txt.textContent = base.name + ': ' + why;
+  }
+
+  if (styToggle && styPanel) {
+    styToggle.addEventListener('click', function () {
+      var willOpen = styPanel.hasAttribute('hidden');
+      if (willOpen) {
+        styPanel.removeAttribute('hidden');
+        styToggle.setAttribute('aria-expanded', 'true');
+        renderStySuggestion();
+      } else {
+        styPanel.setAttribute('hidden', '');
+        styToggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+    ['#fusion-q1', '#fusion-q2'].forEach(function (sel, idx) {
+      var el = document.querySelector(sel);
+      if (!el) return;
+      el.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('.f-chip');
+        if (!btn) return;
+        var pos = Number(btn.getAttribute('data-idx') || 0);
+        el.querySelectorAll('.f-chip').forEach(function (c) {
+          c.setAttribute('aria-checked', c === btn ? 'true' : 'false');
+        });
+        if (idx === 0) selSty = pos;
+        else selSize = pos;
+        renderStySuggestion();
+      });
+    });
+    if (styApply) {
+      styApply.addEventListener('click', function () {
+        swapBodyClass(FAB_CLASSES, activeRec.fab);
+        swapBodyClass(MT_CLASSES, activeRec.mt);
+        swapBodyClass(WALL_CLASSES, activeRec.wall);
+        currentFab = activeRec.fab;
+        updateMaterialLabels(activeRec.fab, activeRec.mt, activeRec.wall);
+        document.querySelectorAll('[data-material-class]').forEach(function (btn) {
+          var cls = btn.getAttribute('data-material-class');
+          if (cls === activeRec.fab || cls === activeRec.mt || cls === activeRec.wall) {
+            btn.setAttribute('aria-checked', 'true');
+          } else if (
+            FAB_CLASSES.indexOf(cls) >= 0 ||
+            MT_CLASSES.indexOf(cls) >= 0 ||
+            WALL_CLASSES.indexOf(cls) >= 0
+          ) {
+            btn.setAttribute('aria-checked', 'false');
+          }
+        });
+        styPanel.setAttribute('hidden', '');
+        styToggle.setAttribute('aria-expanded', 'false');
+        var studioEl = document.getElementById('fusion-material-studio');
+        if (studioEl) studioEl.scrollIntoView({ behavior: 'smooth' });
+        showToast('Đã áp dụng phối đồ ' + activeRec.name + ' (' + (FAB_NAMES[currentFab] || '') + ')');
+      });
+    }
+  }
+
+  // 6. Product Detail Gallery view switcher (front / angle / detail zoom)
+  var pdpGallery = document.getElementById('pdp-gallery-stage');
+  if (pdpGallery) {
+    document.querySelectorAll('.pdp-thumb').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var view = btn.getAttribute('data-gallery-view') || 'front';
+        pdpGallery.classList.remove('view-angle', 'view-detail');
+        if (view === 'angle') pdpGallery.classList.add('view-angle');
+        else if (view === 'detail') pdpGallery.classList.add('view-detail');
+        document.querySelectorAll('.pdp-thumb').forEach(function (b) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+      });
+    });
+  }
+
+  // 7. Generic accessible tab switcher (Preview Studio sidebar & Admin dashboard)
+  document.querySelectorAll('[data-tab-group]').forEach(function (bar) {
+    var groupName = bar.getAttribute('data-tab-group');
+    var buttons = bar.querySelectorAll('[data-tab-target]');
+    var panels = document.querySelectorAll('[data-tab-panel="' + groupName + '"]');
+    if (buttons.length === 0 || panels.length === 0) return;
+
+    function activate(targetId) {
+      buttons.forEach(function (b) {
+        var match = b.getAttribute('data-tab-target') === targetId;
+        b.setAttribute('aria-selected', match ? 'true' : 'false');
+      });
+      panels.forEach(function (p) {
+        if (targetId === '__all__' || p.id === targetId) p.classList.remove('hidden');
+        else p.classList.add('hidden');
+      });
+    }
+
+    bar.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('[data-tab-target]');
+      if (!btn) return;
+      activate(btn.getAttribute('data-tab-target'));
+    });
+
+    // Honor default active tab if specified on the bar
+    var initial = bar.getAttribute('data-tab-initial');
+    if (initial) activate(initial);
+  });
+
+  // 8. Admin collapsible product/category creation forms jump cleanly when clicking Edit
+  document.addEventListener('click', function (ev) {
+    var editBtn = ev.target.closest('[data-action="admin-edit-product"], [data-action="admin-edit-category"]');
+    if (!editBtn) return;
+    var catTab = document.querySelector('[data-tab-target="admin-tab-catalog"]');
+    if (catTab) catTab.click();
+    var targetDetails = document.getElementById(
+      editBtn.getAttribute('data-action') === 'admin-edit-product' ? 'admin-product-drawer' : 'admin-category-drawer'
+    );
+    if (targetDetails) targetDetails.open = true;
+  });
+
+  // 9. Mobile header hamburger drawer toggle (strict CSP)
+  var navToggle = document.getElementById('nav-toggle-btn');
+  var navCollapse = document.getElementById('header-collapse');
+  if (navToggle && navCollapse) {
+    navToggle.addEventListener('click', function () {
+      var isOpen = navCollapse.classList.toggle('is-open');
+      navToggle.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    });
+    navCollapse.addEventListener('click', function (ev) {
+      if (ev.target.closest('a')) {
+        navCollapse.classList.remove('is-open');
+        navToggle.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  // 10. Copy-to-clipboard helper for VietQR reference & payload buttons
+  document.addEventListener('click', function (ev) {
+    var copyBtn = ev.target.closest('[data-copy-text]');
+    if (!copyBtn) return;
+    var value = copyBtn.getAttribute('data-copy-text') || '';
+    var label = copyBtn.getAttribute('data-copy-label') || 'nội dung';
+    if (!value) return;
+    var finish = function () {
+      showToast('Đã sao chép ' + label + '.');
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(value).then(finish).catch(function () {
+        var ta = document.createElement('textarea');
+        ta.value = value;
+        ta.setAttribute('readonly', '');
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        ta.remove();
+        finish();
+      });
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = value;
+      ta.setAttribute('readonly', '');
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      finish();
+    }
+  });
+
+  // 11. Clear Studio autosave from localStorage on logout so drafts never leak across accounts
+  document.querySelectorAll('form[action="/auth/logout"]').forEach(function (f) {
+    f.addEventListener('submit', function () {
+      try { window.localStorage.removeItem('hds_studio_autosave_v1'); } catch (_) {}
+    });
+  });
+
+  // 12. Display flash toast persisted across reload (e.g. Admin stock update)
+  try {
+    var flashRaw = window.sessionStorage.getItem('hds_flash_toast');
+    if (flashRaw) {
+      window.sessionStorage.removeItem('hds_flash_toast');
+      var flashObj = JSON.parse(flashRaw);
+      if (flashObj && flashObj.message) showToast(String(flashObj.message), 4500);
+    }
+  } catch (_) {}
+
+  // 13. PDP variant swatch switcher (updates preview SVG & swatch dot synchronously)
+  var pdpStageEl = document.getElementById('pdp-gallery-stage');
+  var pdpDotEl = document.getElementById('pdp-swatch-dot');
+  var pdpLabelEl = document.getElementById('pdp-color-label');
+  var variantBtns = document.querySelectorAll('[data-pdp-fab-class]');
+  if (pdpStageEl && variantBtns.length > 0) {
+    variantBtns.forEach(function (vbtn) {
+      vbtn.addEventListener('click', function () {
+        var fabCls = vbtn.getAttribute('data-pdp-fab-class') || '';
+        var dotCls = vbtn.getAttribute('data-pdp-dot-class') || '';
+        var lbl = vbtn.getAttribute('data-pdp-label') || '';
+        FAB_CLASSES.forEach(function (c) { pdpStageEl.classList.remove(c); });
+        if (fabCls && fabCls !== 'pdp-fab-default') pdpStageEl.classList.add(fabCls);
+        if (pdpDotEl && dotCls) {
+          pdpDotEl.className = 'pdp-color-dot ' + dotCls;
+        }
+        if (pdpLabelEl && lbl) pdpLabelEl.textContent = lbl;
+        variantBtns.forEach(function (b) {
+          b.setAttribute('aria-checked', b === vbtn ? 'true' : 'false');
+        });
+      });
+    });
+  }
+
+  // 14. Checkout live shipping zone & voucher quote preview
+  var couponInput = document.getElementById('couponCode');
+  var provinceInput = document.getElementById('province');
+  var applyCouponBtn = document.getElementById('checkout-apply-coupon-btn');
+  var couponFeedback = document.getElementById('checkout-coupon-feedback');
+  var shipZoneNote = document.getElementById('checkout-shipping-zone-note');
+  var qCouponEl = document.getElementById('checkout-quote-coupon');
+  var qShipEl = document.getElementById('checkout-quote-shipping');
+  var qTotalEl = document.getElementById('checkout-quote-total');
+
+  function refreshCheckoutQuote() {
+    if (!qTotalEl || !qShipEl) return;
+    var pv = provinceInput ? provinceInput.value.trim() : '';
+    var cp = couponInput ? couponInput.value.trim().toUpperCase() : '';
+    var qs = '/api/v1/checkout/quote?province=' + encodeURIComponent(pv) + '&couponCode=' + encodeURIComponent(cp);
+    fetch(qs, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !data.quote) return;
+        var q = data.quote;
+        if (qCouponEl) qCouponEl.textContent = q.couponDiscountVnd !== '0' ? '-' + q.couponDiscountFormatted : '0 ₫';
+        if (qShipEl) qShipEl.textContent = q.shippingFeeVnd !== '0' ? q.shippingFeeFormatted : 'Miễn phí';
+        if (qTotalEl) qTotalEl.textContent = q.finalTotalFormatted;
+        if (shipZoneNote && q.shippingZoneLabel) shipZoneNote.textContent = q.shippingZoneLabel;
+        if (couponFeedback) {
+          if (cp && q.couponMessage) {
+            couponFeedback.textContent = q.couponMessage;
+            couponFeedback.className = q.couponValid ? 'feedback-ok' : 'feedback-err';
+          } else {
+            couponFeedback.textContent = '';
+            couponFeedback.className = 'muted';
+          }
+        }
+      })
+      .catch(function () {});
+  }
+  if (applyCouponBtn) applyCouponBtn.addEventListener('click', refreshCheckoutQuote);
+  if (provinceInput && qShipEl) {
+    var pvTimer = null;
+    provinceInput.addEventListener('input', function () {
+      window.clearTimeout(pvTimer);
+      pvTimer = window.setTimeout(refreshCheckoutQuote, 300);
+    });
+  }
+  document.querySelectorAll('[data-fill-coupon]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!couponInput) return;
+      couponInput.value = btn.getAttribute('data-fill-coupon') || '';
+      refreshCheckoutQuote();
+    });
+  });
+
+  // 15. Product Review submission on PDP
+  var reviewForm = document.getElementById('pdp-review-form');
+  if (reviewForm && window.HDSClient && window.HDSClient.apiRequest) {
+    reviewForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var pid = reviewForm.getAttribute('data-product-id');
+      var ratingEl = document.getElementById('review-rating');
+      var commentEl = document.getElementById('review-comment');
+      var btn = reviewForm.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/products/' + encodeURIComponent(pid) + '/reviews', {
+          method: 'POST',
+          body: { rating: Number(ratingEl.value), comment: commentEl.value.trim() },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Cảm ơn bạn đã gửi đánh giá sản phẩm!' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể gửi đánh giá.');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  }
+
+  // 16. Admin Coupon Create & Toggle handlers
+  var adminCouponForm = document.getElementById('admin-coupon-form');
+  if (adminCouponForm && window.HDSClient && window.HDSClient.apiRequest) {
+    adminCouponForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var fd = new FormData(adminCouponForm);
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/coupons', {
+          method: 'POST',
+          body: {
+            code: String(fd.get('code') || '').trim().toUpperCase(),
+            title: String(fd.get('title') || '').trim(),
+            discountType: String(fd.get('discountType') || 'FIXED_VND'),
+            discountValue: String(fd.get('discountValue') || '').trim(),
+            maxDiscountVnd: String(fd.get('maxDiscountVnd') || '').trim(),
+            minOrderVnd: String(fd.get('minOrderVnd') || '0').trim(),
+            usageLimit: Number(fd.get('usageLimit') || 200),
+          },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã tạo mã giảm giá mới.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể tạo mã giảm giá.');
+      }
+    });
+  }
+  document.addEventListener('click', async function (ev) {
+    var tog = ev.target.closest('[data-action="admin-toggle-coupon"]');
+    if (!tog || !window.HDSClient || !window.HDSClient.apiRequest) return;
+    var code = tog.getAttribute('data-coupon-code');
+    var nextActive = tog.getAttribute('data-next-active') === 'true';
+    tog.disabled = true;
+    try {
+      await window.HDSClient.apiRequest('/api/v1/admin/coupons/' + encodeURIComponent(code), {
+        method: 'PATCH',
+        body: { isActive: nextActive },
+      });
+      try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã cập nhật trạng thái mã ' + code + '.' })); } catch (_) {}
+      window.location.reload();
+    } catch (err) {
+      showToast(err.message || 'Không thể cập nhật trạng thái voucher.');
+      tog.disabled = false;
+    }
+  });
+})();

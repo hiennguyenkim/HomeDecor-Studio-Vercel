@@ -1,10 +1,11 @@
 <%
   const _pageTitle = typeof title !== 'undefined' ? title : 'HomeDecor Studio';
   const _seo = (typeof seo !== 'undefined' && seo) ? seo : {};
-  const _metaDesc = _seo.description || 'HomeDecor Studio — Mua sắm nội thất trực tuyến kèm công cụ bố trí phòng Preview Your Space 2.5D.';
+  const _metaDesc = _seo.description || 'HomeDecor Studio — Nội thất cao cấp tối giản tích hợp công cụ bố trí phòng Preview Your Space 2.5D.';
   const _metaRobots = _seo.robots || 'index, follow';
   const _canonicalUrl = _seo.canonicalUrl || '';
   const _ogType = _seo.ogType || 'website';
+  const _bodyClass = typeof bodyClass !== 'undefined' && bodyClass ? bodyClass : '';
 %>
 <!DOCTYPE html>
 <html lang="vi">
@@ -22,20 +23,26 @@
   <meta property="og:type" content="<%= _ogType %>">
   <meta property="og:title" content="<%= _pageTitle %>">
   <meta property="og:description" content="<%= _metaDesc %>">
+  <% if (_seo.ogImage) { %>
+    <meta property="og:image" content="<%= _seo.ogImage %>">
+  <% } %>
   <% if (_canonicalUrl) { %>
     <meta property="og:url" content="<%= _canonicalUrl %>">
   <% } %>
   <title><%= _pageTitle %></title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/css/fonts.css<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>">
   <link rel="stylesheet" href="/css/studio.css<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>">
 </head>
-<body>
+<body class="fab-charcoal mt-matte-black wall-stone <%= _bodyClass %>" data-authenticated="<%= (typeof currentUser !== 'undefined' && currentUser) ? 'true' : 'false' %>">
+  <progress id="scroll-progress" max="100" value="0" aria-hidden="true"></progress>
+  <%- include('fusion_symbols') %>
   <a class="skip-link" href="#main-content">Chuyển đến nội dung chính</a>
 
   <div class="site-banner">
     <div class="container site-banner-inner">
-      <span>HomeDecor Studio — Release Candidate (Isolated Qualification Build)</span>
-      <span>ODG-06 Assets: 0/47 Unqualified Placeholder | PayOS: Simulated Sandbox Only | TZ: Asia/Ho_Chi_Minh (+07:00)</span>
+      <span>Miễn phí giao lắp nội thành · Đổi trả 30 ngày</span>
+      <span class="banner-secondary">Bản demo học thuật · Dữ liệu &amp; thanh toán mô phỏng</span>
     </div>
   </div>
 
@@ -46,37 +53,58 @@
         <span>HomeDecor Studio</span>
       </a>
 
-      <nav class="main-nav" aria-label="Điều hướng chính">
-        <a class="nav-link" href="/">Trang chủ</a>
-        <a class="nav-link" href="/catalog">Danh mục</a>
-        <a class="nav-link" href="/combos">Curated Combos</a>
-        <a class="nav-link" href="/studio">Preview Studio 2.5D</a>
-        <a class="nav-link" href="/tra-cuu-don-hang">Tra cứu đơn</a>
+      <div class="mobile-header-right">
         <% if (typeof currentUser !== 'undefined' && currentUser) { %>
-          <a class="nav-link" href="/orders">Đơn hàng</a>
-          <a class="nav-link" href="/account">Tài khoản</a>
-          <% if (currentUser.role === 'ADMIN') { %>
-            <a class="nav-link" href="/admin">Quản trị</a>
-          <% } %>
-        <% } %>
-      </nav>
-
-      <div class="header-actions">
-        <% if (typeof currentUser !== 'undefined' && currentUser) { %>
-          <a class="btn btn-secondary btn-sm" href="/cart">
-            Giỏ hàng (<span id="nav-cart-count"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
+          <a class="cart-pill mobile-cart-pill" href="/cart">
+            Giỏ (<span id="nav-cart-count-mobile"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
           </a>
-          <span class="badge" title="<%= currentUser.fullName %> (<%= currentUser.role %>)"><%= currentUser.fullName %> (<%= currentUser.role %>)</span>
-          <form class="inline-form" method="post" action="/auth/logout">
-            <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
-            <button type="submit" class="btn btn-secondary btn-sm">Đăng xuất</button>
-          </form>
-        <% } else { %>
-          <a class="btn btn-secondary btn-sm" href="/auth/login">Đăng nhập</a>
-          <a class="btn btn-primary btn-sm" href="/auth/register">Đăng ký</a>
         <% } %>
+        <button
+          type="button"
+          class="nav-toggle-btn"
+          id="nav-toggle-btn"
+          aria-expanded="false"
+          aria-controls="header-collapse"
+          aria-label="Mở menu điều hướng"
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="header-collapse" id="header-collapse">
+        <nav class="main-nav" aria-label="Điều hướng chính">
+          <a class="nav-link" href="/studio">Studio</a>
+          <a class="nav-link" href="/catalog">Sản phẩm</a>
+          <a class="nav-link" href="/combos">Combo</a>
+          <a class="nav-link" href="/tra-cuu-don-hang">Tra cứu đơn</a>
+          <% if (typeof currentUser !== 'undefined' && currentUser) { %>
+            <a class="nav-link" href="/orders">Đơn hàng</a>
+            <a class="nav-link" href="/account">Tài khoản</a>
+            <% if (currentUser.role === 'ADMIN') { %>
+              <a class="nav-link" href="/admin">Quản trị</a>
+            <% } %>
+          <% } %>
+        </nav>
+
+        <div class="header-actions">
+          <% if (typeof currentUser !== 'undefined' && currentUser) { %>
+            <a class="cart-pill desktop-cart-pill" href="/cart">
+              Giỏ hàng (<span id="nav-cart-count"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
+            </a>
+            <span class="badge header-user-tag" title="<%= currentUser.fullName %> (<%= currentUser.role %>)"><%= currentUser.fullName %></span>
+            <form class="inline-form" method="post" action="/auth/logout">
+              <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+              <button type="submit" class="btn btn-secondary btn-sm">Đăng xuất</button>
+            </form>
+          <% } else { %>
+            <a class="btn btn-secondary btn-sm" href="/auth/login">Đăng nhập</a>
+            <a class="cart-pill" href="/auth/register">Đăng ký</a>
+          <% } %>
+        </div>
       </div>
     </div>
   </header>
 
-  <main id="main-content" class="container main-content">
+  <main id="main-content" class="main-content">

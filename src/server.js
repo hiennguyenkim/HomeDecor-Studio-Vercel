@@ -17,6 +17,7 @@ const { createOutboxWorkerService } = require('./services/outboxWorkerService');
 const { createPreviewStudioService } = require('./services/previewStudioService');
 const { createReconciliationService } = require('./services/reconciliationService');
 const { createAdminService } = require('./services/adminService');
+const { createCommerceExtrasService } = require('./services/commerceExtrasService');
 const { createBackgroundWorker } = require('./workers/backgroundWorker');
 const { createApp } = require('./app');
 
@@ -71,10 +72,12 @@ function createRuntime(options = {}) {
     metrics,
     payosFetchFn,
   });
+  const commerceExtrasService = createCommerceExtrasService();
   const checkoutAndOrderService = createCheckoutAndOrderService({
     repository,
     cartService,
     paymentGatewayService,
+    commerceExtrasService,
     config,
     logger,
     metrics,
@@ -112,6 +115,7 @@ function createRuntime(options = {}) {
     previewStudioService,
     reconciliationService,
     adminService,
+    commerceExtrasService,
     backgroundWorker,
   });
 

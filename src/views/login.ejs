@@ -1,35 +1,48 @@
 <%- include('partials/header', { title, cartCount }) %>
 
-<section class="card auth-card">
-  <h1>Đăng nhập tài khoản</h1>
-  <p class="muted">Phiên đăng nhập sử dụng cookie HttpOnly + SameSite=Lax, tự động xoay vòng Session ID &amp; CSRF Token khi đăng nhập.</p>
+<section class="auth-split">
+  <aside class="auth-aside">
+    <small class="f-hero-eyebrow">HomeDecor Studio</small>
+    <p>Không gian yên tĩnh bắt đầu từ những tỷ lệ đúng.</p>
+    <span class="muted">Lưu bản phối phòng 2.5D, theo dõi đơn hàng và quản lý giỏ hàng đồng bộ.</span>
+  </aside>
 
-  <% if (errorMessage) { %>
-    <div class="alert alert-danger" role="alert"><%= errorMessage %></div>
-  <% } %>
+  <div class="auth-form-pane">
+    <h1>Đăng nhập</h1>
+    <p class="muted">Chào mừng bạn quay lại HomeDecor Studio.</p>
 
-  <form method="post" action="/auth/login">
-    <input type="hidden" name="_csrf" value="<%= csrfToken %>">
-    <div class="field">
-      <label for="login-email">Email</label>
-      <input id="login-email" class="input" type="email" name="email" required autocomplete="email" placeholder="customer@homedecor.local">
-    </div>
-    <div class="field">
-      <label for="login-password">Mật khẩu</label>
-      <input id="login-password" class="input" type="password" name="password" required autocomplete="current-password">
-    </div>
-    <button type="submit" class="btn btn-primary">Đăng nhập</button>
-  </form>
+    <% if (errorMessage) { %>
+      <div class="alert alert-danger" role="alert"><%= errorMessage %></div>
+    <% } %>
 
-  <% if (typeof isProduction === 'undefined' || !isProduction) { %>
-    <div class="alert alert-info">
-      <strong>Tài khoản kiểm thử cô lập (Isolated RC Only):</strong><br>
-      Khách hàng: <span class="mono">customer@homedecor.local</span> / <span class="mono">CustomerRC#2026!</span><br>
-      Quản trị: <span class="mono">admin@homedecor.local</span> / <span class="mono">AdminRC#2026!</span>
-    </div>
-  <% } %>
+    <form method="post" action="/auth/login">
+      <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+      <% if (typeof nextUrl !== 'undefined' && nextUrl) { %>
+        <input type="hidden" name="next" value="<%= nextUrl %>">
+      <% } %>
+      <div class="field">
+        <label for="login-email">Email</label>
+        <input id="login-email" class="input" type="email" name="email" required autocomplete="email" placeholder="customer@homedecor.local">
+      </div>
+      <div class="field">
+        <label for="login-password">Mật khẩu</label>
+        <input id="login-password" class="input" type="password" name="password" required autocomplete="current-password">
+      </div>
+      <div class="card-actions">
+        <button type="submit" class="btn btn-primary">Đăng nhập</button>
+      </div>
+    </form>
 
-  <p class="muted">Chưa có tài khoản? <a href="/auth/register">Đăng ký ngay</a></p>
+    <% if (typeof isProduction === 'undefined' || !isProduction) { %>
+      <div class="alert alert-info section">
+        <strong>Tài khoản kiểm thử cô lập (Isolated RC Only):</strong><br>
+        Khách hàng: <span class="mono">customer@homedecor.local</span> / <span class="mono">CustomerRC#2026!</span><br>
+        Quản trị: <span class="mono">admin@homedecor.local</span> / <span class="mono">AdminRC#2026!</span>
+      </div>
+    <% } %>
+
+    <p class="muted section">Chưa có tài khoản? <a href="/auth/register">Đăng ký ngay</a></p>
+  </div>
 </section>
 
 <%- include('partials/footer') %>

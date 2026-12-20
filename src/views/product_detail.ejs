@@ -1,65 +1,125 @@
 <%- include('partials/header', { title, cartCount }) %>
+<%
+  const symMap = {
+    sofa: { id: 'hds-sym-sofa', vb: '0 0 300 150' },
+    chair: { id: 'hds-sym-chair', vb: '0 0 200 170' },
+    coffee_table: { id: 'hds-sym-coffee_table', vb: '0 0 240 120' },
+    lamp: { id: 'hds-sym-lamp', vb: '0 0 100 220' },
+    tv_shelf: { id: 'hds-sym-tv_shelf', vb: '0 0 280 120' },
+    bed: { id: 'hds-sym-bed', vb: '0 0 280 170' },
+    nightstand: { id: 'hds-sym-nightstand', vb: '0 0 140 140' },
+    wardrobe: { id: 'hds-sym-wardrobe', vb: '0 0 200 220' },
+    vanity: { id: 'hds-sym-vanity', vb: '0 0 200 180' },
+    mattress: { id: 'hds-sym-mattress', vb: '0 0 260 110' },
+    dining_table: { id: 'hds-sym-dining_table', vb: '0 0 260 140' },
+    kitchen_shelf: { id: 'hds-sym-kitchen_shelf', vb: '0 0 180 210' },
+    wine_cabinet: { id: 'hds-sym-wine_cabinet', vb: '0 0 170 220' },
+    rug: { id: 'hds-sym-rug', vb: '0 0 260 110' },
+    plant: { id: 'hds-sym-plant', vb: '0 0 130 220' },
+    mirror: { id: 'hds-sym-mirror', vb: '0 0 140 220' },
+  };
+  const sym = symMap[product.productType] || symMap.sofa;
+  const FIT_VI = {
+    IDEAL: 'Lý tưởng',
+    COMPACT: 'Gọn gàng',
+    TIGHT: 'Hơi chật',
+    OVERSIZED: 'Quá khổ',
+    SPACIOUS: 'Rộng rãi',
+    COMFORTABLE: 'Thoải mái',
+    BLOCKED: 'Cản lối đi',
+    FIT: 'Vừa vặn',
+  };
+  const _reviewsData = (typeof reviewsData !== 'undefined' && reviewsData) ? reviewsData : { reviews: [], stats: { count: 0, averageRating: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } } };
+  const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
+  const _isUpholstered = product.productType === 'sofa' || product.productType === 'chair';
+%>
 
-<p><a href="/catalog">← Quay lại danh mục</a></p>
+<p class="pdp-back"><a href="/catalog">← Quay lại danh mục</a></p>
 
-<section class="grid-2">
-  <div class="card">
-    <div class="product-schematic">
-      <div class="card-meta-row">
-        <span class="badge"><%= product.style %></span>
-        <span class="badge badge-amber">ODG-06 Placeholder (0/47 thương mại)</span>
-      </div>
-      <svg class="schematic-svg" viewBox="0 0 320 120" role="img" aria-label="Bản vẽ kích thước <%= product.name %>">
-        <rect x="40" y="20" width="240" height="72" rx="6" fill="#e5dccd" stroke="#7c5128" stroke-width="2" />
-        <text x="160" y="54" text-anchor="middle" fill="#1e1b18" font-size="14" font-family="Consolas, monospace"><%= product.sku %></text>
-        <text x="160" y="76" text-anchor="middle" fill="#534c45" font-size="12" font-family="Consolas, monospace"><%= product.lengthCm %> × <%= product.depthCm %> × <%= product.heightCm %> cm</text>
+<section class="grid-2 pdp-layout">
+  <div class="pdp-media-col">
+    <div class="pdp-gallery pdp-fab-<%= product.id %>" id="pdp-gallery-stage">
+      <svg class="pdp-gallery-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= product.name %>">
+        <use href="#<%= sym.id %>"/>
       </svg>
-      <span class="schematic-dims">Loại chuẩn hóa: <%= product.productType %></span>
     </div>
+    <div class="pdp-thumbs" role="group" aria-label="Góc xem minh họa">
+      <button type="button" class="pdp-thumb" data-gallery-view="front" aria-pressed="true">Chính diện</button>
+      <button type="button" class="pdp-thumb" data-gallery-view="angle" aria-pressed="false">Góc nghiêng</button>
+      <button type="button" class="pdp-thumb" data-gallery-view="detail" aria-pressed="false">Phóng cận</button>
+    </div>
+    <p class="muted pdp-disclaimer">Minh họa vector Fusion — chưa phải ảnh chụp nhiều góc (ODG-06: 0/47 ảnh thương mại thật).</p>
+  </div>
 
-    <h1><%= product.name %></h1>
-    <p><%= product.description %></p>
-    <ul>
-      <li>Mã SKU: <strong class="mono"><%= product.sku %></strong> · Phân loại: <span class="mono"><%= product.productType %></span></li>
-      <li>Kích thước 3D (cm): <strong><%= product.lengthCm %> × <%= product.depthCm %> × <%= product.heightCm %> cm</strong></li>
-      <li>Chất liệu: <strong><%= product.material || 'Đang cập nhật' %></strong> · Mã màu chuẩn: <span class="mono"><%= product.colorHex || 'N/A' %></span></li>
-    </ul>
-
+  <div class="card pdp-info-card">
     <div class="card-meta-row">
-      <span class="price-text"><%= product.priceFormatted %></span>
-      <span class="badge <%= product.stockQuantity > 0 ? 'badge-sage' : 'badge-danger' %>">Tồn kho khả dụng: <%= product.stockQuantity %></span>
+      <span class="badge nowrap"><%= product.style %></span>
+      <span class="badge nowrap <%= product.stockQuantity > 0 ? 'badge-sage' : 'badge-danger' %>">Tồn kho demo: <%= product.stockQuantity %></span>
+    </div>
+    <h1 class="pdp-title"><%= product.name %></h1>
+    <p class="lead pdp-desc"><%= product.description %></p>
+
+    <div class="f-spec pdp-spec">
+      <div><span>Mã SKU</span><span class="mono nowrap"><%= product.sku %></span></div>
+      <div><span>Kích thước (D × S × C)</span><span class="nowrap"><%= product.lengthCm %> × <%= product.depthCm %> × <%= product.heightCm %> cm</span></div>
+      <div><span>Chất liệu</span><span><%= product.material || 'Đang cập nhật' %></span></div>
+      <div>
+        <span>Màu sắc</span>
+        <span class="swatch-inline">
+          <i id="pdp-swatch-dot" class="pdp-color-dot color-<%= product.id %>" aria-hidden="true"></i>
+          <span id="pdp-color-label" class="mono"><%= product.colorHex %></span>
+        </span>
+      </div>
+      <% if (_isUpholstered) { %>
+        <div>
+          <span>Phối màu vải (preview)</span>
+          <span class="f-chips pdp-variant-chips" role="radiogroup" aria-label="Chọn màu vải minh họa">
+            <button type="button" class="f-chip f-chip-xs" role="radio" aria-checked="true" data-pdp-fab-class="pdp-fab-default" data-pdp-dot-class="color-<%= product.id %>" data-pdp-label="<%= product.colorHex %> (Gốc)"><i class="pdp-color-dot color-<%= product.id %>"></i>Gốc</button>
+            <button type="button" class="f-chip f-chip-xs" role="radio" aria-checked="false" data-pdp-fab-class="fab-charcoal" data-pdp-dot-class="sw-charcoal" data-pdp-label="Xám than (#4B4E50)"><i class="sw-charcoal"></i>Than</button>
+            <button type="button" class="f-chip f-chip-xs" role="radio" aria-checked="false" data-pdp-fab-class="fab-moss" data-pdp-dot-class="sw-moss" data-pdp-label="Rêu đậm (#5F6B5C)"><i class="sw-moss"></i>Rêu</button>
+            <button type="button" class="f-chip f-chip-xs" role="radio" aria-checked="false" data-pdp-fab-class="fab-ivory" data-pdp-dot-class="sw-ivory" data-pdp-label="Ngà (#E4DED2)"><i class="sw-ivory"></i>Ngà</button>
+          </span>
+        </div>
+      <% } %>
+      <div><span>Phong cách</span><span><%= product.style %></span></div>
+      <div><span>Bảo hành (demo)</span><span>5 năm khung, 24 tháng bề mặt</span></div>
     </div>
 
-    <div class="form-grid">
-      <div class="field">
+    <div class="f-price-row pdp-price-row">
+      <div>
+        <small>Giá tham khảo</small>
+        <strong class="price-lg price-nowrap"><%= product.priceFormatted %></strong>
+      </div>
+      <div class="field pdp-qty-field">
         <label for="detail-qty">Số lượng</label>
-        <input id="detail-qty" class="input" type="number" min="1" max="<%= Math.max(1, product.stockQuantity) %>" value="1">
-      </div>
-      <div class="field">
-        <button
-          type="button"
-          class="btn btn-primary"
-          data-action="add-to-cart"
-          data-product-id="<%= product.id %>"
-          data-qty-input="detail-qty"
-          <%= product.stockQuantity <= 0 ? 'disabled' : '' %>
-        >
-          Thêm vào giỏ hàng
-        </button>
+        <input id="detail-qty" class="input qty-direct-input" type="number" min="1" max="<%= Math.max(1, product.stockQuantity) %>" value="1">
       </div>
     </div>
 
-    <div class="card-actions">
-      <a class="btn btn-sage" href="/studio">Thử đặt trong Preview Studio 2.5D</a>
+    <div class="card-actions pdp-actions">
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-action="add-to-cart"
+        data-product-id="<%= product.id %>"
+        data-qty-input="detail-qty"
+        <%= product.stockQuantity <= 0 ? 'disabled' : '' %>
+      >Thêm vào giỏ hàng</button>
+      <a class="btn btn-secondary" href="/studio?productId=<%= encodeURIComponent(product.id) %>">Thử đặt trong Studio 2.5D</a>
+    </div>
+  </div>
+</section>
+
+<section class="section card card-stone">
+  <div class="section-head">
+    <div>
+      <small class="eyebrow">Ước lượng không gian</small>
+      <h2>Kiểm tra độ vừa vặn với tường &amp; lối đi</h2>
     </div>
   </div>
 
-  <div class="card">
-    <span class="badge badge-sage">WP-GREEN-05A · FR-C8.1</span>
-    <h2>Kiểm tra độ phù hợp tường &amp; lối đi (Wall Fit Check)</h2>
-    <p class="muted">Sử dụng kích thước chính xác: Dài <strong><%= product.lengthCm %> cm</strong> · Sâu <strong><%= product.depthCm %> cm</strong> · Cao <strong><%= product.heightCm %> cm</strong>.</p>
-
-    <form id="wall-fit-form" data-length-cm="<%= product.lengthCm %>" data-depth-cm="<%= product.depthCm %>">
+  <form id="wall-fit-form" data-length-cm="<%= product.lengthCm %>" data-depth-cm="<%= product.depthCm %>">
+    <div class="form-grid">
       <div class="field">
         <label for="fit-room-mode">Chọn cỡ phòng</label>
         <select id="fit-room-mode" class="select">
@@ -69,7 +129,6 @@
           <option value="CUSTOM">Nhập kích thước tùy chỉnh (cm)</option>
         </select>
       </div>
-
       <div id="fit-custom-fields" class="form-grid hidden">
         <div class="field">
           <label for="fit-wall-cm">Chiều dài tường (cm)</label>
@@ -80,18 +139,105 @@
           <input id="fit-depth-cm" class="input" type="number" min="100" max="2000" value="350">
         </div>
       </div>
-
-      <button type="submit" class="btn btn-secondary">Tính toán độ vừa vặn</button>
-    </form>
-
-    <div id="wall-fit-result" class="alert alert-info">
-      <p>
-        Tỷ lệ chiếm tường: <strong><%= defaultFit.wallRatio.percent.toFixed(1) %>%</strong> (<%= defaultFit.wallRatio.status %>)
-        | Lối đi còn lại: <strong><%= defaultFit.walkway.clearanceCm %> cm</strong> (<%= defaultFit.walkway.status %>)
-      </p>
-      <p class="muted"><%= defaultFit.disclaimer %></p>
+      <div class="field">
+        <button type="submit" class="btn btn-secondary">Tính toán độ vừa vặn</button>
+      </div>
     </div>
+  </form>
+
+  <div id="wall-fit-result" class="alert alert-info">
+    <p>
+      Tỷ lệ chiếm tường: <strong><%= defaultFit.wallRatio.percent.toFixed(1) %>%</strong> (<%= FIT_VI[defaultFit.wallRatio.status] || defaultFit.wallRatio.status %>)
+      · Lối đi còn lại: <strong><%= defaultFit.walkway.clearanceCm %> cm</strong> (<%= FIT_VI[defaultFit.walkway.status] || defaultFit.walkway.status %>)
+    </p>
+    <p class="muted"><%= defaultFit.disclaimer %></p>
   </div>
 </section>
+
+<section class="section card" id="product-reviews-section">
+  <div class="section-head compact-head">
+    <div>
+      <small class="eyebrow">Cảm nhận khách hàng (Demo)</small>
+      <h2>Đánh giá &amp; Bình luận</h2>
+    </div>
+    <div class="review-summary-badge">
+      <% if (_reviewsData.stats.count > 0) { %>
+        <strong class="star-lg">★ <%= _reviewsData.stats.averageRating.toFixed(1) %> / 5</strong>
+        <span class="muted">(<%= _reviewsData.stats.count %> đánh giá)</span>
+      <% } else { %>
+        <span class="muted">Chưa có đánh giá</span>
+      <% } %>
+    </div>
+  </div>
+
+  <% if (_reviewsData.reviews.length > 0) { %>
+    <div class="review-list" id="pdp-review-list">
+      <% _reviewsData.reviews.forEach(function(rv) { %>
+        <article class="review-item">
+          <div class="card-meta-row">
+            <span>
+              <strong><%= rv.authorName %></strong>
+              <% if (rv.verifiedPurchase) { %>
+                <span class="badge badge-sage nowrap">Đã mua hàng</span>
+              <% } %>
+            </span>
+            <span class="muted nowrap"><%= _fmtDate(rv.createdAt) %></span>
+          </div>
+          <div class="review-stars" aria-label="<%= rv.rating %> trên 5 sao"><%= '★'.repeat(rv.rating) %><%= '☆'.repeat(5 - rv.rating) %></div>
+          <p class="review-comment"><%= rv.comment %></p>
+        </article>
+      <% }) %>
+    </div>
+  <% } else { %>
+    <p class="muted" id="pdp-review-empty">Hãy là người đầu tiên chia sẻ trải nghiệm về sản phẩm này.</p>
+    <div class="review-list hidden" id="pdp-review-list"></div>
+  <% } %>
+
+  <div class="review-form-wrap section">
+    <% if (typeof currentUser !== 'undefined' && currentUser) { %>
+      <h3>Viết đánh giá của bạn</h3>
+      <form id="pdp-review-form" data-product-id="<%= product.id %>">
+        <div class="form-grid">
+          <div class="field">
+            <label for="review-rating">Mức độ hài lòng</label>
+            <select id="review-rating" name="rating" class="select" required>
+              <option value="5" selected>5 sao — Rất hài lòng</option>
+              <option value="4">4 sao — Hài lòng</option>
+              <option value="3">3 sao — Bình thường</option>
+              <option value="2">2 sao — Chưa hài lòng</option>
+              <option value="1">1 sao — Không hài lòng</option>
+            </select>
+          </div>
+          <div class="field review-comment-field">
+            <label for="review-comment">Nhận xét (5–500 ký tự)</label>
+            <input id="review-comment" name="comment" type="text" class="input" required minlength="5" maxlength="500" placeholder="Chia sẻ cảm nhận về chất liệu, kích thước, độ hoàn thiện...">
+          </div>
+        </div>
+        <div class="card-actions">
+          <button type="submit" class="btn btn-primary btn-sm">Gửi đánh giá</button>
+        </div>
+      </form>
+    <% } else { %>
+      <p class="muted">Bạn cần <a href="/auth/login?next=<%= encodeURIComponent('/san-pham/' + (product.slug || product.id)) %>"><strong>đăng nhập</strong></a> để gửi đánh giá sản phẩm.</p>
+    <% } %>
+  </div>
+</section>
+
+<% if (typeof relatedProducts !== 'undefined' && relatedProducts && relatedProducts.length > 0) { %>
+  <section class="section">
+    <div class="section-head">
+      <div>
+        <small class="eyebrow">Phối cùng không gian</small>
+        <h2>Sản phẩm liên quan</h2>
+      </div>
+      <a href="/catalog?categoryId=<%= encodeURIComponent(product.categoryId) %>">Xem thêm cùng danh mục →</a>
+    </div>
+    <div class="grid-4">
+      <% relatedProducts.forEach(function(rp) { %>
+        <%- include('partials/product_card', { p: rp, cardVariant: 'catalog' }) %>
+      <% }) %>
+    </div>
+  </section>
+<% } %>
 
 <%- include('partials/footer') %>

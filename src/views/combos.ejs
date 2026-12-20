@@ -1,13 +1,11 @@
 <%- include('partials/header', { title, cartCount }) %>
 
-<h1>Curated Combos — Bộ Phối Sẵn Đồng Bộ</h1>
-<p class="lead">
-  6 gói nội thất cố định (COMBO-01..COMBO-06) áp dụng công thức phân bổ chiết khấu pro-rata nguyên đồng VND (EDR-113) và quản lý tách lẻ theo <span class="mono">combo_instance_id</span>.
-</p>
-
-<div class="alert alert-info">
-  <strong>Minh bạch SKU dùng chung (WP-GREEN-06A):</strong>
-  Các SKU xuất hiện ở nhiều gói combo (<%= sharedSkuTransparency.sharedSkus.map((s) => s.productId).join(', ') %>) được kiểm tra tồn kho động tổng hợp khi thêm nhiều gói hoặc đặt hàng.
+<div class="section-head">
+  <div>
+    <small class="eyebrow">Đồng bộ phong cách</small>
+    <h1>Bộ phối sẵn (Curated Combos)</h1>
+    <p class="lead">6 gói nội thất phối sẵn theo phong cách Scandinavian, Minimalist và Modern với mức tiết kiệm trọn bộ rõ ràng theo từng sản phẩm.</p>
+  </div>
 </div>
 
 <div class="hero-cta-row">
@@ -19,11 +17,11 @@
 
 <div class="grid-2">
   <% combos.forEach(function(combo) { %>
-    <article class="card">
+    <article class="card card-stone">
       <div class="card-meta-row">
         <span class="badge badge-dark"><%= combo.id %> · <%= combo.style %></span>
         <span class="badge <%= combo.availability.isAvailable ? 'badge-sage' : 'badge-danger' %>">
-          <%= combo.availability.isAvailable ? 'Sẵn sàng giao trọn bộ' : 'Không đủ tồn kho' %>
+          <%= combo.availability.isAvailable ? 'Đủ hàng trọn bộ' : 'Tạm thiếu tồn kho' %>
         </span>
       </div>
 
@@ -44,7 +42,7 @@
             <% combo.detailedItems.forEach(function(it) { %>
               <tr>
                 <td>
-                  <a href="/products/<%= encodeURIComponent(it.productId) %>"><%= it.name %></a>
+                  <a href="/products/<%= encodeURIComponent(it.productId) %>"><strong><%= it.name %></strong></a>
                   <div class="muted mono"><%= it.sku %> · <%= it.lengthCm %>×<%= it.depthCm %>×<%= it.heightCm %>cm</div>
                 </td>
                 <td><%= it.quantity %></td>
@@ -71,12 +69,8 @@
           data-action="add-combo-to-cart"
           data-combo-id="<%= combo.id %>"
           <%= (!comboCartEnabled || !combo.availability.isAvailable) ? 'disabled' : '' %>
-        >
-          Thêm trọn bộ vào giỏ hàng
-        </button>
-        <a class="btn btn-sage" href="/studio?combo=<%= encodeURIComponent(combo.id) %>">
-          Phối trong Studio 2.5D
-        </a>
+        >Thêm trọn bộ vào giỏ</button>
+        <a class="btn btn-secondary" href="/studio?combo=<%= encodeURIComponent(combo.id) %>">Phối trong Studio 2.5D</a>
       </div>
     </article>
   <% }) %>

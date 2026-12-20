@@ -234,35 +234,51 @@
       .catch(function ignoreErr() {});
   }
 
+  function resolveCanvasFill(item) {
+    if (item.isPreset) return { fill: 'rgba(61, 107, 87, 0.34)', stroke: '#2D5242', text: '#1B3A2C' };
+    const t = String(item.productType || '').toLowerCase();
+    if (t === 'rug') return { fill: 'rgba(218, 210, 196, 0.72)', stroke: '#9B907E', text: '#2C2A26' };
+    if (t === 'lamp') return { fill: 'rgba(229, 211, 179, 0.88)', stroke: '#8F7143', text: '#2C2418' };
+    if (t === 'plant') return { fill: 'rgba(91, 115, 100, 0.82)', stroke: '#3B4D42', text: '#FFFFFF' };
+    if (t === 'coffee_table' || t === 'dining_table') return { fill: 'rgba(200, 176, 146, 0.90)', stroke: '#7A5E3E', text: '#2B2218' };
+    if (t === 'mirror') return { fill: 'rgba(197, 206, 214, 0.82)', stroke: '#5C6974', text: '#1D252C' };
+    return { fill: 'rgba(110, 88, 70, 0.88)', stroke: '#423328', text: '#FFFFFF' };
+  }
+
   function buildFabricItemGroup(item, pxPerCm) {
-    const w = Math.max(36, Math.round(item.widthCm * pxPerCm));
-    const h = Math.max(30, Math.round(item.heightCm * pxPerCm));
-    const centerX = Math.max(w / 2 + 4, Math.min(CANVAS_WIDTH - w / 2 - 4, Math.round(item.xRatio * CANVAS_WIDTH)));
-    const centerY = Math.max(h / 2 + 24, Math.min(CANVAS_HEIGHT - h / 2 - 14, Math.round(item.yRatio * CANVAS_HEIGHT)));
+    const isFloorRug = item.productType === 'rug' || Number(item.heightCm) <= 6;
+    const rawHeightCm = isFloorRug ? Math.max(Number(item.depthCm) || 140, 40) : Number(item.heightCm) || 80;
+    const w = Math.max(44, Math.round(item.widthCm * pxPerCm));
+    const h = Math.max(36, Math.round(rawHeightCm * pxPerCm));
+    const centerX = Math.max(w / 2 + 8, Math.min(CANVAS_WIDTH - w / 2 - 8, Math.round(item.xRatio * CANVAS_WIDTH)));
+    const centerY = Math.max(h / 2 + 24, Math.min(CANVAS_HEIGHT - h / 2 - 18, Math.round(item.yRatio * CANVAS_HEIGHT)));
+    const tone = resolveCanvasFill(item);
 
     const rect = new fabricLib.Rect({
       width: w,
       height: h,
       originX: 'center',
       originY: 'center',
-      rx: 4,
-      ry: 4,
-      fill: item.isPreset ? 'rgba(61, 107, 87, 0.42)' : 'rgba(124, 81, 40, 0.85)',
-      stroke: item.isPreset ? '#2D5242' : '#4E3115',
-      strokeWidth: 2,
+      rx: isFloorRug ? 2 : 6,
+      ry: isFloorRug ? 2 : 6,
+      fill: tone.fill,
+      stroke: tone.stroke,
+      strokeWidth: isFloorRug ? 1.5 : 2,
     });
 
     const displayLabel = resolveItemLabel(item);
-    const shortLabel = displayLabel.length > 22 ? displayLabel.slice(0, 21) + '…' : displayLabel;
+    const shortLabel = displayLabel.length > 28 ? displayLabel.slice(0, 27) + '…' : displayLabel;
+    const dimText = isFloorRug ? item.widthCm + '×' + (item.depthCm || rawHeightCm) + 'cm' : item.widthCm + '×' + item.heightCm + 'cm';
     const textObj = createFabricTextCompat(
-      shortLabel + '\n' + item.widthCm + '×' + item.heightCm + 'cm',
+      shortLabel + '\n' + dimText,
       {
         originX: 'center',
-        originY: 'center',
+        originY: isFloorRug ? 'bottom' : 'center',
+        top: isFloorRug ? h / 2 - 8 : 0,
         fontSize: 11,
         fontFamily: 'Segoe UI, sans-serif',
         textAlign: 'center',
-        fill: item.isPreset ? '#1B3A2C' : '#FFFFFF',
+        fill: tone.text,
       }
     );
 
@@ -427,6 +443,8 @@
       const kind = item.isPreset ? '[Preset 0 VND]' : '[SKU Thương mại]';
       const selectedMark = activeUid === item.uid ? ' ★ ' : '';
       const rot = normalizeRotationDeg(item.rotationDeg);
+      const isFloorRug = item.productType === 'rug' || Number(item.heightCm) <= 6;
+      const listSecondDim = isFloorRug ? (item.depthCm || item.heightCm) : item.heightCm;
       labelEl.textContent =
         selectedMark +
         '[L' +
@@ -438,7 +456,7 @@
         ' (' +
         item.widthCm +
         '×' +
-        item.heightCm +
+        listSecondDim +
         'cm' +
         (rot ? ', ' + rot + '°' : '') +
         ')';
@@ -639,16 +657,20 @@
       return;
     }
     const uid = 'it-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
-    const offset = (state.items.length % 6) * 0.06;
+    const idx = state.items.length;
+    const colSlots = [0.22, 0.50, 0.78, 0.36, 0.64];
+    const rowSlots = [0.46, 0.64, 0.50];
     const item = {
       uid,
       isPreset: Boolean(itemData.isPreset),
       presetObjectCode: itemData.presetObjectCode || null,
       productId: itemData.productId || null,
+      productType: itemData.productType || null,
       widthCm: Number(itemData.widthCm) || 100,
       heightCm: Number(itemData.heightCm) || 80,
-      xRatio: clampRatio(0.32 + offset),
-      yRatio: clampRatio(0.64 + (state.items.length % 2) * 0.06),
+      depthCm: itemData.depthCm ? Number(itemData.depthCm) : null,
+      xRatio: clampRatio(itemData.xRatio !== undefined ? Number(itemData.xRatio) : colSlots[idx % colSlots.length]),
+      yRatio: clampRatio(itemData.yRatio !== undefined ? Number(itemData.yRatio) : rowSlots[Math.floor(idx / colSlots.length) % rowSlots.length]),
       rotationDeg: 0,
     };
     item.label = resolveItemLabel(item);
@@ -696,9 +718,11 @@
       addItemToCanvas({
         isPreset: false,
         productId: btn.getAttribute('data-product-id'),
+        productType: btn.getAttribute('data-product-type') || null,
         label: btn.getAttribute('data-label'),
         widthCm: btn.getAttribute('data-width-cm'),
         heightCm: btn.getAttribute('data-height-cm'),
+        depthCm: btn.getAttribute('data-depth-cm') || null,
       });
     });
   });
@@ -1047,7 +1071,17 @@
     });
   }
 
-  // Optional preload of a Curated Combo via /studio?combo=COMBO-XX
+  // Optional preload of a Curated Combo via /studio?combo=COMBO-XX (spread cleanly across the canvas)
+  function layoutHintForIndex(productType, idx, total) {
+    if (productType === 'rug') return { xRatio: 0.45, yRatio: 0.65 };
+    if (productType === 'sofa' || productType === 'bed') return { xRatio: 0.44, yRatio: 0.39 };
+    if (productType === 'coffee_table' || productType === 'dining_table') return { xRatio: 0.44, yRatio: 0.67 };
+    if (productType === 'lamp' || productType === 'plant' || productType === 'mirror') return { xRatio: 0.82, yRatio: 0.50 };
+    if (productType === 'tv_shelf' || productType === 'wardrobe' || productType === 'wine_cabinet') return { xRatio: 0.18, yRatio: 0.48 };
+    const spread = total > 1 ? 0.18 + (idx / (total - 1)) * 0.64 : 0.48;
+    return { xRatio: spread, yRatio: idx % 2 === 0 ? 0.42 : 0.68 };
+  }
+
   async function maybePreloadCombo() {
     const comboId = root.getAttribute('data-preload-combo');
     if (!comboId || !apiRequest) return;
@@ -1057,13 +1091,27 @@
         return c.id === comboId;
       });
       if (!found || !Array.isArray(found.detailedItems)) return;
-      found.detailedItems.forEach(function addComboSku(it) {
+      // Place rugs first so furniture layers cleanly above them
+      const sorted = found.detailedItems.slice().sort(function (a, b) {
+        const aRug = a.productType === 'rug' || Number(a.heightCm) <= 6 ? 0 : 1;
+        const bRug = b.productType === 'rug' || Number(b.heightCm) <= 6 ? 0 : 1;
+        return aRug - bRug;
+      });
+      sorted.forEach(function addComboSku(it, idx) {
+        const paletteBtn = document.querySelector('[data-studio-add-product][data-product-id="' + it.productId + '"]');
+        const pType = it.productType || (paletteBtn ? paletteBtn.getAttribute('data-product-type') : null);
+        const depthCm = it.depthCm || (paletteBtn ? paletteBtn.getAttribute('data-depth-cm') : null);
+        const pos = layoutHintForIndex(pType, idx, sorted.length);
         addItemToCanvas({
           isPreset: false,
           productId: it.productId,
+          productType: pType,
           label: it.name,
           widthCm: it.lengthCm || 120,
           heightCm: it.heightCm || 80,
+          depthCm,
+          xRatio: pos.xRatio,
+          yRatio: pos.yRatio,
         });
       });
       if (draftNameInput && !draftNameInput.value) {
@@ -1073,10 +1121,35 @@
     } catch (_) {}
   }
 
+  // Optional preload of a single SKU from PDP via /studio?productId=p-XX
+  function maybePreloadProduct() {
+    const prodId = root.getAttribute('data-preload-product');
+    if (!prodId || root.getAttribute('data-preload-combo')) return;
+    const paletteBtn = document.querySelector('[data-studio-add-product][data-product-id="' + prodId + '"]');
+    if (!paletteBtn) return;
+    const label = paletteBtn.getAttribute('data-label') || prodId;
+    addItemToCanvas({
+      isPreset: false,
+      productId: prodId,
+      productType: paletteBtn.getAttribute('data-product-type') || null,
+      label,
+      widthCm: paletteBtn.getAttribute('data-width-cm') || 120,
+      heightCm: paletteBtn.getAttribute('data-height-cm') || 80,
+      depthCm: paletteBtn.getAttribute('data-depth-cm') || null,
+      xRatio: 0.50,
+      yRatio: 0.54,
+    });
+    if (draftNameInput && !draftNameInput.value) {
+      draftNameInput.value = 'Thử bố trí — ' + label;
+    }
+    showToast('Đã đưa "' + label + '" lên bàn vẽ Studio 2.5D.', 'success');
+  }
+
   initFabricCanvas();
   redrawFabricCanvas();
   checkAutosaveAvailability();
   maybePreloadCombo();
+  maybePreloadProduct();
 
   // FR-C8.3: Periodic LocalStorage autosave every 30 seconds (strict preset/SKU coordinates only, zero PII)
   window.setInterval(function autoSaveTick() {

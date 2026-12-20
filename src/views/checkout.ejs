@@ -1,11 +1,21 @@
 <%- include('partials/header', { title, cartCount }) %>
 
+<div class="stepper" aria-label="Tiến trình đặt hàng">
+  <a class="stepper-item done" href="/cart"><span class="stepper-num">✓</span>Giỏ hàng</a>
+  <span class="stepper-item active"><span class="stepper-num">2</span>Giao hàng &amp; Thanh toán</span>
+  <span class="stepper-item"><span class="stepper-num">3</span>Xác nhận đơn</span>
+</div>
+
 <h1>Thanh toán đơn hàng</h1>
 
 <% if (errorMessage) { %>
   <div class="alert alert-danger" role="alert"><%= errorMessage %></div>
 <% } %>
 
+<%
+  const _fv = (typeof formValues !== 'undefined' && formValues) ? formValues : {};
+  const _pm = _fv.paymentMethod || 'COD';
+%>
 <div class="grid-2">
   <form class="card" method="post" action="/checkout">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
@@ -14,44 +24,51 @@
     <h2>Thông tin giao hàng</h2>
     <div class="field">
       <label for="recipientName">Họ tên người nhận</label>
-      <input id="recipientName" class="input" type="text" name="recipientName" required autocomplete="name" value="<%= currentUser ? currentUser.fullName : '' %>">
+      <input id="recipientName" class="input" type="text" name="recipientName" required autocomplete="name" value="<%= _fv.recipientName !== undefined ? _fv.recipientName : (currentUser ? currentUser.fullName : '') %>">
     </div>
     <div class="field">
       <label for="phone">Số điện thoại Việt Nam (10 số)</label>
-      <input id="phone" class="input" type="tel" name="phone" required autocomplete="tel" value="<%= currentUser && currentUser.phone ? currentUser.phone : '0912345678' %>" placeholder="09xxxxxxxx">
+      <input id="phone" class="input" type="tel" name="phone" required autocomplete="tel" value="<%= _fv.phone !== undefined ? _fv.phone : (currentUser && currentUser.phone ? currentUser.phone : '') %>" placeholder="09xxxxxxxx">
     </div>
     <div class="field">
       <label for="address">Địa chỉ nhận hàng chi tiết</label>
-      <input id="address" class="input" type="text" name="address" required autocomplete="street-address" placeholder="Số nhà, đường, phường/xã, quận/huyện">
+      <input id="address" class="input" type="text" name="address" required autocomplete="street-address" value="<%= _fv.address || '' %>" placeholder="Số nhà, đường, phường/xã, quận/huyện">
     </div>
     <div class="field">
       <label for="province">Tỉnh / Thành phố</label>
-      <input id="province" class="input" type="text" name="province" required autocomplete="address-level1" placeholder="TP. Hồ Chí Minh">
+      <input id="province" class="input" type="text" name="province" required autocomplete="address-level1" value="<%= _fv.province || '' %>" placeholder="TP. Hồ Chí Minh">
+      <small id="checkout-shipping-zone-note" class="muted">Nội thành TP.HCM / Hà Nội miễn phí giao lắp; tỉnh lân cận 150.000 ₫; toàn quốc 250.000 ₫.</small>
+    </div>
+
+    <div class="field">
+      <label for="couponCode">Mã giảm giá / Voucher (tùy chọn)</label>
+      <div class="coupon-apply-row">
+        <input id="couponCode" class="input mono" type="text" name="couponCode" maxlength="32" value="<%= _fv.couponCode || '' %>" placeholder="VD: CHAO2026, HOMEDECOR10, FREESHIP">
+        <button type="button" id="checkout-apply-coupon-btn" class="btn btn-secondary btn-sm nowrap">Áp dụng</button>
+      </div>
+      <small id="checkout-coupon-feedback" class="muted"></small>
     </div>
 
     <div class="field">
       <label for="paymentMethod">Phương thức thanh toán</label>
       <select id="paymentMethod" class="select" name="paymentMethod">
-        <option value="COD">Thanh toán khi nhận hàng (COD)</option>
-        <option value="PAYOS">PayOS Chuyển khoản QR — CHẾ ĐỘ MÔ PHỎNG (<%= payosMode %>, TTL 15 phút)</option>
+        <option value="COD" <%= _pm === 'COD' ? 'selected' : '' %>>Thanh toán khi nhận hàng (COD)</option>
+        <option value="PAYOS" <%= _pm === 'PAYOS' ? 'selected' : '' %>>PayOS QR — Chế độ mô phỏng (<%= payosMode %>, hạn 15 phút)</option>
         <% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>
-          <option value="BANK_TRANSFER_QR">Chuyển khoản ngân hàng VietQR (DEMO — KHÔNG CHUYỂN TIỀN THẬT, TTL 15 phút)</option>
+          <option value="BANK_TRANSFER_QR" <%= _pm === 'BANK_TRANSFER_QR' ? 'selected' : '' %>>Chuyển khoản VietQR — Chế độ Demo (KHÔNG CHUYỂN TIỀN THẬT, hạn 15 phút)</option>
         <% } %>
       </select>
     </div>
 
     <div class="alert alert-warning">
-      <strong>Lưu ý kiểm thử:</strong> Khóa chống trùng đơn <span class="mono"><%= idempotencyKey %></span> được gắn tự động cho phiên đặt hàng này (EDR-112). PayOS chỉ chạy ở chế độ mô phỏng (<span class="mono">SIMULATED_SANDBOX_ADAPTER</span>).
-      <% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>
-        Mã VietQR chỉ là hướng dẫn thanh toán, không bao giờ tự chuyển đơn sang <span class="mono">PAID</span> nếu chưa đối soát hợp lệ (KHÔNG chuyển tiền thật).
-      <% } %>
+      <strong>Chế độ Demo:</strong> Đơn hàng và thanh toán được mô phỏng an toàn — <strong>KHÔNG CHUYỂN TIỀN THẬT</strong>. Hệ thống tự gắn khóa chống tạo đơn trùng cho phiên này.
     </div>
 
     <button type="submit" class="btn btn-primary">Xác nhận đặt hàng (<%= cart.finalTotalFormatted %>)</button>
   </form>
 
-  <aside class="card">
-    <h2>Tóm tắt giỏ hàng (<%= cart.totalUnits %> sản phẩm)</h2>
+  <aside class="card card-stone">
+    <h2>Tóm tắt đơn hàng (<%= cart.totalUnits %> sản phẩm)</h2>
     <div class="placed-list">
       <% cart.items.forEach(function(item) { %>
         <div class="placed-row">
@@ -60,10 +77,26 @@
         </div>
       <% }) %>
     </div>
-    <hr>
-    <div class="card-meta-row"><span>Tạm tính:</span><strong><%= cart.subtotalFormatted %></strong></div>
-    <div class="card-meta-row"><span>Chiết khấu Combo:</span><strong>-<%= cart.discountFormatted %></strong></div>
-    <div class="card-meta-row"><span>Tổng thanh toán:</span><span class="price-text"><%= cart.finalTotalFormatted %></span></div>
+    <div class="f-spec">
+      <div><span>Tạm tính</span><strong id="checkout-quote-subtotal" class="price-nowrap"><%= cart.subtotalFormatted %></strong></div>
+      <div><span>Chiết khấu Combo</span><strong class="price-nowrap"><%= cart.discountVnd !== '0' ? '-' + cart.discountFormatted : '0 ₫' %></strong></div>
+      <div><span>Giảm Voucher</span><strong id="checkout-quote-coupon" class="price-nowrap">0 ₫</strong></div>
+      <div><span>Phí vận chuyển (demo)</span><span id="checkout-quote-shipping" class="price-nowrap">Miễn phí</span></div>
+    </div>
+    <div class="card-meta-row">
+      <span>Tổng thanh toán</span>
+      <span id="checkout-quote-total" class="price-lg price-nowrap"><%= cart.finalTotalFormatted %></span>
+    </div>
+    <% if (typeof activeCoupons !== 'undefined' && activeCoupons && activeCoupons.length > 0) { %>
+      <div class="voucher-hints compact-vouchers">
+        <small class="eyebrow">Voucher khả dụng (nhấn để điền)</small>
+        <div class="f-chips">
+          <% activeCoupons.forEach(function(cp) { %>
+            <button type="button" class="f-chip f-chip-xs mono" data-fill-coupon="<%= cp.code %>"><%= cp.code %></button>
+          <% }) %>
+        </div>
+      </div>
+    <% } %>
   </aside>
 </div>
 

@@ -1,26 +1,24 @@
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-grid">
+  <footer class="site-footer" id="dv">
+    <div class="footer-grid">
       <div>
-        <h4>HomeDecor Studio — Release Candidate</h4>
+        <h4>HomeDecor Studio</h4>
         <p>
-          Nền tảng thương mại điện tử nội thất B2C tích hợp Preview Your Space 2.5D,
-          áp dụng toàn bộ miền nghiệp vụ đã thẩm định (whole-VND BIGINT, FND-01/02, WP-GREEN-01A..06B).
+          Showroom nội thất tối giản demo tại TP. Hồ Chí Minh, tích hợp công cụ bố trí không gian 2.5D trực tiếp trên trình duyệt.
         </p>
       </div>
       <div>
-        <h4>Trạng thái minh bạch nghiệm thu</h4>
+        <h4>Liên hệ &amp; Tư vấn riêng</h4>
         <p>
-          Hình ảnh hiển thị sử dụng sơ đồ kích thước Placeholder (<span class="mono">ODG-06: 0/47 COMMERCIAL_READY</span>).
-          Cổng PayOS chỉ chạy ở chế độ <span class="mono">SIMULATED_SANDBOX_ADAPTER</span>; không kích hoạt thanh toán thật.
+          1900 0000 · hello@homedecor.vn<br>
+          Kiến trúc sư nội thất hỗ trợ phối đồ theo kích thước căn hộ Việt Nam.
         </p>
       </div>
       <div>
-        <h4>Quyền riêng tư &amp; Bảo vệ dữ liệu</h4>
+        <h4>Minh bạch Demo &amp; Quyền riêng tư</h4>
         <p>
-          Tuân thủ ranh giới Luật 91/2025/QH15 &amp; Nghị định 356/2025/NĐ-CP: không lưu PII/ảnh upload trong bản phối preset,
-          không ghi mật khẩu/SĐT vào log hệ thống, AI Vision bị khóa (<span class="mono">ADR-PROD-06</span>).
+          Hình ảnh minh họa vector kiểu Fusion (<span class="mono">ODG-06: 0/47</span> tài sản thương mại). Giá, tồn kho và thanh toán (COD / PayOS / VietQR) vận hành ở chế độ mô phỏng.
         </p>
         <p>
           <a href="/chinh-sach-bao-mat">Chính sách bảo mật</a> ·
@@ -29,10 +27,41 @@
         </p>
       </div>
     </div>
+    <div class="f-footer-giant" aria-hidden="true">HomeDecor</div>
   </footer>
+
+  <% if (typeof bodyClass !== 'undefined' && bodyClass === 'page-home') { %>
+    <div class="f-stylist">
+      <div class="f-stylist-panel" id="fusion-stylist-panel" hidden>
+        <h4>Gợi ý phối đồ</h4>
+        <p class="muted">Trả lời 2 câu, hệ thống chọn sẵn chất liệu cho sofa Oslo.</p>
+        <div class="f-stylist-q">Phong cách</div>
+        <div class="f-chips" id="fusion-q1" role="radiogroup" aria-label="Phong cách">
+          <button type="button" class="f-chip f-chip-text" role="radio" aria-checked="true" data-idx="0">Tối giản</button>
+          <button type="button" class="f-chip f-chip-text" role="radio" aria-checked="false" data-idx="1">Ấm áp</button>
+          <button type="button" class="f-chip f-chip-text" role="radio" aria-checked="false" data-idx="2">Sang trọng</button>
+          <button type="button" class="f-chip f-chip-text" role="radio" aria-checked="false" data-idx="3">Tự nhiên</button>
+        </div>
+        <div class="f-stylist-q">Diện tích phòng</div>
+        <div class="f-chips" id="fusion-q2" role="radiogroup" aria-label="Diện tích phòng">
+          <button type="button" class="f-chip f-chip-text" role="radio" aria-checked="true" data-idx="0">Dưới 50 m²</button>
+          <button type="button" class="f-chip f-chip-text" role="radio" aria-checked="false" data-idx="1">50 – 100 m²</button>
+          <button type="button" class="f-chip f-chip-text" role="radio" aria-checked="false" data-idx="2">Trên 100 m²</button>
+        </div>
+        <div class="f-stylist-res hidden" id="fusion-stylist-res">
+          <p id="fusion-stylist-text"></p>
+          <button type="button" class="btn btn-primary" id="fusion-stylist-apply">Áp dụng vào Studio</button>
+        </div>
+      </div>
+      <button type="button" class="f-stylist-btn" id="fusion-stylist-btn" aria-expanded="false" aria-controls="fusion-stylist-panel">
+        <b>✦</b><span>Gợi ý phối đồ</span>
+      </button>
+    </div>
+  <% } %>
 
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
   <script src="/js/app.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
+  <script src="/js/fusion.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
   <% if (typeof loadStudioScript !== 'undefined' && loadStudioScript) { %>
     <script src="/vendor/fabric.min.js"></script>
     <script src="/js/studio.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>

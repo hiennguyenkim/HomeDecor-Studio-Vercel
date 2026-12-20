@@ -1,78 +1,161 @@
 <%- include('partials/header', { title, cartCount }) %>
+<%
+  const STATUS_VI = {
+    PENDING: 'Chờ xử lý',
+    PAID: 'Đã thanh toán',
+    SHIPPING: 'Đang giao hàng',
+    COMPLETED: 'Hoàn tất',
+    CANCELLED: 'Đã hủy',
+    REFUNDED: 'Đã hoàn tiền',
+  };
+  const METHOD_VI = {
+    COD: 'Thanh toán khi nhận hàng (COD)',
+    PAYOS: 'PayOS QR (Mô phỏng)',
+    BANK_TRANSFER_QR: 'Chuyển khoản VietQR (Demo)',
+  };
+  const MODE_VI = {
+    COD_LOCAL: 'Nội bộ (Demo)',
+    BANK_QR_AUTO: 'VietQR tự động (Demo)',
+    PAYOS_SIMULATED: 'PayOS mô phỏng',
+    SIMULATED: 'Mô phỏng',
+  };
+  const RECON_VI = {
+    NONE: 'Chưa đối soát',
+    BANK_WEBHOOK_HMAC: 'Webhook ngân hàng (HMAC)',
+    GMAIL_API_POLL: 'Gmail API',
+    GMAIL_PUBSUB: 'Gmail Pub/Sub',
+    ADMIN_MANUAL: 'Admin đối soát thủ công',
+    SIMULATION: 'Giả lập (Demo)',
+  };
+  const ROLE_VI = {
+    CUSTOMER: 'Khách hàng',
+    ADMIN: 'Quản trị viên',
+    SYSTEM: 'Hệ thống',
+  };
+  const ACTION_VI = {
+    ORDER_CREATED: 'Đã khởi tạo đơn hàng',
+    PAYOS_PAYMENT_PAID_T1: 'Thanh toán PayOS đã xác nhận',
+    PAYOS_V2_PAYMENT_PAID_T1: 'Thanh toán PayOS đã xác nhận',
+    BANK_QR_PAYMENT_PAID: 'Đã đối soát chuyển khoản VietQR',
+    ADMIN_MANUAL_PAYMENT_RECONCILE: 'Admin xác nhận đối soát thanh toán',
+    ORDER_SHIPPING: 'Đơn hàng đang được giao',
+    ORDER_COMPLETED: 'Đơn hàng hoàn tất',
+    ORDER_CANCELLED: 'Đơn hàng đã hủy & hoàn tồn kho',
+    ORDER_REFUNDED: 'Đơn hàng đã hoàn tiền',
+  };
+  const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
+  const isAdminActor = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'ADMIN');
+  const st = bundle.order.status;
+  const stepIdx = st === 'PENDING' ? 1 : st === 'PAID' ? 2 : st === 'SHIPPING' ? 3 : st === 'COMPLETED' ? 4 : 0;
+%>
 
-<p><a href="/orders">← Quay lại danh sách đơn hàng</a></p>
+<div class="section-head compact-head">
+  <p><a href="/orders">← Quay lại danh sách đơn hàng</a></p>
+  <% if (isAdminActor) { %>
+    <p><a class="btn btn-secondary btn-sm" href="/admin">Về bảng quản trị</a></p>
+  <% } %>
+</div>
 
-<section class="grid-2">
-  <div class="card">
+<div class="stepper" aria-label="Tiến độ đơn hàng">
+  <span class="stepper-item <%= stepIdx >= 1 ? (stepIdx === 1 ? 'active' : 'done') : '' %>"><span class="stepper-num">1</span>Đã đặt</span>
+  <span class="stepper-item <%= stepIdx >= 2 ? (stepIdx === 2 ? 'active' : 'done') : '' %>"><span class="stepper-num">2</span>Đã thanh toán</span>
+  <span class="stepper-item <%= stepIdx >= 3 ? (stepIdx === 3 ? 'active' : 'done') : '' %>"><span class="stepper-num">3</span>Đang giao</span>
+  <span class="stepper-item <%= stepIdx >= 4 ? 'done' : '' %>"><span class="stepper-num">4</span>Hoàn tất</span>
+</div>
+
+<section class="grid-2 order-detail-grid">
+  <div class="card min-w-0">
     <div class="card-meta-row">
-      <span class="badge badge-dark mono"><%= bundle.order.orderCode %></span>
-      <span class="badge <%= bundle.order.status === 'COMPLETED' || bundle.order.status === 'PAID' ? 'badge-sage' : bundle.order.status === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>">
-        <%= bundle.order.status %>
+      <span class="badge badge-dark mono nowrap"><%= bundle.order.orderCode %></span>
+      <span class="badge nowrap <%= st === 'COMPLETED' || st === 'PAID' ? 'badge-sage' : st === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>">
+        <%= STATUS_VI[st] || st %>
       </span>
     </div>
     <h1>Chi tiết đơn hàng</h1>
-    <p class="muted mono">ID: <%= bundle.order.id %> · Tạo lúc: <%= bundle.order.createdAt %></p>
+    <p class="muted">Ngày tạo: <%= _fmtDate(bundle.order.createdAt) %></p>
 
-    <h3>Thông tin giao hàng</h3>
-    <ul>
-      <li>Người nhận: <strong><%= bundle.order.shippingRecipientName %></strong></li>
-      <li>Số điện thoại: <strong class="mono"><%= bundle.order.shippingPhone %></strong></li>
-      <li>Địa chỉ: <strong><%= bundle.order.shippingAddress %>, <%= bundle.order.shippingProvince %></strong></li>
+    <div class="f-spec">
+      <div><span>Người nhận</span><strong><%= bundle.order.shippingRecipientName %></strong></div>
+      <div><span>Số điện thoại</span><span class="mono nowrap"><%= bundle.order.shippingPhone %></span></div>
+      <div><span>Địa chỉ</span><span><%= bundle.order.shippingAddress %>, <%= bundle.order.shippingProvince %></span></div>
       <% if (bundle.order.trackingCode) { %>
-        <li>Mã vận đơn: <strong class="mono"><%= bundle.order.trackingCode %></strong></li>
+        <div><span>Mã vận đơn</span><strong class="mono nowrap"><%= bundle.order.trackingCode %></strong></div>
       <% } %>
       <% if (bundle.order.cancellationReason) { %>
-        <li>Lý do hủy: <strong class="mono"><%= bundle.order.cancellationReason %></strong></li>
+        <div><span>Lý do hủy</span><span><%= bundle.order.cancellationReason %></span></div>
       <% } %>
-    </ul>
+    </div>
 
-    <% if (bundle.order.status === 'PENDING') { %>
+    <% if (st === 'PENDING') { %>
       <div class="card-actions">
         <button
           type="button"
           class="btn btn-danger"
           data-action="cancel-order"
           data-order-id="<%= bundle.order.id %>"
-        >
-          Hủy đơn hàng (Hoàn tồn kho nguyên tử)
-        </button>
+        >Hủy đơn hàng</button>
       </div>
     <% } %>
   </div>
 
-  <div class="card">
-    <h2>Thanh toán &amp; Đối soát</h2>
+  <div class="card card-stone min-w-0">
+    <h2>Thanh toán</h2>
     <% if (bundle.payment) { %>
-      <ul>
-        <li>Phương thức: <strong><%= bundle.order.paymentMethod %></strong></li>
-        <li>Nhà cung cấp: <strong class="mono"><%= bundle.payment.providerMode %></strong></li>
-        <li>Trạng thái thanh toán: <span class="badge"><%= bundle.payment.status %></span></li>
-        <li>Số tiền: <strong><%= bundle.payment.amountFormatted %></strong></li>
-        <% if (bundle.payment.checkoutUrl) { %>
-          <li>URL thanh toán mô phỏng: <span class="mono"><%= bundle.payment.checkoutUrl %></span></li>
-        <% } %>
+      <div class="f-spec">
+        <div><span>Phương thức</span><strong><%= METHOD_VI[bundle.order.paymentMethod] || bundle.order.paymentMethod %></strong></div>
+        <div><span>Chế độ</span><span><%= MODE_VI[bundle.payment.providerMode] || bundle.payment.providerMode %></span></div>
+        <div><span>Trạng thái</span><span class="badge nowrap"><%= STATUS_VI[bundle.payment.status] || bundle.payment.status %></span></div>
+        <div><span>Số tiền</span><strong class="price-nowrap"><%= bundle.payment.amountFormatted %></strong></div>
         <% if (bundle.order.paymentMethod === 'BANK_TRANSFER_QR') { %>
-          <li>Mã nội dung chuyển khoản duy nhất: <strong class="mono"><%= bundle.payment.paymentReference || '—' %></strong></li>
-          <li>Tài khoản thụ hưởng (đã che): <strong class="mono"><%= bundle.payment.beneficiaryAccountMasked || '—' %></strong><% if (bundle.payment.bankBin) { %> (BIN <span class="mono"><%= bundle.payment.bankBin %></span>)<% } %></li>
-          <li>Nguồn đối soát: <span class="badge"><%= bundle.payment.reconciliationSource || 'NONE' %></span></li>
-          <% if (bundle.payment.qrCode) { %>
-            <li>Chuỗi EMVCo VietQR (CSP-safe, không tải CDN ngoài):<br><span class="mono"><%= bundle.payment.qrCode %></span></li>
-          <% } %>
-          <li><span class="badge badge-amber">CHẾ ĐỘ DEMO — KHÔNG CHUYỂN TIỀN THẬT · QR KHÔNG TỰ ĐÁNH DẤU PAID</span></li>
+          <div>
+            <span>Nội dung CK</span>
+            <span class="copy-inline">
+              <strong class="mono"><%= bundle.payment.paymentReference || '—' %></strong>
+              <% if (bundle.payment.paymentReference) { %>
+                <button type="button" class="btn btn-secondary btn-xs" data-copy-text="<%= bundle.payment.paymentReference %>" data-copy-label="nội dung chuyển khoản">Sao chép</button>
+              <% } %>
+            </span>
+          </div>
+          <div><span>TK thụ hưởng</span><span class="mono nowrap"><%= bundle.payment.beneficiaryAccountMasked || '—' %></span></div>
+          <div><span>Nguồn đối soát</span><span class="badge nowrap"><%= RECON_VI[bundle.payment.reconciliationSource || 'NONE'] || bundle.payment.reconciliationSource %></span></div>
         <% } %>
         <% if (bundle.order.expiresAt) { %>
-          <li>Hạn thanh toán (TTL 15 phút): <span class="mono"><%= bundle.order.expiresAt %></span></li>
+          <div><span>Hạn thanh toán</span><span class="nowrap"><%= _fmtDate(bundle.order.expiresAt) %></span></div>
         <% } %>
-        <% if (bundle.order.isLatePayment) { %>
-          <li><span class="badge badge-danger">LATE PAYMENT — ĐÃ GẮN CỜ ĐỐI SOÁT THỦ CÔNG (T8)</span></li>
-        <% } %>
-      </ul>
+      </div>
+
+      <% if (bundle.order.paymentMethod === 'BANK_TRANSFER_QR') { %>
+        <div class="alert alert-warning qr-demo-box">
+          <strong>CHẾ ĐỘ DEMO — KHÔNG CHUYỂN TIỀN THẬT.</strong>
+          <% if (typeof qrSvg !== 'undefined' && qrSvg) { %>
+            <div class="qr-card-frame">
+              <%- qrSvg %>
+              <span class="muted qr-caption">Mã VietQR mô phỏng phục vụ đồ án · Không dùng để thanh toán thật</span>
+            </div>
+          <% } %>
+          <% if (bundle.payment.qrCode) { %>
+            <div class="qr-payload-wrap">
+              <div class="qr-payload-label">
+                <span>Chuỗi VietQR (EMVCo Demo)</span>
+                <button type="button" class="btn btn-secondary btn-xs" data-copy-text="<%= bundle.payment.qrCode %>" data-copy-label="chuỗi VietQR">Sao chép mã</button>
+              </div>
+              <code class="qr-payload-code mono"><%= bundle.payment.qrCode %></code>
+            </div>
+          <% } %>
+        </div>
+      <% } %>
     <% } %>
 
-    <h3>Tổng giá trị bất biến (6 Snapshots — ADR-LOCK-05)</h3>
-    <div class="card-meta-row"><span>Tạm tính:</span><strong><%= bundle.order.subtotalFormatted %></strong></div>
-    <div class="card-meta-row"><span>Chiết khấu:</span><strong>-<%= bundle.order.discountFormatted %></strong></div>
-    <div class="card-meta-row"><span>Tổng thanh toán:</span><span class="price-text"><%= bundle.order.finalAmountFormatted %></span></div>
+    <div class="card-meta-row"><span>Tạm tính</span><strong class="price-nowrap"><%= bundle.order.subtotalFormatted %></strong></div>
+    <div class="card-meta-row">
+      <span>Chiết khấu<%= bundle.order.couponCode ? ' (gồm ' + bundle.order.couponCode + ')' : '' %></span>
+      <strong class="price-nowrap"><%= bundle.order.discountAmountVnd && bundle.order.discountAmountVnd !== '0' ? '-' + bundle.order.discountFormatted : '0 ₫' %></strong>
+    </div>
+    <div class="card-meta-row">
+      <span>Phí vận chuyển</span>
+      <span class="price-nowrap"><%= bundle.order.shippingFeeVnd && bundle.order.shippingFeeVnd !== '0' ? bundle.order.shippingFeeFormatted : 'Miễn phí' %></span>
+    </div>
+    <div class="card-meta-row"><span>Tổng thanh toán</span><span class="price-lg price-nowrap"><%= bundle.order.finalAmountFormatted %></span></div>
   </div>
 </section>
 
@@ -80,11 +163,11 @@
   <table>
     <thead>
       <tr>
-        <th>Sản phẩm (Snapshot)</th>
+        <th>Sản phẩm</th>
         <th>SL</th>
-        <th>Đơn giá gốc</th>
+        <th>Đơn giá</th>
         <th>Giảm phân bổ</th>
-        <th>Thành tiền dòng</th>
+        <th>Thành tiền</th>
       </tr>
     </thead>
     <tbody>
@@ -92,14 +175,12 @@
         <tr>
           <td>
             <strong><%= it.productNameSnapshot %></strong>
-            <% if (it.comboId) { %>
-              <span class="badge badge-dark"><%= it.comboId %></span>
-            <% } %>
+            <% if (it.comboId) { %><span class="badge badge-dark nowrap"><%= it.comboId %></span><% } %>
           </td>
           <td><%= it.quantity %></td>
-          <td><%= it.unitPriceFormatted %></td>
-          <td>-<%= it.discountFormatted %></td>
-          <td><strong><%= it.finalLineTotalFormatted %></strong></td>
+          <td class="price-nowrap"><%= it.unitPriceFormatted %></td>
+          <td class="price-nowrap"><%= it.discountAllocatedVnd && it.discountAllocatedVnd !== '0' ? '-' + it.discountFormatted : (it.discountFormatted && it.discountFormatted !== '0 ₫' ? '-' + it.discountFormatted : '0 ₫') %></td>
+          <td class="price-nowrap"><strong><%= it.finalLineTotalFormatted %></strong></td>
         </tr>
       <% }) %>
     </tbody>
@@ -107,32 +188,27 @@
 </section>
 
 <section class="section card">
-  <h2>Lịch sử trạng thái &amp; Kiểm toán đơn hàng (Timeline)</h2>
+  <h2>Lịch sử cập nhật đơn hàng</h2>
   <% if (typeof orderTimeline !== 'undefined' && orderTimeline && orderTimeline.length > 0) { %>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Thời điểm (+07:00)</th>
-            <th>Sự kiện</th>
-            <th>Tác nhân</th>
-            <th>Chi tiết</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% orderTimeline.forEach(function(ev) { %>
-            <tr>
-              <td class="mono"><%= ev.createdAt %></td>
-              <td class="mono"><strong><%= ev.action %></strong></td>
-              <td><%= ev.actorRole %></td>
-              <td class="mono"><%= ev.metadata ? JSON.stringify(ev.metadata) : '—' %></td>
-            </tr>
-          <% }) %>
-        </tbody>
-      </table>
+    <div class="placed-list">
+      <% orderTimeline.forEach(function(ev) { %>
+        <div class="placed-row" data-event-code="<%= ev.action %>">
+          <div>
+            <strong><%= ACTION_VI[ev.action] || ev.action %></strong>
+            <% if (isAdminActor) { %>
+              <span class="mono muted"> (<%= ev.action %>)</span>
+            <% } %>
+            <span class="muted"> · <%= ROLE_VI[ev.actorRole] || ev.actorRole %></span>
+            <% if (isAdminActor && ev.metadata) { %>
+              <div class="mono muted timeline-meta"><%= JSON.stringify(ev.metadata) %></div>
+            <% } %>
+          </div>
+          <span class="muted nowrap"><%= _fmtDate(ev.createdAt) %></span>
+        </div>
+      <% }) %>
     </div>
   <% } else { %>
-    <p class="muted">Đơn hàng đang ở trạng thái khởi tạo (<%= bundle.order.status %>).</p>
+    <p class="muted">Đơn hàng đang ở trạng thái khởi tạo (<%= STATUS_VI[st] || st %>).</p>
   <% } %>
 </section>
 

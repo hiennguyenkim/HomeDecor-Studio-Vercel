@@ -1,44 +1,148 @@
-<%- include('partials/header', { title, cartCount }) %>
+<%- include('partials/header', { title, cartCount, bodyClass: 'page-home' }) %>
 
-<section class="hero">
-  <div>
-    <span class="hero-eyebrow">Scandinavian · Minimalist · Modern</span>
-    <h1>Đo kích thước chuẩn xác. Phối phòng 2.5D trước khi mua.</h1>
-    <p class="lead">
-      HomeDecor Studio kết hợp danh mục nội thất chuẩn kích thước từng centimet, bộ Curated Combos chiết khấu phân bổ pro-rata nguyên đồng VND và phòng thử bố cục 2.5D ngay trên trình duyệt.
-    </p>
-    <div class="hero-cta-row">
-      <a class="btn btn-primary" href="/studio">Mở Preview Studio 2.5D</a>
-      <a class="btn btn-secondary" href="/catalog">Khám phá 20 sản phẩm</a>
-      <a class="btn btn-sage" href="/combos">Xem 6 Curated Combos</a>
+<section class="f-hero">
+  <div class="f-hero-spot" aria-hidden="true"></div>
+  <svg class="f-hero-scene hero-scene" viewBox="0 0 1280 600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Phòng khách tối giản với sofa Oslo, bàn trà mặt đá và đèn sàn">
+    <rect width="1280" height="600" fill="#141514"/>
+    <polygon points="600,0 800,0 1010,470 380,470" fill="url(#f-sp)"/>
+    <g transform="translate(110 0)">
+      <rect x="290" y="38" width="580" height="432" fill="url(#f-fn)"/>
+      <path d="M410 285V155a100 100 0 0 1 200 0V285Z" fill="#fff" fill-opacity=".035" stroke="#B79B68" stroke-opacity=".75" stroke-width="2"/>
+    </g>
+    <rect y="470" width="1280" height="130" fill="url(#f-fd)"/>
+    <g transform="translate(110 0)">
+      <g transform="translate(0 940) scale(1 -1)" opacity=".28">
+        <use href="#hds-sym-sofa" x="330" y="240" width="480" height="240"/>
+        <use href="#hds-sym-lamp" x="900" y="298" width="80" height="176"/>
+      </g>
+    </g>
+    <rect y="470" width="1280" height="130" fill="url(#f-rf)"/>
+    <ellipse cx="710" cy="520" rx="320" ry="34" fill="#FFF1D6" opacity=".06"/>
+    <g transform="translate(110 0)">
+      <use href="#hds-sym-sofa" x="330" y="240" width="480" height="240"/>
+      <use href="#hds-sym-coffee_table" x="480" y="420" width="210" height="105"/>
+      <use href="#hds-sym-lamp" x="900" y="298" width="80" height="176"/>
+    </g>
+    <rect y="468" width="1280" height="2" fill="#B79B68" opacity=".32"/>
+  </svg>
+  <div class="f-hero-cap">
+    <small class="f-hero-eyebrow">Bộ sưu tập Oslo · 2026</small>
+    <h1 class="f-hero-title">Nội thất<br>cho <strong>cuộc sống</strong><br><em>chậm</em>.</h1>
+    <div class="f-hero-actions">
+      <a class="f-btn-gold" href="/studio">Mở Preview Studio 2.5D</a>
+      <a class="f-btn-ghost-light" href="/catalog">Khám phá 20 sản phẩm</a>
     </div>
   </div>
-
-  <aside class="hero-panel" aria-label="Thông số bản Release Candidate">
-    <h3>Tình trạng bản dựng kiểm thử</h3>
-    <p class="muted">Môi trường cô lập ngoài Production Root, sẵn sàng chạy kiểm thử toàn trình:</p>
-    <ul>
-      <li>Storage driver: <strong class="mono"><%= storageDriver %></strong></li>
-      <li>PayOS adapter: <strong class="mono"><%= payosMode %></strong> (không thanh toán thật)</li>
-      <li>ODG-06 Assets: <strong><%= assetSummary.commercialReadyCount %>/<%= assetSummary.mandatoryCoreSlots %></strong> thương mại (<span class="badge badge-amber">Placeholder</span>)</li>
-      <li>Đơn vị tiền tệ: <strong>Whole-VND BIGINT</strong> (không số thực)</li>
-    </ul>
-  </aside>
 </section>
 
-<section class="section">
-  <div class="section-head">
-    <div>
-      <h2>Danh mục không gian</h2>
-      <p class="muted">4 nhóm không gian cốt lõi từ đặc tả SRS đã đóng băng.</p>
-    </div>
-    <a href="/catalog">Xem tất cả →</a>
+<div class="f-marquee" aria-hidden="true">
+  <div class="f-marquee-track">
+    <span>Oslo</span><span>Atelier</span><span>Sora</span><span>Solis</span><span>Kyoto</span><span>Nordic</span>
+    <span>Oslo</span><span>Atelier</span><span>Sora</span><span>Solis</span><span>Kyoto</span><span>Nordic</span>
+  </div>
+</div>
+
+<section class="f-quote f-rv">
+  <small>Triết lý</small>
+  <p>Sang trọng là khi không món nào cố gây chú ý.</p>
+</section>
+
+<section class="f-studio-sec" id="fusion-material-studio">
+  <div class="f-studio-stage">
+    <span class="f-stage-badge">Sofa Oslo · Xem trực tiếp</span>
+    <svg viewBox="0 0 640 560" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Xem trước chất liệu sofa Oslo">
+      <path d="M390 420V210a90 90 0 0 1 180 0V420Z" fill="url(#f-ar)" opacity=".82"/>
+      <rect y="410" width="640" height="150" fill="#CFCBC2"/>
+      <rect y="410" width="640" height="150" fill="url(#f-fl)"/>
+      <use href="#hds-sym-sofa" x="45" y="170" width="520" height="260"/>
+    </svg>
   </div>
 
-  <div class="grid-4">
+  <div class="f-ctl f-rv">
+    <small class="eyebrow">Studio chất liệu</small>
+    <h2>Sofa Oslo, <strong>phối theo không gian</strong>.</h2>
+    <p>Ba lựa chọn, cập nhật tức thì. Mọi sản phẩm minh họa trên trang đổi màu đồng bộ để bạn cảm nhận tổng thể trước khi đo phòng.</p>
+
+    <div class="f-step">
+      <h3><i>01</i>Vải bọc — <span id="fusion-fab-label" class="muted">Xám than</span></h3>
+      <div class="f-chips" id="fusion-fab-chips" role="radiogroup" aria-label="Chọn màu vải bọc">
+        <button type="button" class="f-chip" role="radio" aria-checked="true" data-material-class="fab-charcoal"><i class="sw-charcoal"></i>Xám than</button>
+        <button type="button" class="f-chip" role="radio" aria-checked="false" data-material-class="fab-stone"><i class="sw-stone"></i>Be đá</button>
+        <button type="button" class="f-chip" role="radio" aria-checked="false" data-material-class="fab-moss"><i class="sw-moss"></i>Rêu đậm</button>
+        <button type="button" class="f-chip" role="radio" aria-checked="false" data-material-class="fab-ivory"><i class="sw-ivory"></i>Ngà</button>
+      </div>
+    </div>
+
+    <div class="f-step">
+      <h3><i>02</i>Kim loại chân ghế — <span id="fusion-mt-label" class="muted">Đen mờ</span></h3>
+      <div class="f-chips" id="fusion-mt-chips" role="radiogroup" aria-label="Chọn màu kim loại">
+        <button type="button" class="f-chip" role="radio" aria-checked="true" data-material-class="mt-matte-black"><i class="sw-matte-black"></i>Đen mờ</button>
+        <button type="button" class="f-chip" role="radio" aria-checked="false" data-material-class="mt-aged-brass"><i class="sw-aged-brass"></i>Đồng cổ</button>
+        <button type="button" class="f-chip" role="radio" aria-checked="false" data-material-class="mt-nickel"><i class="sw-nickel"></i>Nickel</button>
+      </div>
+    </div>
+
+    <div class="f-step">
+      <h3><i>03</i>Màu tường tham chiếu — <span id="fusion-wall-label" class="muted">Đá</span></h3>
+      <div class="f-chips" id="fusion-wall-chips" role="radiogroup" aria-label="Chọn màu tường">
+        <button type="button" class="f-chip" role="radio" aria-checked="true" data-material-class="wall-stone"><i class="sw-wall-stone"></i>Đá</button>
+        <button type="button" class="f-chip" role="radio" aria-checked="false" data-material-class="wall-cool-gray"><i class="sw-wall-cool-gray"></i>Xám lạnh</button>
+        <button type="button" class="f-chip" role="radio" aria-checked="false" data-material-class="wall-warm-beige"><i class="sw-wall-warm-beige"></i>Be sáng</button>
+      </div>
+    </div>
+
+    <% if (osloSofa) { %>
+      <div class="f-spec">
+        <div><span>Kích thước</span><span><%= osloSofa.lengthCm %> × <%= osloSofa.depthCm %> × <%= osloSofa.heightCm %> cm</span></div>
+        <div><span>Chất liệu</span><span><%= osloSofa.material %></span></div>
+        <div><span>Phong cách</span><span><%= osloSofa.style %></span></div>
+        <div><span>Bảo hành (demo)</span><span>5 năm khung, 24 tháng vải</span></div>
+      </div>
+
+      <div class="f-price-row">
+        <div>
+          <small>Giá tham khảo</small>
+          <strong><%= osloSofa.priceFormatted %></strong>
+        </div>
+        <div class="header-actions">
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-action="add-to-cart"
+            data-product-id="<%= osloSofa.id %>"
+            <%= osloSofa.stockQuantity <= 0 ? 'disabled' : '' %>
+          >Đặt mua</button>
+          <a class="btn btn-secondary" href="/studio">Đặt vào phòng 2.5D</a>
+        </div>
+      </div>
+    <% } %>
+  </div>
+</section>
+
+<section class="f-band" id="sp">
+  <div class="section-head">
+    <h2 class="f-big-head f-rv">Một ngôn ngữ, <strong>bốn&nbsp;món</strong>.</h2>
+    <a class="btn btn-secondary" href="/catalog">Xem toàn bộ 20 sản phẩm →</a>
+  </div>
+  <div class="f-bento">
+    <% bentoProducts.forEach(function(p) { %>
+      <%- include('partials/product_card', { p, cardVariant: 'bento' }) %>
+    <% }) %>
+  </div>
+</section>
+
+<section class="f-band">
+  <div class="section-head">
+    <div>
+      <small class="eyebrow">Danh mục không gian</small>
+      <h2>Khám phá theo từng phòng</h2>
+    </div>
+    <a href="/catalog">Tất cả danh mục →</a>
+  </div>
+  <div class="f-cat-grid">
     <% categories.forEach(function(cat) { %>
-      <a class="card" href="/catalog?categoryId=<%= encodeURIComponent(cat.id) %>">
-        <span class="badge"><%= cat.slug %></span>
+      <a class="f-cat-tile f-rv" href="/catalog?categoryId=<%= encodeURIComponent(cat.id) %>">
+        <span class="eyebrow"><%= cat.slug %></span>
         <h3><%= cat.name %></h3>
         <span class="muted">Khám phá sản phẩm →</span>
       </a>
@@ -46,70 +150,21 @@
   </div>
 </section>
 
-<section class="section">
+<section class="f-band">
   <div class="section-head">
     <div>
-      <h2>Sản phẩm nổi bật</h2>
-      <p class="muted">Mọi sản phẩm có kích thước thực Dài × Sâu × Cao (cm) cho Fit Check &amp; Studio 2.5D.</p>
-    </div>
-    <a href="/catalog">Toàn bộ 20 SKU →</a>
-  </div>
-
-  <div class="grid-4">
-    <% featuredProducts.forEach(function(p) { %>
-      <article class="card">
-        <div class="product-schematic">
-          <div class="card-meta-row">
-            <span class="badge"><%= p.style %></span>
-            <span class="badge badge-amber">ODG-06 Placeholder</span>
-          </div>
-          <svg class="schematic-svg" viewBox="0 0 220 74" role="img" aria-label="Sơ đồ kích thước <%= p.name %>">
-            <rect x="20" y="14" width="180" height="46" rx="4" fill="#e5dccd" stroke="#7c5128" stroke-width="1.5" />
-            <line x1="20" y1="67" x2="200" y2="67" stroke="#534c45" stroke-width="1" />
-            <text x="110" y="42" text-anchor="middle" fill="#1e1b18" font-size="11" font-family="Consolas, monospace"><%= p.productType %></text>
-          </svg>
-          <span class="schematic-dims"><%= p.lengthCm %> × <%= p.depthCm %> × <%= p.heightCm %> cm · SKU <%= p.sku %></span>
-        </div>
-
-        <h3><a href="/products/<%= encodeURIComponent(p.id) %>"><%= p.name %></a></h3>
-        <div class="card-meta-row">
-          <span class="price-text"><%= p.priceFormatted %></span>
-          <span class="badge <%= p.stockQuantity > 5 ? 'badge-sage' : 'badge-amber' %>">Tồn: <%= p.stockQuantity %></span>
-        </div>
-
-        <div class="card-actions">
-          <a class="btn btn-secondary btn-sm" href="/products/<%= encodeURIComponent(p.id) %>">Chi tiết &amp; Fit Check</a>
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            data-action="add-to-cart"
-            data-product-id="<%= p.id %>"
-            <%= p.stockQuantity <= 0 ? 'disabled' : '' %>
-          >
-            Thêm vào giỏ
-          </button>
-        </div>
-      </article>
-    <% }) %>
-  </div>
-</section>
-
-<section class="section">
-  <div class="section-head">
-    <div>
-      <h2>Curated Combos đề xuất</h2>
-      <p class="muted">Chiết khấu đồng bộ theo nguyên tắc chia tỷ lệ pro-rata whole-VND (EDR-113).</p>
+      <small class="eyebrow">Bộ phối đồng bộ</small>
+      <h2>Curated Combos</h2>
     </div>
     <a href="/combos">Xem đủ 6 Combo →</a>
   </div>
-
   <div class="grid-3">
     <% combos.forEach(function(c) { %>
-      <article class="card">
+      <article class="card card-stone f-rv">
         <div class="card-meta-row">
-          <span class="badge badge-dark"><%= c.id %></span>
+          <span class="badge badge-dark"><%= c.style %></span>
           <span class="badge <%= c.availability.isAvailable ? 'badge-sage' : 'badge-danger' %>">
-            <%= c.availability.isAvailable ? 'Đủ hàng trọn bộ' : 'Thiếu tồn kho' %>
+            <%= c.availability.isAvailable ? 'Còn trọn bộ' : 'Thiếu hàng' %>
           </span>
         </div>
         <h3><%= c.name %></h3>
@@ -120,20 +175,26 @@
           <span class="badge badge-sage">Tiết kiệm <%= c.comboDiscountFormatted %></span>
         </div>
         <div class="card-actions">
-          <a class="btn btn-secondary btn-sm" href="/combos">Xem thành phần</a>
+          <a class="btn btn-secondary btn-sm" href="/studio?combo=<%= encodeURIComponent(c.id) %>">Phối 2.5D</a>
           <button
             type="button"
             class="btn btn-primary btn-sm"
             data-action="add-combo-to-cart"
             data-combo-id="<%= c.id %>"
             <%= c.availability.isAvailable ? '' : 'disabled' %>
-          >
-            Thêm trọn bộ
-          </button>
+          >Thêm trọn bộ</button>
         </div>
       </article>
     <% }) %>
   </div>
 </section>
 
-<%- include('partials/footer') %>
+<section class="f-stats">
+  <div class="f-stats-inner">
+    <div class="f-rv"><strong>5</strong><span>năm bảo hành khung (chính sách demo)</span></div>
+    <div class="f-rv"><strong>30</strong><span>ngày đổi trả miễn phí</span></div>
+    <div class="f-rv"><strong>48h</strong><span>giao và lắp đặt nội thành</span></div>
+  </div>
+</section>
+
+<%- include('partials/footer', { bodyClass: 'page-home' }) %>

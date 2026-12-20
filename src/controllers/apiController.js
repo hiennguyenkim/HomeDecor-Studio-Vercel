@@ -26,6 +26,7 @@ function createApiController({
   previewStudioService,
   reconciliationService,
   adminService,
+  commerceExtrasService = null,
   repository,
   config,
 }) {
@@ -926,6 +927,109 @@ function createApiController({
           historyId: check.historyId,
           messageId: check.messageId,
         });
+      } catch (err) {
+        return next(err);
+      }
+    },
+    // --- E-Commerce Extras: Coupons, Shipping Quote & Product Reviews ---
+    listActiveCoupons(_req, res) {
+      return res.status(200).json({
+        coupons: commerceExtrasService ? commerceExtrasService.listActiveCouponsPublic() : [],
+      });
+    },
+
+    async quoteCheckout(req, res, next) {
+      try {
+        if (!req.user) {
+          return res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Vui lòng đăng nhập.' } });
+        }
+        const cartSummary = await cartService.buildCartSummary(req.user.id);
+        const quote = commerceExtrasService
+          ? commerceExtrasService.quoteCheckout({
+              province: typeof req.query.province === 'string' ? req.query.province : '',
+              subtotalVnd: cartSummary.subtotalVnd,
+              comboDiscountVnd: cartSummary.discountVnd,
+              couponCode: typeof req.query.couponCode === 'string' ? req.query.couponCode : '',
+            })
+          : {
+              subtotalVnd: cartSummary.subtotalVnd,
+              subtotalFormatted: cartSummary.subtotalFormatted,
+              comboDiscountVnd: cartSummary.discountVnd,
+              comboDiscountFormatted: cartSummary.discountFormatted,
+              couponDiscountVnd: '0',
+              couponDiscountFormatted: '0 ₫',
+              shippingFeeVnd: '0',
+              shippingFeeFormatted: '0 ₫',
+              shippingZoneLabel: 'Nội thành TP.HCM / Hà Nội (Miễn phí)',
+              totalDiscountVnd: cartSummary.discountVnd,
+              totalDiscountFormatted: cartSummary.discountFormatted,
+              finalTotalVnd: cartSummary.finalTotalVnd,
+              finalTotalFormatted: cartSummary.finalTotalFormatted,
+              couponValid: true,
+              couponMessage: null,
+            };
+        return res.status(200).json({ quote });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async listProductReviews(req, res, next) {
+      try {
+        await catalogService.getProductById(req.params.id);
+        const data = commerceExtrasService
+          ? commerceExtrasService.listProductReviews(req.params.id)
+          : { reviews: [], stats: { count: 0, averageRating: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } } };
+        return res.status(200).json(data);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async createProductReview(req, res, next) {
+      try {
+        const product = await catalogService.getProductById(req.params.id);
+        const userOrders = await checkoutAndOrderService.listUserOrders(req.user.id);
+        const hasPurchased = (userOrders || []).some(
+          (b) =>
+            b.order.status !== 'CANCELLED' &&
+            Array.isArray(b.items) &&
+            b.items.some((it) => it.productId === product.id)
+        );
+        const created = commerceExtrasService.createProductReview({
+          productId: product.id,
+          user: req.user,
+          input: req.body,
+          hasPurchased,
+        });
+        return res.status(201).json(created);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    adminListCoupons(_req, res) {
+      return res.status(200).json({
+        coupons: commerceExtrasService ? commerceExtrasService.listAllCouponsAdmin() : [],
+      });
+    },
+
+    adminCreateCoupon(req, res, next) {
+      try {
+        const coupon = commerceExtrasService.createCoupon(req.body);
+        return res.status(201).json({ coupon });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    adminToggleCoupon(req, res, next) {
+      try {
+        const coupon = commerceExtrasService.toggleCouponActive(
+          req.params.code,
+          Boolean(req.body && req.body.isActive)
+        );
+        return res.status(200).json({ coupon });
       } catch (err) {
         return next(err);
       }

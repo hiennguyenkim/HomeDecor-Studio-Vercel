@@ -54,11 +54,30 @@
     return data;
   }
 
+  function persistFlashToast(message, type) {
+    try {
+      window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message, type: type || 'success' }));
+    } catch (_) {}
+  }
+
   function updateCartBadge(totalUnits) {
+    if (typeof totalUnits !== 'number') return;
     const badge = document.getElementById('nav-cart-count');
-    if (badge && typeof totalUnits === 'number') {
-      badge.textContent = String(totalUnits);
-    }
+    if (badge) badge.textContent = String(totalUnits);
+    const mobileBadge = document.getElementById('nav-cart-count-mobile');
+    if (mobileBadge) mobileBadge.textContent = String(totalUnits);
+  }
+
+  function redirectUnauthenticatedToLogin() {
+    showToast('Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.', 'error');
+    const nextPath = window.location.pathname + (window.location.search || '');
+    const target =
+      nextPath && nextPath.startsWith('/') && !nextPath.startsWith('/auth/')
+        ? '/auth/login?next=' + encodeURIComponent(nextPath)
+        : '/auth/login';
+    window.setTimeout(function redirectLogin() {
+      window.location.href = target;
+    }, 650);
   }
 
   // Global delegated click actions (strict CSP: zero inline onclick)
@@ -69,6 +88,10 @@
     const action = btn.getAttribute('data-action');
     try {
       if (action === 'add-to-cart') {
+        if (document.body.getAttribute('data-authenticated') === 'false') {
+          redirectUnauthenticatedToLogin();
+          return;
+        }
         const productId = btn.getAttribute('data-product-id');
         const qtyInputId = btn.getAttribute('data-qty-input');
         let quantity = 1;
@@ -84,6 +107,10 @@
         updateCartBadge(data.cart ? data.cart.totalUnits : 0);
         showToast('Đã thêm sản phẩm vào giỏ hàng.', 'success');
       } else if (action === 'add-combo-to-cart') {
+        if (document.body.getAttribute('data-authenticated') === 'false') {
+          redirectUnauthenticatedToLogin();
+          return;
+        }
         const comboId = btn.getAttribute('data-combo-id');
         btn.disabled = true;
         const data = await apiRequest('/api/v1/cart/combos', {
@@ -353,10 +380,7 @@
       }
     } catch (err) {
       if (err.status === 401) {
-        showToast('Vui lòng đăng nhập để thực hiện thao tác này.', 'error');
-        window.setTimeout(function redirectLogin() {
-          window.location.href = '/auth/login';
-        }, 900);
+        redirectUnauthenticatedToLogin();
       } else {
         showToast(err.message || 'Có lỗi xảy ra.', 'error');
       }
@@ -406,6 +430,16 @@
             room: roomPayload,
           },
         });
+        const FIT_LABELS_VI = {
+          IDEAL: 'Lý tưởng',
+          COMPACT: 'Gọn gàng',
+          TIGHT: 'Hơi chật',
+          OVERSIZED: 'Quá khổ',
+          SPACIOUS: 'Rộng rãi',
+          COMFORTABLE: 'Thoải mái',
+          BLOCKED: 'Cản lối đi',
+          FIT: 'Vừa vặn',
+        };
         if (output) {
           output.textContent = '';
           const p1 = document.createElement('p');
@@ -413,11 +447,11 @@
             'Tỷ lệ chiếm tường: ' +
             data.wallRatio.percent.toFixed(1) +
             '% (' +
-            data.wallRatio.status +
-            ') | Lối đi còn lại: ' +
+            (FIT_LABELS_VI[data.wallRatio.status] || data.wallRatio.status) +
+            ') · Lối đi còn lại: ' +
             data.walkway.clearanceCm +
             ' cm (' +
-            data.walkway.status +
+            (FIT_LABELS_VI[data.walkway.status] || data.walkway.status) +
             ')';
           const p2 = document.createElement('p');
           p2.className = 'muted';
@@ -453,7 +487,7 @@
             note: noteInput ? noteInput.value : 'Admin UI adjustment',
           },
         });
-        showToast('Đã cập nhật tồn kho thành công.', 'success');
+        persistFlashToast('Đã cập nhật tồn kho thành công.', 'success');
         window.location.reload();
       } catch (err) {
         showToast(err.message, 'error');
@@ -478,7 +512,7 @@
             physicalReturnVerified: Boolean(physReturnEl && physReturnEl.checked),
           },
         });
-        showToast('Đã chuyển trạng thái đơn hàng sang ' + toStatus + '.', 'success');
+        persistFlashToast('Đã chuyển trạng thái đơn hàng sang ' + toStatus + '.', 'success');
         window.location.reload();
       } catch (err) {
         showToast(err.message, 'error');

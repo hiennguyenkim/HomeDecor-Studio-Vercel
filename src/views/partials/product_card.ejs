@@ -1,0 +1,53 @@
+<%
+  const symMap = {
+    sofa: { id: 'hds-sym-sofa', vb: '0 0 300 150' },
+    chair: { id: 'hds-sym-chair', vb: '0 0 200 170' },
+    coffee_table: { id: 'hds-sym-coffee_table', vb: '0 0 240 120' },
+    lamp: { id: 'hds-sym-lamp', vb: '0 0 100 220' },
+    tv_shelf: { id: 'hds-sym-tv_shelf', vb: '0 0 280 120' },
+    bed: { id: 'hds-sym-bed', vb: '0 0 280 170' },
+    nightstand: { id: 'hds-sym-nightstand', vb: '0 0 140 140' },
+    wardrobe: { id: 'hds-sym-wardrobe', vb: '0 0 200 220' },
+    vanity: { id: 'hds-sym-vanity', vb: '0 0 200 180' },
+    mattress: { id: 'hds-sym-mattress', vb: '0 0 260 110' },
+    dining_table: { id: 'hds-sym-dining_table', vb: '0 0 260 140' },
+    kitchen_shelf: { id: 'hds-sym-kitchen_shelf', vb: '0 0 180 210' },
+    wine_cabinet: { id: 'hds-sym-wine_cabinet', vb: '0 0 170 220' },
+    rug: { id: 'hds-sym-rug', vb: '0 0 260 110' },
+    plant: { id: 'hds-sym-plant', vb: '0 0 130 220' },
+    mirror: { id: 'hds-sym-mirror', vb: '0 0 140 220' },
+  };
+  const sym = symMap[p.productType] || symMap.sofa;
+  const _variant = typeof cardVariant !== 'undefined' ? cardVariant : 'catalog';
+  const _pUrl = '/san-pham/' + encodeURIComponent(p.slug || p.id);
+%>
+<article class="f-card <%= _variant === 'bento' ? 'f-bento-tile f-rv' : '' %>">
+  <a class="f-card-stage" href="<%= _pUrl %>" aria-label="<%= p.name %>">
+    <svg class="f-card-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= p.name %>">
+      <use href="#<%= sym.id %>"/>
+    </svg>
+    <span class="f-card-style"><%= p.style %></span>
+    <span class="f-card-dims"><%= p.lengthCm %> × <%= p.depthCm %> × <%= p.heightCm %> cm</span>
+  </a>
+  <button
+    type="button"
+    class="f-plus-btn"
+    data-action="add-to-cart"
+    data-product-id="<%= p.id %>"
+    aria-label="Thêm <%= p.name %> vào giỏ"
+    title="<%= p.stockQuantity > 0 ? 'Thêm nhanh vào giỏ' : 'Tạm hết hàng' %>"
+    <%= p.stockQuantity <= 0 ? 'disabled' : '' %>
+  >+</button>
+  <div class="f-card-meta">
+    <div class="f-card-info">
+      <h3><a href="<%= _pUrl %>"><%= p.name %></a></h3>
+      <span class="f-card-sub">
+        <%= p.material %> · Tồn <%= p.stockQuantity %>
+        <% if (p.reviewSummary && p.reviewSummary.count > 0) { %>
+          · <strong class="star-inline">★ <%= p.reviewSummary.averageRating.toFixed(1) %></strong> (<%= p.reviewSummary.count %>)
+        <% } %>
+      </span>
+    </div>
+    <div class="f-card-price price-nowrap"><%= p.priceFormatted %></div>
+  </div>
+</article>
