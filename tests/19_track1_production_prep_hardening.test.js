@@ -618,6 +618,21 @@ describe('HDS-MASTER-02 Track 1: Production Prep & Security Hardening', () => {
     assert.equal(previewCfg.server.requiresDistributedRateLimit, false);
     assert.equal(previewCfg.server.rateLimitStore, 'memory');
 
+    // 5. Vercel Marketplace Upstash alias (KV_REST_API_URL / KV_REST_API_TOKEN) works as fallback
+    const kvCfg = loadConfig({
+      ...BASE_PROD_ENV,
+      VERCEL_ENV: 'production',
+      VERCEL: '1',
+      RATE_LIMIT_STORE: 'upstash_redis',
+      UPSTASH_REDIS_REST_URL: '',
+      UPSTASH_REDIS_REST_TOKEN: '',
+      KV_REST_API_URL: 'https://example-kv.upstash.io',
+      KV_REST_API_TOKEN: 'example-kv-token-12345',
+    });
+    assert.equal(kvCfg.server.requiresDistributedRateLimit, true);
+    assert.equal(kvCfg.server.upstashRedisRestUrl, 'https://example-kv.upstash.io');
+    assert.equal(kvCfg.server.upstashRedisRestToken, 'example-kv-token-12345');
+
     // 5. Explicit REQUIRE_DISTRIBUTED_RATE_LIMIT=true overrides Preview memory allowance
     assert.throws(
       () =>
