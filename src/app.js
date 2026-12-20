@@ -14,6 +14,7 @@ const { createHealthController } = require('./controllers/healthController');
 const { createApiController } = require('./controllers/apiController');
 const { createWebController } = require('./controllers/webController');
 const { createRouter } = require('./routes');
+const { getProductImage } = require('./config/productImages');
 
 function createApp({
   config,
@@ -135,6 +136,7 @@ function createApp({
     res.locals.cartCount = 0;
     res.locals.assetVersion = assetVersion;
     res.locals.bankTransferQrEnabled = Boolean(config.features && config.features.bankTransferQr);
+    res.locals.getProductImage = getProductImage;
     next();
   });
 

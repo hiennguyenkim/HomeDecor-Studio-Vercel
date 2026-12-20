@@ -64,7 +64,7 @@ if (require.main === module) {
 
   if (runOnce) {
     rt.worker
-      .runCycle()
+      .runCycle({ forcePersistHeartbeat: true })
       .then(async (res) => {
         const allOk = Object.values(res || {}).every((j) => j && j.ok === true);
         rt.logger.info('worker_once_completed', { summary: res, allOk });

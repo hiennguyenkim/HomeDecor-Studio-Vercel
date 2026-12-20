@@ -32,23 +32,34 @@
   const _reviewsData = (typeof reviewsData !== 'undefined' && reviewsData) ? reviewsData : { reviews: [], stats: { count: 0, averageRating: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } } };
   const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
   const _isUpholstered = product.productType === 'sofa' || product.productType === 'chair';
+  const _pdpImg = typeof getProductImage === 'function' ? getProductImage(product) : null;
 %>
 
 <p class="pdp-back"><a href="/catalog">← Quay lại danh mục</a></p>
 
 <section class="grid-2 pdp-layout">
   <div class="pdp-media-col">
-    <div class="pdp-gallery pdp-fab-<%= product.id %>" id="pdp-gallery-stage">
-      <svg class="pdp-gallery-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= product.name %>">
-        <use href="#<%= sym.id %>"/>
-      </svg>
+    <div class="pdp-gallery pdp-fab-<%= product.id %> <%= _pdpImg ? 'has-photo' : '' %>" id="pdp-gallery-stage">
+      <% if (_pdpImg) { %>
+        <img class="pdp-gallery-img" src="<%= _pdpImg.imageUrl %>" alt="<%= _pdpImg.alt %>" decoding="async">
+      <% } else { %>
+        <svg class="pdp-gallery-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= product.name %>">
+          <use href="#<%= sym.id %>"/>
+        </svg>
+      <% } %>
     </div>
     <div class="pdp-thumbs" role="group" aria-label="Góc xem minh họa">
       <button type="button" class="pdp-thumb" data-gallery-view="front" aria-pressed="true">Chính diện</button>
       <button type="button" class="pdp-thumb" data-gallery-view="angle" aria-pressed="false">Góc nghiêng</button>
       <button type="button" class="pdp-thumb" data-gallery-view="detail" aria-pressed="false">Phóng cận</button>
     </div>
-    <p class="muted pdp-disclaimer">Minh họa vector Fusion — chưa phải ảnh chụp nhiều góc (ODG-06: 0/47 ảnh thương mại thật).</p>
+    <p class="muted pdp-disclaimer">
+      <% if (_pdpImg) { %>
+        <%= _pdpImg.disclosureLabel %> — chưa phải ảnh chụp thương mại nhiều góc (ODG-06: 0/47 ảnh thương mại thật).
+      <% } else { %>
+        Minh họa vector Fusion — chưa phải ảnh chụp nhiều góc (ODG-06: 0/47 ảnh thương mại thật).
+      <% } %>
+    </p>
   </div>
 
   <div class="card pdp-info-card">

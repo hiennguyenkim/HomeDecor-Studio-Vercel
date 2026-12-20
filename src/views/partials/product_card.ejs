@@ -20,12 +20,18 @@
   const sym = symMap[p.productType] || symMap.sofa;
   const _variant = typeof cardVariant !== 'undefined' ? cardVariant : 'catalog';
   const _pUrl = '/san-pham/' + encodeURIComponent(p.slug || p.id);
+  const _img = typeof getProductImage === 'function' ? getProductImage(p) : null;
 %>
 <article class="f-card <%= _variant === 'bento' ? 'f-bento-tile f-rv' : '' %>">
-  <a class="f-card-stage" href="<%= _pUrl %>" aria-label="<%= p.name %>">
-    <svg class="f-card-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= p.name %>">
-      <use href="#<%= sym.id %>"/>
-    </svg>
+  <a class="f-card-stage <%= _img ? 'has-photo' : '' %>" href="<%= _pUrl %>" aria-label="<%= p.name %>">
+    <% if (_img) { %>
+      <img class="f-card-img" src="<%= _img.imageUrl %>" alt="<%= _img.alt %>" loading="lazy" decoding="async">
+      <span class="f-card-demo-pill"><%= _img.sourceType === 'DEMO_SYNTHETIC_GENERATED' ? 'Ảnh AI Demo' : 'Ảnh Demo' %></span>
+    <% } else { %>
+      <svg class="f-card-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= p.name %>">
+        <use href="#<%= sym.id %>"/>
+      </svg>
+    <% } %>
     <span class="f-card-style"><%= p.style %></span>
     <span class="f-card-dims"><%= p.lengthCm %> × <%= p.depthCm %> × <%= p.heightCm %> cm</span>
   </a>

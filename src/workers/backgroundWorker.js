@@ -24,10 +24,12 @@ function createBackgroundWorker({
   metrics = null,
   intervalMs = 30000,
   maxRetriesPerJob = 2,
+  persistHeartbeatIntervalMs = 60000,
 }) {
   let timer = null;
   let running = false;
   let activeCyclePromise = null;
+  let lastPersistedHeartbeatMs = 0;
 
   const jobStats = {
     outbox_drain: { runs: 0, errors: 0, skippedLocked: 0, lastRunAt: null, lastError: null },
@@ -90,7 +92,7 @@ function createBackgroundWorker({
     return { jobName, ok: false, skippedLocked: false, error: stat.lastError };
   }
 
-  async function runCycle({ nowMs = Date.now(), correlationId = null } = {}) {
+  async function runCycle({ nowMs = Date.now(), correlationId = null, forcePersistHeartbeat = false } = {}) {
     const nowIso = formatUtcPlus7Iso(new Date(nowMs));
     const results = {};
 
@@ -130,8 +132,44 @@ function createBackgroundWorker({
       return res;
     });
 
+    const cycleDoneMs = Date.now();
+    const epochSec = Math.floor(cycleDoneMs / 1000);
     if (metrics && typeof metrics.setGauge === 'function') {
-      metrics.setGauge('workerLastHeartbeatEpochSec', Math.floor(Date.now() / 1000));
+      metrics.setGauge('workerLastHeartbeatEpochSec', epochSec);
+    }
+
+    // Zero-DDL persistent worker heartbeat via audit_logs so separate serverless Web instances
+    // can report real CLI/daemon worker liveness without introducing a new table.
+    const shouldPersist =
+      forcePersistHeartbeat ||
+      cycleDoneMs - lastPersistedHeartbeatMs >= Math.max(0, Number(persistHeartbeatIntervalMs) || 60000);
+    if (shouldPersist && repository && typeof repository.appendAuditLog === 'function') {
+      try {
+        const allOk = Object.values(results).every((j) => j && j.ok === true);
+        await repository.appendAuditLog({
+          actorUserId: null,
+          actorRole: 'SYSTEM_WORKER',
+          action: 'WORKER_CYCLE_HEARTBEAT',
+          entityType: 'WORKER',
+          entityId: 'HEARTBEAT',
+          correlationId,
+          metadata: {
+            epochSec,
+            allOk,
+            jobs: Object.fromEntries(
+              Object.entries(results).map(([k, v]) => [k, Boolean(v && v.ok)])
+            ),
+          },
+        });
+        lastPersistedHeartbeatMs = cycleDoneMs;
+      } catch (err) {
+        if (logger) {
+          logger.warn('worker_heartbeat_persist_failed', {
+            correlationId,
+            errorCode: (err && err.code) || 'HEARTBEAT_PERSIST_ERROR',
+          });
+        }
+      }
     }
 
     return results;

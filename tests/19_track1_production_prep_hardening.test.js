@@ -532,7 +532,7 @@ describe('HDS-MASTER-02 Track 1: Production Prep & Security Hardening', () => {
       repository: { qualificationTag: 'TEST' },
     });
     let output = '';
-    hc.getMetrics(
+    await hc.getMetrics(
       { get: (h) => (h.toLowerCase() === 'x-metrics-token' ? 'tok-123' : ''), query: { format: 'prometheus' }, correlationId: 'm1' },
       { setHeader() {}, status() { return this; }, send(s) { output = s; } }
     );

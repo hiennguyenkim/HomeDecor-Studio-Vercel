@@ -114,7 +114,32 @@ function createHealthController({ config, mysqlReadinessService, runtimeState, m
     }
   }
 
-  function getMetrics(req, res) {
+  async function readPersistentWorkerHeartbeatEpochSec() {
+    if (!repository || typeof repository.listAuditLogsFiltered !== 'function') {
+      return 0;
+    }
+    try {
+      const rows = await repository.listAuditLogsFiltered({
+        action: 'WORKER_CYCLE_HEARTBEAT',
+        entityType: 'WORKER',
+        entityId: 'HEARTBEAT',
+        limit: 1,
+      });
+      if (!Array.isArray(rows) || rows.length === 0) return 0;
+      const latest = rows[0];
+      const metaEpoch = latest && latest.metadata && Number(latest.metadata.epochSec);
+      if (Number.isFinite(metaEpoch) && metaEpoch > 0) return Math.floor(metaEpoch);
+      if (latest && latest.createdAt) {
+        const parsedMs = Date.parse(latest.createdAt);
+        if (Number.isFinite(parsedMs) && parsedMs > 0) return Math.floor(parsedMs / 1000);
+      }
+      return 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  async function getMetrics(req, res) {
     const isAdmin = req.user && req.user.role === 'ADMIN';
     const tokenHeader = req.get('x-metrics-token') || '';
     const tokenOk =
@@ -130,6 +155,20 @@ function createHealthController({ config, mysqlReadinessService, runtimeState, m
     }
 
     const snap = metrics.snapshot();
+    const inMemoryHeartbeatEpochSec = (snap.gauges && Number(snap.gauges.workerLastHeartbeatEpochSec)) || 0;
+    const persistentHeartbeatEpochSec = await readPersistentWorkerHeartbeatEpochSec();
+    const effectiveHeartbeatEpochSec = Math.max(inMemoryHeartbeatEpochSec, persistentHeartbeatEpochSec);
+    const nowEpochSec = Math.floor(Date.now() / 1000);
+    const workerHeartbeatAgeSeconds =
+      effectiveHeartbeatEpochSec > 0 ? Math.max(0, nowEpochSec - effectiveHeartbeatEpochSec) : null;
+    const mergedSnap = {
+      ...snap,
+      gauges: {
+        ...(snap.gauges || {}),
+        workerLastHeartbeatEpochSec: effectiveHeartbeatEpochSec,
+        workerLastHeartbeatPersistentEpochSec: persistentHeartbeatEpochSec,
+      },
+    };
     const readinessQuarantinedDestroyFailures =
       mysqlReadinessService && typeof mysqlReadinessService.getQuarantinedDestroyFailureCount === 'function'
         ? mysqlReadinessService.getQuarantinedDestroyFailureCount()
@@ -144,7 +183,7 @@ function createHealthController({ config, mysqlReadinessService, runtimeState, m
       String(req.get('accept') || '').includes('text/plain');
 
     if (wantsPrometheus) {
-      const c = snap.counters;
+      const c = mergedSnap.counters;
       const lines = [
         '# HELP hds_http_requests_total Total HTTP requests processed',
         '# TYPE hds_http_requests_total counter',
@@ -181,13 +220,13 @@ function createHealthController({ config, mysqlReadinessService, runtimeState, m
         `hds_db_pool_acquire_timeout_total ${c.dbPoolAcquireTimeoutTotal || 0}`,
         '# HELP hds_worker_last_heartbeat_epoch_sec Unix epoch seconds of last completed background worker cycle',
         '# TYPE hds_worker_last_heartbeat_epoch_sec gauge',
-        `hds_worker_last_heartbeat_epoch_sec ${(snap.gauges && snap.gauges.workerLastHeartbeatEpochSec) || 0}`,
+        `hds_worker_last_heartbeat_epoch_sec ${effectiveHeartbeatEpochSec}`,
         '# HELP hds_readiness_quarantined_destroy_failures_total SA Gate 0 operational monitor for forceDestroy failures',
         '# TYPE hds_readiness_quarantined_destroy_failures_total counter',
         `hds_readiness_quarantined_destroy_failures_total ${readinessQuarantinedDestroyFailures}`,
         `hds_readiness_active_lifecycles ${readinessActiveLifecycles}`,
-        `hds_http_latency_p95_ms ${snap.httpLatencyMs.p95}`,
-        `hds_uptime_seconds ${snap.uptimeSeconds}`,
+        `hds_http_latency_p95_ms ${mergedSnap.httpLatencyMs.p95}`,
+        `hds_uptime_seconds ${mergedSnap.uptimeSeconds}`,
       ];
       res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
       return res.status(200).send(`${lines.join('\n')}\n`);
@@ -199,11 +238,24 @@ function createHealthController({ config, mysqlReadinessService, runtimeState, m
       storageDriver: config.storage.driver,
       storageQualification: repository.qualificationTag,
       payosMode: config.payments.payosMode,
+      capabilities: {
+        rateLimitStore: config.server.rateLimitStore,
+        rateLimitKeyNamespace: config.server.rateLimitKeyNamespace,
+        privateRoomUploadEnabled: Boolean(config.features && config.features.privateRoomUpload),
+        privateUploadStorageDriver: config.server.privateUploadStorageDriver,
+        bankTransferQrEnabled: Boolean(config.features && config.features.bankTransferQr),
+        bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
+        payosLiveEnabled: Boolean(config.payments && config.payments.payosLiveEnabled),
+        aiVisionEnabled: false,
+      },
       operationalHealth: {
         readinessQuarantinedDestroyFailures,
         readinessActiveLifecycles,
+        workerHeartbeatEpochSec: effectiveHeartbeatEpochSec,
+        workerHeartbeatPersistentEpochSec: persistentHeartbeatEpochSec,
+        workerHeartbeatAgeSeconds,
       },
-      metrics: snap,
+      metrics: mergedSnap,
     });
   }
 

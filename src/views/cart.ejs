@@ -79,11 +79,16 @@
       <tbody>
         <% cart.items.forEach(function(item) { %>
           <% const itemSym = cartSymMap[item.productType] || cartSymMap.sofa; %>
+          <% const itemImg = typeof getProductImage === 'function' ? getProductImage(item) : null; %>
           <tr>
             <td>
               <div class="media-row">
                 <span class="thumb-mini" aria-hidden="true">
-                  <svg viewBox="<%= itemSym.vb %>"><use href="#<%= itemSym.id %>"/></svg>
+                  <% if (itemImg) { %>
+                    <img class="thumb-mini-img" src="<%= itemImg.imageUrl %>" alt="" loading="lazy" decoding="async">
+                  <% } else { %>
+                    <svg viewBox="<%= itemSym.vb %>"><use href="#<%= itemSym.id %>"/></svg>
+                  <% } %>
                 </span>
                 <div>
                   <a href="/products/<%= encodeURIComponent(item.productId) %>"><strong><%= item.productName %></strong></a>
