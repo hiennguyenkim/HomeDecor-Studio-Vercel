@@ -2,10 +2,10 @@
 
 [![Node.js >= 22](https://img.shields.io/badge/Node.js-%3E%3D22-339933)](#prerequisites)
 [![MySQL 8.4 / TiDB](https://img.shields.io/badge/DB-MySQL%208.4%20%2F%20TiDB-00758F)](#mysql-84-setup-and-migrations)
-[![Tests](https://img.shields.io/badge/Tests-104%2F104%20PASS-2f5d46)](#testing-and-verification)
+[![Tests](https://img.shields.io/badge/Tests-110%2F110%20PASS-2f5d46)](#testing-and-verification)
 [![Dependencies](https://img.shields.io/badge/npm%20audit-0%20vulnerabilities-2f5d46)](#testing-and-verification)
 
-> **Status:** `FULL PRODUCT — FUSION UI + E-COMMERCE EXTRAS COMPLETE (104/104 TESTS PASS)` *(Live Demo: [homedecor-studio-demo.vercel.app](https://homedecor-studio-demo.vercel.app))*
+> **Status:** `FULL PRODUCT — PUBLIC EVALUATION DEMO LIVE (110/110 TESTS PASS)` *(Public Evaluation: [homedecor-studio-eval.vercel.app](https://homedecor-studio-eval.vercel.app) · Fallback: [homedecor-studio-demo.vercel.app](https://homedecor-studio-demo.vercel.app))*
 > **Not Production-Released:** External commercial blockers (`ODG-06` 0/47 licensed assets, `PayOS Live`, real merchant VietQR, `Private Room Upload` server flag, `AI Vision`, formal Legal sign-off, and Linux Reverse Proxy/SIGTERM verification) remain explicitly **`BLOCKED`** — see [Known Limitations & External Blockers](#known-limitations-and-external-blockers).
 
 HomeDecor Studio is a Node.js (Express + EJS + MySQL 8.4 / TiDB Cloud Serverless) B2C furniture e-commerce application with the **Fusion Editorial Design System** (self-hosted Vietnamese `.woff2` fonts, zero external CDNs), integrated **Preview Your Space 2.5D Studio** (**Fabric.js 7.4.0**), **VietQR Demo** (zero-dependency pure-JS inline SVG QR), **manual Voucher coupons**, **Product Reviews & Ratings**, and **zone-based Demo Shipping Fee calculation**.
@@ -99,7 +99,7 @@ npm ci --omit=optional
 # 2. Validate SQL migrations, rollbacks & schema invariants (offline)
 npm run migrate:dry-run
 
-# 3. Run ALL 20 offline test suites (01..20 — 104 tests)
+# 3. Run ALL 21 offline test suites (01..21 — 110 tests)
 npm test
 
 # 4. Start storefront locally on http://127.0.0.1:3100
@@ -166,7 +166,7 @@ Health & observability endpoints:
 ## Testing and Verification
 
 ```bash
-# Offline test suites 01..20 (104 tests: runtime/security, SQL contracts, integrations, concurrency, ops, Wave A/B, DEF-01..10, draftJson v2, Vercel/TiDB/Bank QR/hardening, vouchers, reviews, shipping zones & SEO slugs)
+# Offline test suites 01..21 (110 tests: runtime/security, SQL contracts, integrations, concurrency, ops, Wave A/B, DEF-01..10, draftJson v2, Vercel/TiDB/Bank QR/hardening, vouchers, reviews, shipping zones, SEO slugs, migration 005 & Redis namespace)
 npm test
 
 # Targeted offline subsets defined in package.json

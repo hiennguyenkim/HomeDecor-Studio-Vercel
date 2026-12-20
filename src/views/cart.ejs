@@ -163,7 +163,7 @@
     <div class="card card-stone">
       <h3>Ưu đãi &amp; Vận chuyển</h3>
       <p class="muted">
-        Giá và chiết khấu tính chính xác đến từng đồng VND. <strong>Miễn phí giao lắp nội thành TP.HCM / Hà Nội</strong>; các tỉnh khác tính phí tự động tại trang thanh toán.
+        Giá và chiết khấu tính chính xác đến từng đồng VND. <strong>Miễn phí giao lắp nội thành TP.HCM / Hà Nội (chính sách demo)</strong>; các tỉnh khác tính phí tự động tại trang thanh toán.
       </p>
       <% if (typeof activeCoupons !== 'undefined' && activeCoupons && activeCoupons.length > 0) { %>
         <div class="voucher-hints">
@@ -185,7 +185,7 @@
       <div class="f-spec">
         <div><span>Tạm tính</span><strong class="price-nowrap"><%= cart.subtotalFormatted %></strong></div>
         <div><span>Chiết khấu Combo</span><strong class="badge price-nowrap <%= cart.discountVnd !== '0' ? 'badge-sage' : '' %>"><%= cart.discountVnd !== '0' ? '-' + cart.discountFormatted : '0 ₫' %></strong></div>
-        <div><span>Giao lắp nội thành</span><span>Miễn phí</span></div>
+        <div><span>Giao lắp nội thành (demo)</span><span>Miễn phí</span></div>
       </div>
       <div class="card-meta-row">
         <span>Tổng thanh toán</span>
