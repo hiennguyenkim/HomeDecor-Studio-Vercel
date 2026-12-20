@@ -53,10 +53,17 @@ function getProductImage(productOrKey, { baseDir = PRODUCTS_IMG_DIR } = {}) {
   const imageUrl = resolveExistingLocalImage(item, baseDir);
   if (!imageUrl) return null;
 
+  const webpFileName = `${path.basename(imageUrl, path.extname(imageUrl))}.webp`;
+  const webpUrl =
+    !webpFileName.includes('..') && fs.existsSync(path.join(baseDir, webpFileName))
+      ? `/images/products/${webpFileName}`
+      : null;
+
   return {
     productId: item.productId,
     slug: item.slug,
     imageUrl,
+    webpUrl,
     alt: item.name,
     sourceType: item.sourceType || 'DEMO_SYNTHETIC_GENERATED',
     disclosureLabel: manifest.defaultDisclosureLabel,

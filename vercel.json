@@ -9,8 +9,28 @@
   },
   "rewrites": [
     {
-      "source": "/((?!css/|js/|fonts/|vendor/|favicon\\.svg|og-homedecor\\.svg).*)",
+      "source": "/((?!css/|js/|fonts/|images/|vendor/|favicon\\.svg|og-homedecor\\.svg).*)",
       "destination": "/api/index.js"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/images/products/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
+        }
+      ]
+    },
+    {
+      "source": "/(fonts|vendor)/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=86400, stale-while-revalidate=604800"
+        }
+      ]
     }
   ]
 }

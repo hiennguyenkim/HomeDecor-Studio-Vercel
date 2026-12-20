@@ -68,7 +68,13 @@ describe('24 — Full UX Upgrade Wave (Studio Tools, Price Chips, Freeship Bar, 
       assert.ok(html.includes('maxPriceVnd=3000000'));
       assert.ok(html.includes('fetchpriority="high"'));
       assert.ok(html.includes('loading="eager"'));
+      assert.ok(html.includes('type="image/webp"'));
+      assert.ok(html.includes('/images/products/sofa-vai-bac-au-oslo-3-cho.webp'));
       assertCspClean(html, 'Catalog');
+
+      const webpRes = await fetch(`${base}/images/products/sofa-vai-bac-au-oslo-3-cho.webp`);
+      assert.equal(webpRes.status, 200);
+      assert.match(webpRes.headers.get('content-type') || '', /image\/webp/i);
 
       // Extract exact assetVersion URL from HTML
       const cssMatch = html.match(/href="(\/css\/studio\.css\?v=[a-f0-9]+)"/);

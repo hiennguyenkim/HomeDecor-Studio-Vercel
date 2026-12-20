@@ -41,7 +41,14 @@
   <div class="pdp-media-col">
     <div class="pdp-gallery pdp-fab-<%= product.id %> <%= _pdpImg ? 'has-photo' : '' %>" id="pdp-gallery-stage">
       <% if (_pdpImg) { %>
-        <img class="pdp-gallery-img" src="<%= _pdpImg.imageUrl %>" alt="<%= _pdpImg.alt %>" decoding="async">
+        <% if (_pdpImg.webpUrl) { %>
+          <picture>
+            <source srcset="<%= _pdpImg.webpUrl %>" type="image/webp">
+            <img class="pdp-gallery-img" src="<%= _pdpImg.imageUrl %>" alt="<%= _pdpImg.alt %>" fetchpriority="high" decoding="async">
+          </picture>
+        <% } else { %>
+          <img class="pdp-gallery-img" src="<%= _pdpImg.imageUrl %>" alt="<%= _pdpImg.alt %>" fetchpriority="high" decoding="async">
+        <% } %>
       <% } else { %>
         <svg class="pdp-gallery-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= product.name %>">
           <use href="#<%= sym.id %>"/>
