@@ -128,6 +128,8 @@ function createWebController({
   adminService,
   commerceExtrasService = null,
   authService,
+  googleOAuthClient = null,
+  paymentGatewayService = null,
   config,
 }) {
   async function attachReviewSummaries(items) {
@@ -219,6 +221,10 @@ function createWebController({
           cartCount,
           storageDriver: config.storage.driver,
           payosMode: config.payments.payosMode,
+          payosLiveReadiness:
+            paymentGatewayService && typeof paymentGatewayService.getPayOsLiveReadinessStatus === 'function'
+              ? paymentGatewayService.getPayOsLiveReadinessStatus()
+              : { mode: config.payments.payosMode, liveActive: false, gates: {}, missingGates: [] },
           bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
         });
       } catch (err) {
@@ -691,6 +697,215 @@ function createWebController({
       }
     },
 
+    async renderForgotPassword(req, res, next) {
+      try {
+        return res.status(200).render('forgot_password', {
+          title: 'Quên Mật Khẩu — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Khôi phục mật khẩu tài khoản HomeDecor Studio qua email xác thực một lần.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/quen-mat-khau',
+          }),
+          errorMessage: null,
+          successMessage: null,
+          emailConfigured: Boolean(config.email && config.email.provider && config.email.provider !== 'disabled'),
+          cartCount: await loadCartCount(req),
+        });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async handleWebForgotPassword(req, res, next) {
+      try {
+        const origin = resolvePublicOrigin(req, config);
+        const result = await authService.requestPasswordReset(
+          { email: req.body && req.body.email },
+          { baseUrl: origin, correlationId: req.correlationId }
+        );
+        return res.status(200).render('forgot_password', {
+          title: 'Quên Mật Khẩu — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Khôi phục mật khẩu tài khoản HomeDecor Studio qua email xác thực một lần.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/quen-mat-khau',
+          }),
+          errorMessage: null,
+          successMessage: result.message,
+          emailConfigured: Boolean(result.emailConfigured),
+          cartCount: await loadCartCount(req),
+        });
+      } catch (err) {
+        return res.status(err.statusCode || 400).render('forgot_password', {
+          title: 'Quên Mật Khẩu — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Khôi phục mật khẩu tài khoản HomeDecor Studio qua email xác thực một lần.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/quen-mat-khau',
+          }),
+          errorMessage: err.publicMessage || 'Không thể xử lý yêu cầu quên mật khẩu.',
+          successMessage: null,
+          emailConfigured: Boolean(config.email && config.email.provider && config.email.provider !== 'disabled'),
+          cartCount: 0,
+        });
+      }
+    },
+
+    async renderResetPassword(req, res, next) {
+      try {
+        const token = typeof req.query.token === 'string' ? req.query.token.trim().slice(0, 200) : '';
+        return res.status(200).render('reset_password', {
+          title: 'Đặt Lại Mật Khẩu — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Đặt lại mật khẩu mới bằng liên kết xác thực một lần.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/dat-lai-mat-khau',
+          }),
+          token,
+          errorMessage: null,
+          successMessage: null,
+          cartCount: await loadCartCount(req),
+        });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async handleWebResetPassword(req, res, next) {
+      const token = typeof (req.body && req.body.token) === 'string' ? req.body.token.trim().slice(0, 200) : '';
+      try {
+        await authService.resetPasswordWithToken(
+          {
+            token,
+            newPassword: req.body && req.body.newPassword,
+          },
+          { correlationId: req.correlationId }
+        );
+        return res.status(200).render('reset_password', {
+          title: 'Đặt Lại Mật Khẩu — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Đặt lại mật khẩu mới bằng liên kết xác thực một lần.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/dat-lai-mat-khau',
+          }),
+          token: '',
+          errorMessage: null,
+          successMessage: 'Mật khẩu đã được cập nhật và toàn bộ phiên cũ đã được đăng xuất. Bạn có thể đăng nhập lại ngay.',
+          cartCount: 0,
+        });
+      } catch (err) {
+        return res.status(err.statusCode || 400).render('reset_password', {
+          title: 'Đặt Lại Mật Khẩu — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Đặt lại mật khẩu mới bằng liên kết xác thực một lần.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/dat-lai-mat-khau',
+          }),
+          token,
+          errorMessage: err.publicMessage || 'Không thể đặt lại mật khẩu.',
+          successMessage: null,
+          cartCount: 0,
+        });
+      }
+    },
+
+    async handleGoogleOAuthStart(req, res, next) {
+      try {
+        const nextUrl = sanitizeRelativeNextUrl(req.query.next);
+        if (!googleOAuthClient || !googleOAuthClient.enabled) {
+          return res.status(503).render('login', {
+            title: 'Đăng Nhập — HomeDecor Studio',
+            seo: buildSeo(req, config, {
+              description: 'Đăng nhập tài khoản HomeDecor Studio.',
+              robots: 'noindex, nofollow',
+              canonicalPath: '/auth/login',
+            }),
+            nextUrl,
+            errorMessage: 'Đăng nhập Google chưa được cấu hình trên môi trường này (cần Web OAuth Client ID / Secret và bật FEATURE_GOOGLE_OAUTH=true).',
+            cartCount: await loadCartCount(req),
+          });
+        }
+        const pkce = googleOAuthClient.generatePkcePair();
+        req.session.payload = {
+          ...(req.session.payload || {}),
+          googleOAuth: {
+            state: pkce.state,
+            nonce: pkce.nonce,
+            codeVerifier: pkce.codeVerifier,
+            nextUrl,
+            createdAtMs: Date.now(),
+          },
+        };
+        await repository.saveSession(req.session);
+        const redirectUrl = googleOAuthClient.buildAuthorizationUrl({
+          codeChallenge: pkce.codeChallenge,
+          state: pkce.state,
+          nonce: pkce.nonce,
+        });
+        return res.redirect(302, redirectUrl);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async handleGoogleOAuthCallback(req, res, _next) {
+      const renderLoginErr = async (message, statusCode = 401) =>
+        res.status(statusCode).render('login', {
+          title: 'Đăng Nhập — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Đăng nhập tài khoản HomeDecor Studio.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/auth/login',
+          }),
+          nextUrl: '',
+          errorMessage: message,
+          cartCount: 0,
+        });
+
+      try {
+        if (!googleOAuthClient || !googleOAuthClient.enabled) {
+          return renderLoginErr('Đăng nhập Google hiện đang tắt trên môi trường này.', 503);
+        }
+        const saved = req.session && req.session.payload && req.session.payload.googleOAuth;
+        // Consume one-time PKCE/state immediately
+        if (req.session && req.session.payload && req.session.payload.googleOAuth) {
+          const rest = { ...req.session.payload };
+          delete rest.googleOAuth;
+          req.session.payload = rest;
+          await repository.saveSession(req.session);
+        }
+        if (req.query.error) {
+          return renderLoginErr('Bạn đã hủy hoặc từ chối đăng nhập bằng Google.', 401);
+        }
+        const providedState = typeof req.query.state === 'string' ? req.query.state : '';
+        const providedCode = typeof req.query.code === 'string' ? req.query.code : '';
+        if (
+          !saved ||
+          !saved.state ||
+          !saved.codeVerifier ||
+          Date.now() - Number(saved.createdAtMs || 0) > 10 * 60 * 1000 ||
+          !googleOAuthClient.constantTimeTokenEqual(providedState, saved.state)
+        ) {
+          return renderLoginErr('Phiên xác thực Google không hợp lệ hoặc đã hết hạn (lỗi state/CSRF).', 401);
+        }
+
+        const profile = await googleOAuthClient.exchangeCodeAndVerify({
+          code: providedCode,
+          codeVerifier: saved.codeVerifier,
+          expectedNonce: saved.nonce,
+        });
+        const user = await authService.authenticateOrRegisterGoogleUser(profile, {
+          correlationId: req.correlationId,
+        });
+        const guestSid = req.session.sessionId;
+        await req.regenerateSession({ userId: user.id });
+        await cartService.mergeGuestCartOnLogin(guestSid, user.id);
+        return res.redirect(303, saved.nextUrl || '/tai-khoan');
+      } catch (err) {
+        return renderLoginErr(err.publicMessage || 'Đăng nhập bằng Google thất bại.', err.statusCode || 401);
+      }
+    },
+
     renderRobotsTxt(req, res) {
       const origin = resolvePublicOrigin(req, config);
       const lines = [
@@ -770,6 +985,10 @@ function createWebController({
           cartCount,
           storageDriver: config.storage.driver,
           payosMode: config.payments.payosMode,
+          payosLiveReadiness:
+            paymentGatewayService && typeof paymentGatewayService.getPayOsLiveReadinessStatus === 'function'
+              ? paymentGatewayService.getPayOsLiveReadinessStatus()
+              : { mode: config.payments.payosMode, liveActive: false, gates: {}, missingGates: [] },
           bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
         });
       } catch (err) {

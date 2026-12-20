@@ -398,9 +398,34 @@ function createGmailReadonlyClient({
     };
   }
 
+  async function getProfile() {
+    const accessToken = await getAccessToken();
+    const url = `${apiBaseUrl.replace(/\/+$/, '')}/users/me/profile`;
+    const res = await fetchWithTimeout(url, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) {
+      throw Object.assign(new Error(`Gmail profile fetch failed with HTTP ${res.status}`), {
+        code: 'GMAIL_PROFILE_FETCH_FAILED',
+      });
+    }
+    const json = await res.json();
+    if (!json || typeof json.historyId !== 'string' || !/^[0-9]+$/.test(json.historyId)) {
+      throw Object.assign(new Error('Gmail profile response missing valid historyId'), {
+        code: 'GMAIL_PROFILE_INVALID_RESPONSE',
+      });
+    }
+    return {
+      emailAddress: typeof json.emailAddress === 'string' ? json.emailAddress.toLowerCase() : null,
+      historyId: json.historyId,
+    };
+  }
+
   return Object.freeze({
     scope: GMAIL_OAUTH_READONLY_SCOPE,
     getAccessToken,
+    getProfile,
     listHistory,
     getMessageMetadata,
     getMessageBodyText,

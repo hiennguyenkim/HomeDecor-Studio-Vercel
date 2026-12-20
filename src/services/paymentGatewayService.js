@@ -1264,8 +1264,33 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
     return res;
   }
 
+  function getPayOsLiveReadinessStatus() {
+    const p = (config && config.payments) || {};
+    const gates = {
+      payosModeIsLive: p.payosMode === 'live',
+      payosLiveEnabledFlag: Boolean(p.payosLiveEnabled),
+      credentialsConfigured: Boolean(p.payosClientId && p.payosApiKey && p.payosChecksumKey),
+      financeSignoffConfigured: Boolean(p.financeLiveSignoffRef),
+      schema004VerifiedFlag: Boolean(p.payosLiveSchema004Verified),
+    };
+    const missingGates = Object.entries(gates)
+      .filter(([, ok]) => !ok)
+      .map(([name]) => name);
+    return {
+      mode: p.payosMode || 'simulated',
+      liveActive: missingGates.length === 0,
+      gates,
+      missingGates,
+      note:
+        missingGates.length === 0
+          ? 'All config gates enabled; runtime still verifies information_schema migration 004 before live charges.'
+          : 'Fail-closed in SIMULATED mode until real merchant credentials, Finance sign-off ref, and migration 004 verification are provided.',
+    };
+  }
+
   return Object.freeze({
     providerQualificationTag,
+    getPayOsLiveReadinessStatus,
     derivePayOsNumericOrderCode,
     createInitialPaymentRecord,
     prepareCheckoutPayment,

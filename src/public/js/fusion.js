@@ -397,7 +397,9 @@
         if (qCouponEl) qCouponEl.textContent = q.couponDiscountVnd !== '0' ? '-' + q.couponDiscountFormatted : '0 ₫';
         if (qShipEl) qShipEl.textContent = q.shippingFeeVnd !== '0' ? q.shippingFeeFormatted : 'Miễn phí';
         if (qTotalEl) qTotalEl.textContent = q.finalTotalFormatted;
-        if (shipZoneNote && q.shippingZoneLabel) shipZoneNote.textContent = q.shippingZoneLabel;
+        if (shipZoneNote && q.shippingZoneLabel) {
+          shipZoneNote.textContent = q.shippingZoneLabel + (q.shippingCarrierNotice ? ' — ' + q.shippingCarrierNotice : '');
+        }
         if (couponFeedback) {
           if (cp && q.couponMessage) {
             couponFeedback.textContent = q.couponMessage;

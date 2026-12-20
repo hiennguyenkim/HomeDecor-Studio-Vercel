@@ -30,8 +30,19 @@
       </div>
       <div class="card-actions">
         <button type="submit" class="btn btn-primary">Đăng nhập</button>
+        <a href="/quen-mat-khau" class="btn btn-secondary btn-sm">Quên mật khẩu?</a>
       </div>
     </form>
+
+    <% if (typeof googleOauthEnabled !== 'undefined' && googleOauthEnabled) { %>
+      <div class="section">
+        <a href="/auth/google<%= (typeof nextUrl !== 'undefined' && nextUrl) ? '?next=' + encodeURIComponent(nextUrl) : '' %>" class="btn btn-secondary">
+          Đăng nhập bằng Google
+        </a>
+      </div>
+    <% } else { %>
+      <p class="muted section"><small>Đăng nhập Google OAuth 2.0 (PKCE + JWKS) đã tích hợp sẵn — đang tắt chờ cấu hình Web OAuth Client.</small></p>
+    <% } %>
 
     <% if (typeof isProduction === 'undefined' || !isProduction) { %>
       <div class="alert alert-info section">

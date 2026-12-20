@@ -383,6 +383,28 @@
 </div>
 
 <div id="admin-tab-system" data-tab-panel="admin">
+  <% if (typeof payosLiveReadiness !== 'undefined' && payosLiveReadiness) { %>
+    <section class="section card card-stone">
+      <div class="section-head compact-head">
+        <div>
+          <small class="eyebrow">Cổng an toàn thanh toán thực</small>
+          <h2>Trạng thái sẵn sàng PayOS Live &amp; Vận chuyển</h2>
+        </div>
+        <span class="badge <%= payosLiveReadiness.liveActive ? 'badge-sage' : 'badge-amber' %>">
+          <%= payosLiveReadiness.liveActive ? 'LIVE READY' : 'SIMULATED (FAIL-CLOSED)' %>
+        </span>
+      </div>
+      <div class="f-spec">
+        <div><span>PAYOS_MODE = live</span><strong><%= payosLiveReadiness.gates.payosModeIsLive ? 'Đạt' : 'Chưa bật' %></strong></div>
+        <div><span>PAYOS_LIVE_ENABLED</span><strong><%= payosLiveReadiness.gates.payosLiveEnabledFlag ? 'Đạt' : 'Chưa bật (an toàn)' %></strong></div>
+        <div><span>Key thương gia PayOS</span><strong><%= payosLiveReadiness.gates.credentialsConfigured ? 'Đã cấu hình' : 'Chưa cung cấp' %></strong></div>
+        <div><span>Ký duyệt tài chính</span><strong><%= payosLiveReadiness.gates.financeSignoffConfigured ? 'Đã có mã' : 'Chưa có' %></strong></div>
+        <div><span>Xác minh Schema 004</span><strong><%= payosLiveReadiness.gates.schema004VerifiedFlag ? 'Đã xác minh' : 'Chưa xác minh' %></strong></div>
+        <div><span>Đơn vị vận chuyển</span><strong class="mono"><%= typeof shippingProviderLabel !== 'undefined' ? shippingProviderLabel : 'DEMO_ZONE' %></strong></div>
+      </div>
+      <p class="muted"><small><%= payosLiveReadiness.note %></small></p>
+    </section>
+  <% } %>
   <section class="section grid-2">
     <div>
       <h2>Nhật ký Tồn kho</h2>

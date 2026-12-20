@@ -146,6 +146,11 @@ function createApp({
     res.locals.cartCount = 0;
     res.locals.assetVersion = assetVersion;
     res.locals.bankTransferQrEnabled = Boolean(config.features && config.features.bankTransferQr);
+    res.locals.googleOauthEnabled = Boolean(
+      services.googleOAuthClient && services.googleOAuthClient.enabled
+    );
+    res.locals.shippingProviderLabel =
+      (services.shippingCarrierAdapter && services.shippingCarrierAdapter.providerLabel) || 'DEMO_ZONE';
     res.locals.getProductImage = getProductImage;
     next();
   });

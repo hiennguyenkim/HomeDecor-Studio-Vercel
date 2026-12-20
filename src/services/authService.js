@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { z } = require('zod');
 const { hashPassword, verifyPassword, needsPasswordRehash } = require('../infra/cryptoSecurity');
 const { validateVietnamPhone } = require('../domain/validationAndSearch');
@@ -35,6 +36,30 @@ const passwordChangeSchema = z.object({
   newPassword: z.string().min(8).max(128),
 });
 
+const forgotPasswordSchema = z.object({
+  email: z.string().trim().email().max(255),
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().trim().min(20).max(200),
+  newPassword: z.string().min(8).max(128),
+});
+
+const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
+const RESET_ISSUED_ACTION = 'PASSWORD_RESET_TOKEN_ISSUED';
+const RESET_USED_ACTION = 'PASSWORD_RESET_TOKEN_USED';
+
+function hashPasswordResetToken(rawToken) {
+  return crypto.createHash('sha256').update(`hds-pwd-reset:${String(rawToken || '')}`, 'utf8').digest('hex');
+}
+
+function constantTimeHexMatch(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !/^[0-9a-f]{64}$/i.test(a) || !/^[0-9a-f]{64}$/i.test(b)) {
+    return false;
+  }
+  return crypto.timingSafeEqual(Buffer.from(a.toLowerCase(), 'hex'), Buffer.from(b.toLowerCase(), 'hex'));
+}
+
 function toPublicUser(user) {
   return {
     id: user.id,
@@ -47,7 +72,7 @@ function toPublicUser(user) {
   };
 }
 
-function createAuthService({ repository, logger }) {
+function createAuthService({ repository, logger, emailAdapter = null, config = null }) {
   async function register(input, { correlationId = null } = {}) {
     const parsed = registerSchema.safeParse(input);
     if (!parsed.success) {
@@ -378,6 +403,277 @@ function createAuthService({ repository, logger }) {
     return repository.revokeUserSessions(userId, { exceptSessionId });
   }
 
+  /**
+   * Zero-DDL password reset request:
+   * - Strictly anti-enumeration (same public response whether email exists or not).
+   * - Stores ONLY SHA-256 hash + TTL inside immutable `audit_logs` (zero raw token persisted).
+   */
+  async function requestPasswordReset(input, { baseUrl = null, correlationId = null, nowMs = Date.now() } = {}) {
+    const parsed = forgotPasswordSchema.safeParse(input);
+    if (!parsed.success) {
+      throw new AppError('Invalid email for password reset', {
+        statusCode: 400,
+        code: 'INVALID_EMAIL',
+        publicMessage: 'Vui lòng nhập địa chỉ email hợp lệ.',
+      });
+    }
+
+    const genericResponse = {
+      accepted: true,
+      emailConfigured: Boolean(emailAdapter && emailAdapter.isConfigured()),
+      message: 'Nếu email tồn tại trong hệ thống, hướng dẫn đặt lại mật khẩu (hiệu lực 15 phút) sẽ được gửi đến hộp thư của bạn.',
+    };
+
+    const user = await repository.findUserByEmail(parsed.data.email);
+    if (!user) {
+      return genericResponse;
+    }
+
+    const randomPart = crypto.randomBytes(32).toString('hex');
+    const rawToken = `${user.id}.${randomPart}`;
+    const tokenHash = hashPasswordResetToken(rawToken);
+    const expiresAtEpochMs = nowMs + PASSWORD_RESET_TTL_MS;
+
+    await repository.appendAuditLog({
+      actorUserId: user.id,
+      actorRole: user.role,
+      action: RESET_ISSUED_ACTION,
+      entityType: 'USER',
+      entityId: user.id,
+      correlationId,
+      metadata: {
+        tokenHash,
+        expiresAtEpochMs,
+        issuedAtIso: formatUtcPlus7Iso(new Date(nowMs)),
+      },
+    });
+
+    const effectiveBase =
+      (baseUrl && String(baseUrl).replace(/\/+$/, '')) ||
+      (config && config.server && config.server.appBaseUrl) ||
+      'http://127.0.0.1:3100';
+    const resetUrl = `${effectiveBase}/dat-lai-mat-khau?token=${encodeURIComponent(rawToken)}`;
+
+    if (emailAdapter && typeof emailAdapter.sendPasswordResetEmail === 'function') {
+      await emailAdapter.sendPasswordResetEmail({
+        toEmail: user.email,
+        recipientName: user.fullName,
+        resetUrl,
+        expiresMinutes: 15,
+        correlationId,
+      });
+    } else if (logger) {
+      logger.info('password_reset_token_issued_no_mailer', { correlationId, userId: user.id });
+    }
+
+    return genericResponse;
+  }
+
+  /**
+   * Consumes a single-use SHA-256-hashed password reset token inside advisory lock + DB transaction,
+   * updates bcryptjs password hash, clears account lockout, and revokes all active sessions.
+   */
+  async function resetPasswordWithToken(input, { correlationId = null, nowMs = Date.now() } = {}) {
+    const parsed = resetPasswordSchema.safeParse(input);
+    if (!parsed.success) {
+      throw new AppError('Invalid reset password payload', {
+        statusCode: 400,
+        code: 'INVALID_RESET_PAYLOAD',
+        publicMessage: 'Liên kết đặt lại không hợp lệ hoặc mật khẩu mới ngắn hơn 8 ký tự.',
+      });
+    }
+
+    const dotIdx = parsed.data.token.indexOf('.');
+    if (dotIdx <= 0 || dotIdx >= parsed.data.token.length - 10) {
+      throw new AppError('Malformed reset token', {
+        statusCode: 400,
+        code: 'RESET_TOKEN_INVALID',
+        publicMessage: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.',
+      });
+    }
+    const userId = parsed.data.token.slice(0, dotIdx);
+    const providedHash = hashPasswordResetToken(parsed.data.token);
+
+    const runConsume = async () => {
+      if (typeof repository.listAuditLogsFiltered !== 'function') {
+        throw new AppError('Reset store unavailable', {
+          statusCode: 503,
+          code: 'RESET_STORE_UNAVAILABLE',
+          publicMessage: 'Hệ thống đặt lại mật khẩu tạm thời không khả dụng.',
+        });
+      }
+      const user = await repository.findUserById(userId);
+      if (!user) {
+        throw new AppError('Invalid reset token', {
+          statusCode: 400,
+          code: 'RESET_TOKEN_INVALID',
+          publicMessage: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.',
+        });
+      }
+
+      const [issuedLogs, usedLogs] = await Promise.all([
+        repository.listAuditLogsFiltered({
+          action: RESET_ISSUED_ACTION,
+          entityType: 'USER',
+          entityId: userId,
+          limit: 10,
+        }),
+        repository.listAuditLogsFiltered({
+          action: RESET_USED_ACTION,
+          entityType: 'USER',
+          entityId: userId,
+          limit: 20,
+        }),
+      ]);
+
+      // Only the most recently issued token for this user is valid (supersedes older tokens).
+      const latestIssued = Array.isArray(issuedLogs) && issuedLogs[0] ? issuedLogs[0] : null;
+      const latestMeta = (latestIssued && latestIssued.metadata) || {};
+      const expectedHash = latestMeta.tokenHash || '';
+      const expiresAtEpochMs = Number(latestMeta.expiresAtEpochMs) || 0;
+
+      if (!latestIssued || !constantTimeHexMatch(providedHash, expectedHash)) {
+        throw new AppError('Reset token mismatch', {
+          statusCode: 400,
+          code: 'RESET_TOKEN_INVALID',
+          publicMessage: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã bị thay thế bởi yêu cầu mới.',
+        });
+      }
+      if (nowMs > expiresAtEpochMs) {
+        throw new AppError('Reset token expired', {
+          statusCode: 400,
+          code: 'RESET_TOKEN_EXPIRED',
+          publicMessage: 'Liên kết đặt lại mật khẩu đã hết hạn (quá 15 phút). Vui lòng yêu cầu lại.',
+        });
+      }
+      const alreadyUsed = (usedLogs || []).some(
+        (lg) => lg && lg.metadata && constantTimeHexMatch(providedHash, lg.metadata.tokenHash || '')
+      );
+      if (alreadyUsed) {
+        throw new AppError('Reset token already used', {
+          statusCode: 400,
+          code: 'RESET_TOKEN_USED',
+          publicMessage: 'Liên kết đặt lại mật khẩu đã được sử dụng.',
+        });
+      }
+
+      const nextHash = hashPassword(parsed.data.newPassword);
+      return repository.withTransaction(async (tx) => {
+        await tx.updateUser(userId, {
+          passwordHash: nextHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        });
+        await tx.appendAuditLog({
+          actorUserId: userId,
+          actorRole: user.role,
+          action: RESET_USED_ACTION,
+          entityType: 'USER',
+          entityId: userId,
+          correlationId,
+          metadata: {
+            tokenHash: providedHash,
+            consumedAtIso: formatUtcPlus7Iso(new Date(nowMs)),
+          },
+        });
+        if (typeof tx.revokeUserSessions === 'function') {
+          await tx.revokeUserSessions(userId);
+        }
+        return { reset: true };
+      });
+    };
+
+    const lockKey = `pwd_reset_${crypto.createHash('sha256').update(userId).digest('hex').slice(0, 16)}`;
+    if (typeof repository.withWorkerAdvisoryLock === 'function') {
+      const locked = await repository.withWorkerAdvisoryLock(lockKey, runConsume);
+      if (!locked.acquired) {
+        throw new AppError('Concurrent password reset in progress', {
+          statusCode: 409,
+          code: 'RESET_IN_PROGRESS',
+          publicMessage: 'Yêu cầu đặt lại mật khẩu đang được xử lý. Vui lòng thử lại sau giây lát.',
+        });
+      }
+      return locked.result;
+    }
+    return runConsume();
+  }
+
+  /**
+   * Google OAuth 2.0 Sign-In account resolver (Zero-DDL):
+   * - Requires strictly verified email (`emailVerified === true`).
+   * - Refuses ADMIN account login via Google OAuth to preserve strict admin authentication separation.
+   * - Provisions new CUSTOMER accounts with an unusable CSPRNG password hash + Law 91 consent log.
+   */
+  async function authenticateOrRegisterGoogleUser(verifiedProfile, { correlationId = null } = {}) {
+    if (!verifiedProfile || verifiedProfile.emailVerified !== true || !verifiedProfile.email) {
+      throw new AppError('Google profile missing verified email', {
+        statusCode: 401,
+        code: 'GOOGLE_EMAIL_NOT_VERIFIED',
+        publicMessage: 'Tài khoản Google chưa xác minh địa chỉ email.',
+      });
+    }
+
+    const email = String(verifiedProfile.email).trim().toLowerCase();
+    const existing = await repository.findUserByEmail(email);
+    if (existing) {
+      if (existing.role === 'ADMIN') {
+        throw new AppError('Admin login via Google OAuth is forbidden', {
+          statusCode: 403,
+          code: 'GOOGLE_OAUTH_ADMIN_FORBIDDEN',
+          publicMessage: 'Tài khoản Quản trị viên không được phép đăng nhập qua Google OAuth.',
+        });
+      }
+      if (existing.lockedUntil && new Date(existing.lockedUntil).getTime() > Date.now()) {
+        throw new AppError('Account temporarily locked', {
+          statusCode: 423,
+          code: 'ACCOUNT_LOCKED',
+          publicMessage: 'Tài khoản đang tạm khóa.',
+        });
+      }
+      await repository.appendAuditLog({
+        actorUserId: existing.id,
+        actorRole: existing.role,
+        action: 'USER_LOGIN_GOOGLE',
+        entityType: 'USER',
+        entityId: existing.id,
+        correlationId,
+        metadata: { provider: 'google_oidc' },
+      });
+      return toPublicUser(existing);
+    }
+
+    const unusablePasswordHash = hashPassword(crypto.randomBytes(48).toString('base64url'));
+    const now = formatUtcPlus7Iso(new Date());
+    const fullName = String(verifiedProfile.fullName || email.split('@')[0]).trim().slice(0, 120);
+
+    return repository.withTransaction(async (tx) => {
+      const user = await tx.createUser({
+        email,
+        passwordHash: unusablePasswordHash,
+        fullName,
+        phone: null,
+        role: 'CUSTOMER',
+        privacyNoticeAcknowledgedAt: now,
+      });
+      await tx.appendConsentLog({
+        userId: user.id,
+        noticeVersion: PRIVACY_NOTICE_VERSION,
+        action: 'ACCEPTED',
+        correlationId,
+      });
+      await tx.appendAuditLog({
+        actorUserId: user.id,
+        actorRole: user.role,
+        action: 'USER_REGISTERED_GOOGLE',
+        entityType: 'USER',
+        entityId: user.id,
+        correlationId,
+        metadata: { provider: 'google_oidc', noticeVersion: PRIVACY_NOTICE_VERSION },
+      });
+      return toPublicUser(user);
+    });
+  }
+
   return Object.freeze({
     PRIVACY_NOTICE_VERSION,
     register,
@@ -385,6 +681,9 @@ function createAuthService({ repository, logger }) {
     updateProfile,
     changePassword,
     revokeOtherSessions,
+    requestPasswordReset,
+    resetPasswordWithToken,
+    authenticateOrRegisterGoogleUser,
     exportPersonalData,
     withdrawPrivacyConsent,
   });

@@ -74,6 +74,17 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/auth/register', authRateLimit, webController.handleWebRegister);
   router.get('/dang-ky', webController.renderRegister);
   router.post('/dang-ky', authRateLimit, webController.handleWebRegister);
+  router.get('/auth/forgot-password', webController.renderForgotPassword);
+  router.post('/auth/forgot-password', authRateLimit, webController.handleWebForgotPassword);
+  router.get('/quen-mat-khau', webController.renderForgotPassword);
+  router.post('/quen-mat-khau', authRateLimit, webController.handleWebForgotPassword);
+  router.get('/auth/reset-password', webController.renderResetPassword);
+  router.post('/auth/reset-password', authRateLimit, webController.handleWebResetPassword);
+  router.get('/dat-lai-mat-khau', webController.renderResetPassword);
+  router.post('/dat-lai-mat-khau', authRateLimit, webController.handleWebResetPassword);
+  router.get('/auth/google', authRateLimit, webController.handleGoogleOAuthStart);
+  router.get('/dang-nhap/google', authRateLimit, webController.handleGoogleOAuthStart);
+  router.get('/auth/google/callback', authRateLimit, webController.handleGoogleOAuthCallback);
   router.post('/auth/logout', webController.handleWebLogout);
 
   router.get('/cart', requireAuth, webController.renderCart);
@@ -112,6 +123,8 @@ function createRouter({ healthController, apiController, webController, config, 
   router.get('/api/v1/auth/me', apiController.getMe);
   router.patch('/api/v1/auth/profile', requireAuth, apiController.updateProfile);
   router.post('/api/v1/auth/password', requireAuth, apiController.changePassword);
+  router.post('/api/v1/auth/forgot-password', authRateLimit, apiController.forgotPassword);
+  router.post('/api/v1/auth/reset-password', authRateLimit, apiController.resetPassword);
   router.get('/api/v1/auth/privacy-export', requireAuth, apiController.exportPrivacyData);
   router.post('/api/v1/auth/consent/withdraw', requireAuth, apiController.withdrawPrivacyConsent);
 
@@ -123,6 +136,7 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/products/:id/reviews', requireAuth, apiController.createProductReview);
   router.get('/api/v1/coupons/active', apiController.listActiveCoupons);
   router.get('/api/v1/checkout/quote', requireAuth, apiController.quoteCheckout);
+  router.get('/api/v1/shipping/track/:trackingCode', requireAuth, apiController.trackShipment);
   router.get('/api/v1/combos', apiController.listCombos);
   router.get('/api/v1/assets/readiness', apiController.getAssetReadiness);
 
@@ -203,6 +217,7 @@ function createRouter({ healthController, apiController, webController, config, 
   router.get('/api/v1/admin/coupons', requireAdmin, apiController.adminListCoupons);
   router.post('/api/v1/admin/coupons', requireAdmin, apiController.adminCreateCoupon);
   router.patch('/api/v1/admin/coupons/:code', requireAdmin, apiController.adminToggleCoupon);
+  router.get('/api/v1/admin/payments/live-readiness', requireAdmin, apiController.adminGetPayOsLiveReadiness);
 
   return router;
 }

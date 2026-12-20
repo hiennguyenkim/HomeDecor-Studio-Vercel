@@ -18,6 +18,10 @@ const { createPreviewStudioService } = require('./services/previewStudioService'
 const { createReconciliationService } = require('./services/reconciliationService');
 const { createAdminService } = require('./services/adminService');
 const { createCommerceExtrasService } = require('./services/commerceExtrasService');
+const { createEmailDeliveryAdapter } = require('./infra/emailDeliveryAdapter');
+const { createGoogleOAuthClient } = require('./infra/googleOAuthClient');
+const { createShippingCarrierAdapter } = require('./infra/shippingCarrierAdapter');
+const { createGmailSyncService } = require('./services/gmailSyncService');
 const { createBackgroundWorker } = require('./workers/backgroundWorker');
 const { createApp } = require('./app');
 
@@ -62,7 +66,35 @@ function createRuntime(options = {}) {
       seedDefaultAccounts: config.nodeEnv !== 'production',
     });
 
-  const authService = createAuthService({ repository, logger });
+  const emailAdapter = createEmailDeliveryAdapter({
+    provider: config.email ? config.email.provider : 'disabled',
+    fromAddress: config.email ? config.email.fromAddress : '',
+    resendApiKey: config.email ? config.email.resendApiKey : '',
+    webhookUrl: config.email ? config.email.webhookUrl : '',
+    webhookToken: config.email ? config.email.webhookToken : '',
+    nodeEnv: config.nodeEnv,
+    logger,
+  });
+
+  const googleOAuthClient = createGoogleOAuthClient({
+    enabled: Boolean(config.oauth && config.oauth.googleEnabled),
+    clientId: (config.oauth && config.oauth.googleClientId) || '',
+    clientSecret: (config.oauth && config.oauth.googleClientSecret) || '',
+    redirectUri: (config.oauth && config.oauth.googleRedirectUri) || '',
+  });
+
+  const shippingCarrierAdapter = createShippingCarrierAdapter({
+    mode: (config.shipping && config.shipping.providerMode) || 'demo_zone',
+    ghnApiToken: (config.shipping && config.shipping.ghnApiToken) || '',
+    ghnShopId: (config.shipping && config.shipping.ghnShopId) || '',
+    ghnFromDistrictId: (config.shipping && config.shipping.ghnFromDistrictId) || 1442,
+    ghtkApiToken: (config.shipping && config.shipping.ghtkApiToken) || '',
+    ghtkPickProvince: (config.shipping && config.shipping.ghtkPickProvince) || 'TP. Hồ Chí Minh',
+    ghtkPickDistrict: (config.shipping && config.shipping.ghtkPickDistrict) || 'Quận 1',
+    logger,
+  });
+
+  const authService = createAuthService({ repository, logger, emailAdapter, config });
   const catalogService = createCatalogService({ repository });
   const cartService = createCartService({ repository, config });
   const paymentGatewayService = createPaymentGatewayService({
@@ -72,7 +104,17 @@ function createRuntime(options = {}) {
     metrics,
     payosFetchFn,
   });
-  const commerceExtrasService = createCommerceExtrasService({ repository, config });
+  const commerceExtrasService = createCommerceExtrasService({
+    repository,
+    config,
+    shippingCarrierAdapter,
+  });
+  const gmailSyncService = createGmailSyncService({
+    repository,
+    paymentGatewayService,
+    config,
+    logger,
+  });
   const checkoutAndOrderService = createCheckoutAndOrderService({
     repository,
     cartService,
@@ -100,6 +142,7 @@ function createRuntime(options = {}) {
     outboxWorkerService,
     checkoutAndOrderService,
     previewStudioService,
+    gmailSyncService,
     logger,
     metrics,
   });
@@ -116,6 +159,10 @@ function createRuntime(options = {}) {
     reconciliationService,
     adminService,
     commerceExtrasService,
+    emailAdapter,
+    googleOAuthClient,
+    shippingCarrierAdapter,
+    gmailSyncService,
     backgroundWorker,
   });
 

@@ -12,6 +12,7 @@ const { formatUtcPlus7Iso } = require('../config/timezone');
  * 2. payos_expiry    — Checks overdue 15m PayOS orders (verifies provider status before cancel in live mode)
  * 3. upload_ttl      — Purges expired uploaded_rooms DB rows AND unlinks physical private files
  * 4. session_cleanup — Sweeps expired and revoked user_sessions rows
+ * 5. gmail_sync      — Zero-DDL incremental Gmail API sync (`audit_logs` historyId checkpoint; OFF by default)
  *
  * Uses existing MySQL GET_LOCK/RELEASE_LOCK via repository.withWorkerAdvisoryLock (Zero-DDL, no new tables).
  */
@@ -20,6 +21,7 @@ function createBackgroundWorker({
   outboxWorkerService,
   checkoutAndOrderService,
   previewStudioService,
+  gmailSyncService = null,
   logger = null,
   metrics = null,
   intervalMs = 30000,
@@ -36,6 +38,7 @@ function createBackgroundWorker({
     payos_expiry: { runs: 0, errors: 0, skippedLocked: 0, lastRunAt: null, lastError: null },
     upload_ttl: { runs: 0, errors: 0, skippedLocked: 0, lastRunAt: null, lastError: null },
     session_cleanup: { runs: 0, errors: 0, skippedLocked: 0, lastRunAt: null, lastError: null },
+    gmail_sync: { runs: 0, errors: 0, skippedLocked: 0, lastRunAt: null, lastError: null },
   };
 
   async function executeLockedJob(jobName, jobFn) {
@@ -132,6 +135,19 @@ function createBackgroundWorker({
       return res;
     });
 
+    if (!gmailSyncService || !gmailSyncService.enabled) {
+      results.gmail_sync = {
+        jobName: 'gmail_sync',
+        ok: true,
+        skippedLocked: false,
+        result: { skippedDisabled: true, processedCount: 0, matchedCount: 0 },
+      };
+    } else {
+      results.gmail_sync = await executeLockedJob('gmail_sync', async () => {
+        return gmailSyncService.syncOnce({ correlationId, nowMs });
+      });
+    }
+
     const cycleDoneMs = Date.now();
     const epochSec = Math.floor(cycleDoneMs / 1000);
     if (metrics && typeof metrics.setGauge === 'function') {
@@ -216,6 +232,7 @@ function createBackgroundWorker({
         payos_expiry: Object.freeze({ ...jobStats.payos_expiry }),
         upload_ttl: Object.freeze({ ...jobStats.upload_ttl }),
         session_cleanup: Object.freeze({ ...jobStats.session_cleanup }),
+        gmail_sync: Object.freeze({ ...jobStats.gmail_sync }),
       }),
     });
   }

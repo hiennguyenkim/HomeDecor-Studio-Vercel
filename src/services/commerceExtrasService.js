@@ -27,7 +27,7 @@ const createCouponSchema = z.object({
   expiresAt: z.string().trim().optional(),
 });
 
-function createCommerceExtrasService({ repository = null, config = null } = {}) {
+function createCommerceExtrasService({ repository = null, config = null, shippingCarrierAdapter = null } = {}) {
   const extrasSqlEnabled = Boolean(
     config && config.features && config.features.extrasSqlPersistence
   );
@@ -218,12 +218,25 @@ function createCommerceExtrasService({ repository = null, config = null } = {}) 
     return true;
   }
 
-  async function quoteCheckout({ province = '', subtotalVnd = '0', comboDiscountVnd = '0', couponCode = '', tx = null } = {}) {
+  async function quoteCheckout({ province = '', address = '', weightGrams = 15000, subtotalVnd = '0', comboDiscountVnd = '0', couponCode = '', tx = null } = {}) {
     const subBig = BigInt(subtotalVnd || 0);
     const comboDiscBig = BigInt(comboDiscountVnd || 0);
     const netMerchBig = subBig > comboDiscBig ? subBig - comboDiscBig : 0n;
 
-    const shipping = calculateShippingFeeVnd(province, netMerchBig);
+    const shipping = shippingCarrierAdapter && typeof shippingCarrierAdapter.quoteShipping === 'function'
+      ? await shippingCarrierAdapter.quoteShipping({
+          province,
+          address,
+          netMerchandiseVnd: netMerchBig,
+          weightGrams,
+        })
+      : {
+          ...calculateShippingFeeVnd(province, netMerchBig),
+          provider: 'DEMO_ZONE',
+          isLiveCarrierQuote: false,
+          carrierFallbackReason: null,
+          carrierNotice: 'Ước tính vùng (Demo) — chưa bật API GHN/GHTK thật.',
+        };
     const shipBig = BigInt(shipping.shippingFeeVnd);
 
     const normalizedCode = normalizeCouponCode(couponCode);
@@ -275,6 +288,9 @@ function createCommerceExtrasService({ repository = null, config = null } = {}) 
       couponDiscountFormatted: formatVndDisplay(couponDiscBig),
       shippingZone: shipping.zone,
       shippingZoneLabel: shipping.zoneLabel,
+      shippingProvider: shipping.provider || 'DEMO_ZONE',
+      isLiveCarrierQuote: Boolean(shipping.isLiveCarrierQuote),
+      shippingCarrierNotice: shipping.carrierNotice || null,
       shippingFeeRawVnd: formatBigIntStr(shipBig),
       shippingDiscountVnd: formatBigIntStr(shipDiscBig),
       shippingFeeVnd: formatBigIntStr(effectiveShippingBig),

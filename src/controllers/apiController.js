@@ -27,6 +27,7 @@ function createApiController({
   reconciliationService,
   adminService,
   commerceExtrasService = null,
+  shippingCarrierAdapter = null,
   repository,
   config,
 }) {
@@ -108,6 +109,32 @@ function createApiController({
           });
         }
         return res.status(200).json({ ...result, csrfToken });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async forgotPassword(req, res, next) {
+      try {
+        const result = await authService.requestPasswordReset(req.body, {
+          baseUrl: config && config.server ? config.server.appBaseUrl : null,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async resetPassword(req, res, next) {
+      try {
+        const result = await authService.resetPasswordWithToken(req.body, {
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({
+          ...result,
+          message: 'Đã đặt lại mật khẩu thành công. Mọi phiên đăng nhập cũ đã được thu hồi.',
+        });
       } catch (err) {
         return next(err);
       }
@@ -947,9 +974,15 @@ function createApiController({
           return res.status(401).json({ error: { code: 'AUTH_REQUIRED', message: 'Vui lòng đăng nhập.' } });
         }
         const cartSummary = await cartService.buildCartSummary(req.user.id);
+        const estimatedWeightGrams = Math.max(
+          1000,
+          Math.min(200000, (Number(cartSummary.totalUnits) || 1) * 8000)
+        );
         const quote = commerceExtrasService
           ? await commerceExtrasService.quoteCheckout({
               province: typeof req.query.province === 'string' ? req.query.province : '',
+              address: typeof req.query.address === 'string' ? req.query.address : '',
+              weightGrams: estimatedWeightGrams,
               subtotalVnd: cartSummary.subtotalVnd,
               comboDiscountVnd: cartSummary.discountVnd,
               couponCode: typeof req.query.couponCode === 'string' ? req.query.couponCode : '',
@@ -1039,6 +1072,32 @@ function createApiController({
       } catch (err) {
         return next(err);
       }
+    },
+
+    async trackShipment(req, res, next) {
+      try {
+        const code = String(req.params.trackingCode || '').trim();
+        if (!shippingCarrierAdapter || typeof shippingCarrierAdapter.trackShipment !== 'function') {
+          return res.status(200).json({
+            provider: 'DEMO_ZONE',
+            isLiveCarrierTracking: false,
+            trackingCode: code,
+            status: 'DEMO_SIMULATED_ONLY',
+          });
+        }
+        const result = await shippingCarrierAdapter.trackShipment(code);
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    adminGetPayOsLiveReadiness(_req, res) {
+      const readiness =
+        paymentGatewayService && typeof paymentGatewayService.getPayOsLiveReadinessStatus === 'function'
+          ? paymentGatewayService.getPayOsLiveReadinessStatus()
+          : { mode: 'simulated', liveActive: false, gates: {}, missingGates: ['READINESS_UNAVAILABLE'] };
+      return res.status(200).json({ payosLiveReadiness: readiness });
     },
   });
 }

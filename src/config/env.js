@@ -70,6 +70,11 @@ const SENSITIVE_ENV_KEYS = new Set([
   'ENCRYPTION_KEY',
   'METRICS_TOKEN',
   'ADMIN_BOOTSTRAP_PASSWORD',
+  'RESEND_API_KEY',
+  'EMAIL_WEBHOOK_TOKEN',
+  'GOOGLE_OAUTH_CLIENT_SECRET',
+  'GHN_API_TOKEN',
+  'GHTK_API_TOKEN',
 ]);
 
 function createBooleanSchema(defaultValue) {
@@ -298,6 +303,25 @@ const rawEnvSchema = z
     GMAIL_OAUTH_CLIENT_ID: z.string().trim().optional().default(''),
     GMAIL_OAUTH_CLIENT_SECRET: z.string().trim().optional().default(''),
     GMAIL_OAUTH_REFRESH_TOKEN: z.string().trim().optional().default(''),
+    // Transactional email & Password Reset (Zero-DDL)
+    EMAIL_PROVIDER: z.enum(['disabled', 'resend', 'webhook', 'memory_sink']).default('disabled'),
+    EMAIL_FROM_ADDRESS: z.string().trim().optional().default(''),
+    RESEND_API_KEY: z.string().trim().optional().default(''),
+    EMAIL_WEBHOOK_URL: z.string().trim().optional().default(''),
+    EMAIL_WEBHOOK_TOKEN: z.string().trim().optional().default(''),
+    // Google OAuth 2.0 Sign-In (PKCE + JWKS RS256, strictly OFF by default)
+    FEATURE_GOOGLE_OAUTH: createBooleanSchema(false),
+    GOOGLE_OAUTH_CLIENT_ID: z.string().trim().optional().default(''),
+    GOOGLE_OAUTH_CLIENT_SECRET: z.string().trim().optional().default(''),
+    GOOGLE_OAUTH_REDIRECT_URI: z.string().trim().optional().default(''),
+    // Shipping Carrier API (GHN / GHTK, default honest demo_zone)
+    SHIPPING_PROVIDER_MODE: z.enum(['demo_zone', 'ghn', 'ghtk']).default('demo_zone'),
+    GHN_API_TOKEN: z.string().trim().optional().default(''),
+    GHN_SHOP_ID: z.string().trim().optional().default(''),
+    GHN_FROM_DISTRICT_ID: createIntSchema(1, 99999, 1442),
+    GHTK_API_TOKEN: z.string().trim().optional().default(''),
+    GHTK_PICK_PROVINCE: z.string().trim().optional().default('TP. Hồ Chí Minh'),
+    GHTK_PICK_DISTRICT: z.string().trim().optional().default('Quận 1'),
     FEATURE_ROOM_UPLOAD_VALIDATION: createBooleanSchema(true),
     // ADR-04 / P1-02: Private room upload storage & preview stay strictly OFF by default until Legal/Security gate closes
     FEATURE_PRIVATE_ROOM_UPLOAD: createBooleanSchema(false),
@@ -589,6 +613,84 @@ const rawEnvSchema = z
       }
     }
 
+    if (data.EMAIL_PROVIDER === 'memory_sink' && data.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_PROVIDER'],
+        message: 'EMAIL_PROVIDER=memory_sink is forbidden in production',
+      });
+    }
+    if (data.EMAIL_PROVIDER === 'resend' && (!data.RESEND_API_KEY || !data.EMAIL_FROM_ADDRESS)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_PROVIDER'],
+        message: 'EMAIL_PROVIDER=resend requires RESEND_API_KEY and EMAIL_FROM_ADDRESS',
+      });
+    }
+    if (data.EMAIL_PROVIDER === 'webhook') {
+      let parsedMailUrl = null;
+      try {
+        parsedMailUrl = new URL(data.EMAIL_WEBHOOK_URL);
+      } catch (_) {
+        parsedMailUrl = null;
+      }
+      if (!parsedMailUrl || (data.NODE_ENV === 'production' && parsedMailUrl.protocol !== 'https:')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['EMAIL_WEBHOOK_URL'],
+          message: 'EMAIL_WEBHOOK_URL must be a valid URL (HTTPS in production) when EMAIL_PROVIDER=webhook',
+        });
+      }
+      if (!data.EMAIL_FROM_ADDRESS) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['EMAIL_FROM_ADDRESS'],
+          message: 'EMAIL_FROM_ADDRESS is required when EMAIL_PROVIDER=webhook',
+        });
+      }
+    }
+
+    if (data.FEATURE_GOOGLE_OAUTH) {
+      if (!data.GOOGLE_OAUTH_CLIENT_ID || !data.GOOGLE_OAUTH_CLIENT_SECRET) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FEATURE_GOOGLE_OAUTH'],
+          message: 'FEATURE_GOOGLE_OAUTH=true requires GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET',
+        });
+      }
+      const effectiveRedirect =
+        data.GOOGLE_OAUTH_REDIRECT_URI ||
+        (data.APP_BASE_URL ? `${data.APP_BASE_URL.replace(/\/+$/, '')}/auth/google/callback` : '');
+      let parsedRedirect = null;
+      try {
+        parsedRedirect = effectiveRedirect ? new URL(effectiveRedirect) : null;
+      } catch (_) {
+        parsedRedirect = null;
+      }
+      if (!parsedRedirect || (data.NODE_ENV === 'production' && parsedRedirect.protocol !== 'https:')) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GOOGLE_OAUTH_REDIRECT_URI'],
+          message: 'GOOGLE_OAUTH_REDIRECT_URI (or APP_BASE_URL) must be a valid URL (HTTPS in production) when FEATURE_GOOGLE_OAUTH=true',
+        });
+      }
+    }
+
+    if (data.SHIPPING_PROVIDER_MODE === 'ghn' && (!data.GHN_API_TOKEN || !/^\d+$/.test(data.GHN_SHOP_ID))) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SHIPPING_PROVIDER_MODE'],
+        message: 'SHIPPING_PROVIDER_MODE=ghn requires GHN_API_TOKEN and numeric GHN_SHOP_ID',
+      });
+    }
+    if (data.SHIPPING_PROVIDER_MODE === 'ghtk' && !data.GHTK_API_TOKEN) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SHIPPING_PROVIDER_MODE'],
+        message: 'SHIPPING_PROVIDER_MODE=ghtk requires GHTK_API_TOKEN',
+      });
+    }
+
     if (data.RATE_LIMIT_STORE === 'upstash_redis') {
       let parsedRedisUrl = null;
       try {
@@ -805,6 +907,22 @@ function loadConfig(rawEnv = process.env) {
     GMAIL_OAUTH_CLIENT_ID: rawEnv.GMAIL_OAUTH_CLIENT_ID,
     GMAIL_OAUTH_CLIENT_SECRET: rawEnv.GMAIL_OAUTH_CLIENT_SECRET,
     GMAIL_OAUTH_REFRESH_TOKEN: rawEnv.GMAIL_OAUTH_REFRESH_TOKEN,
+    EMAIL_PROVIDER: rawEnv.EMAIL_PROVIDER === '' ? undefined : rawEnv.EMAIL_PROVIDER,
+    EMAIL_FROM_ADDRESS: rawEnv.EMAIL_FROM_ADDRESS,
+    RESEND_API_KEY: rawEnv.RESEND_API_KEY,
+    EMAIL_WEBHOOK_URL: rawEnv.EMAIL_WEBHOOK_URL,
+    EMAIL_WEBHOOK_TOKEN: rawEnv.EMAIL_WEBHOOK_TOKEN,
+    FEATURE_GOOGLE_OAUTH: rawEnv.FEATURE_GOOGLE_OAUTH,
+    GOOGLE_OAUTH_CLIENT_ID: rawEnv.GOOGLE_OAUTH_CLIENT_ID,
+    GOOGLE_OAUTH_CLIENT_SECRET: rawEnv.GOOGLE_OAUTH_CLIENT_SECRET,
+    GOOGLE_OAUTH_REDIRECT_URI: rawEnv.GOOGLE_OAUTH_REDIRECT_URI,
+    SHIPPING_PROVIDER_MODE: rawEnv.SHIPPING_PROVIDER_MODE === '' ? undefined : rawEnv.SHIPPING_PROVIDER_MODE,
+    GHN_API_TOKEN: rawEnv.GHN_API_TOKEN,
+    GHN_SHOP_ID: rawEnv.GHN_SHOP_ID,
+    GHN_FROM_DISTRICT_ID: rawEnv.GHN_FROM_DISTRICT_ID,
+    GHTK_API_TOKEN: rawEnv.GHTK_API_TOKEN,
+    GHTK_PICK_PROVINCE: rawEnv.GHTK_PICK_PROVINCE === '' ? undefined : rawEnv.GHTK_PICK_PROVINCE,
+    GHTK_PICK_DISTRICT: rawEnv.GHTK_PICK_DISTRICT === '' ? undefined : rawEnv.GHTK_PICK_DISTRICT,
     FEATURE_ROOM_UPLOAD_VALIDATION: rawEnv.FEATURE_ROOM_UPLOAD_VALIDATION,
     FEATURE_PRIVATE_ROOM_UPLOAD: rawEnv.FEATURE_PRIVATE_ROOM_UPLOAD,
     PRIVATE_UPLOAD_STORAGE_DRIVER:
@@ -953,12 +1071,37 @@ function loadConfig(rawEnv = process.env) {
       gmailOauthRefreshToken: parsed.GMAIL_OAUTH_REFRESH_TOKEN || null,
       merchantContractLimitVnd: BigInt(parsed.MERCHANT_CONTRACT_LIMIT_VND),
     },
+    email: {
+      provider: parsed.EMAIL_PROVIDER,
+      fromAddress: parsed.EMAIL_FROM_ADDRESS || null,
+      resendApiKey: parsed.RESEND_API_KEY || null,
+      webhookUrl: parsed.EMAIL_WEBHOOK_URL || null,
+      webhookToken: parsed.EMAIL_WEBHOOK_TOKEN || null,
+    },
+    oauth: {
+      googleEnabled: parsed.FEATURE_GOOGLE_OAUTH,
+      googleClientId: parsed.GOOGLE_OAUTH_CLIENT_ID || null,
+      googleClientSecret: parsed.GOOGLE_OAUTH_CLIENT_SECRET || null,
+      googleRedirectUri:
+        parsed.GOOGLE_OAUTH_REDIRECT_URI ||
+        (parsed.APP_BASE_URL ? `${parsed.APP_BASE_URL.replace(/\/+$/, '')}/auth/google/callback` : null),
+    },
+    shipping: {
+      providerMode: parsed.SHIPPING_PROVIDER_MODE,
+      ghnApiToken: parsed.GHN_API_TOKEN || null,
+      ghnShopId: parsed.GHN_SHOP_ID || null,
+      ghnFromDistrictId: parsed.GHN_FROM_DISTRICT_ID,
+      ghtkApiToken: parsed.GHTK_API_TOKEN || null,
+      ghtkPickProvince: parsed.GHTK_PICK_PROVINCE,
+      ghtkPickDistrict: parsed.GHTK_PICK_DISTRICT,
+    },
     features: {
       comboCart: parsed.FEATURE_COMBO_CART,
       guestCartMerge: parsed.FEATURE_GUEST_CART_MERGE,
       bankTransferQr: parsed.FEATURE_BANK_TRANSFER_QR,
       extrasSqlPersistence: parsed.FEATURE_EXTRAS_SQL_PERSISTENCE,
       bankQrSimulationEnabled: parsed.BANK_QR_SIMULATION_ENABLED,
+      googleOauth: parsed.FEATURE_GOOGLE_OAUTH,
       roomUploadValidation: parsed.FEATURE_ROOM_UPLOAD_VALIDATION,
       privateRoomUpload: parsed.FEATURE_PRIVATE_ROOM_UPLOAD,
       aiVision: false,
@@ -1029,6 +1172,25 @@ function sanitizeConfigForLog(config) {
           config.payments.gmailOauthRefreshToken
       ),
       merchantContractLimitVnd: config.payments.merchantContractLimitVnd.toString(10),
+    },
+    email: {
+      provider: config.email ? config.email.provider : 'disabled',
+      fromAddressConfigured: Boolean(config.email && config.email.fromAddress),
+      resendApiKey: config.email && config.email.resendApiKey ? '[REDACTED]' : null,
+      webhookToken: config.email && config.email.webhookToken ? '[REDACTED]' : null,
+    },
+    oauth: {
+      googleEnabled: Boolean(config.oauth && config.oauth.googleEnabled),
+      googleClientIdConfigured: Boolean(config.oauth && config.oauth.googleClientId),
+      googleClientSecret: config.oauth && config.oauth.googleClientSecret ? '[REDACTED]' : null,
+      googleRedirectUri: (config.oauth && config.oauth.googleRedirectUri) || null,
+    },
+    shipping: {
+      providerMode: (config.shipping && config.shipping.providerMode) || 'demo_zone',
+      ghnConfigured: Boolean(config.shipping && config.shipping.ghnApiToken && config.shipping.ghnShopId),
+      ghnApiToken: config.shipping && config.shipping.ghnApiToken ? '[REDACTED]' : null,
+      ghtkConfigured: Boolean(config.shipping && config.shipping.ghtkApiToken),
+      ghtkApiToken: config.shipping && config.shipping.ghtkApiToken ? '[REDACTED]' : null,
     },
     features: { ...config.features },
   };
