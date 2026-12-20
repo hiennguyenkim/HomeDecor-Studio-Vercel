@@ -123,6 +123,110 @@ registerBankEmailParser('vietcombank@v1', (minimalText) => {
   return base;
 });
 
+function normalizeAccountDigits(rawAcct) {
+  return String(rawAcct || '').replace(/[^A-Za-z0-9*]/g, '').toUpperCase();
+}
+
+function extractLineValue(text, labelRegex) {
+  const m = text.match(labelRegex);
+  return m && typeof m[1] === 'string' ? m[1].trim() : null;
+}
+
+// Built-in parser: bidv@v1 (supports bilingual BIDV SmartBanking HTML-stripped receipts
+// AND classic +/- VND balance-change notices, with strict fail-closed debit vs credit check).
+registerBankEmailParser('bidv@v1', (minimalText, context = {}) => {
+  const text = String(minimalText || '');
+  const expectedAcct = normalizeAccountDigits(context.expectedAccountNumber || '');
+
+  const refMatch = text.match(PAYMENT_REF_EXTRACT_RE);
+  const paymentReference = refMatch ? refMatch[1].toUpperCase() : null;
+
+  // Bilingual BIDV SmartBanking labels often render as "Vietnamese:\nEnglish:\nVALUE" after HTML stripping.
+  const bidvRef = extractLineValue(
+    text,
+    /(?:S[ốo]\s*tham\s*chi[ếe]u(?:\s*[:#-]?\s*(?:\/\s*)?\n?\s*Reference\s*number)?|Reference\s*number|M[ãa]\s*giao\s*d[ịi]ch|M[ãa]\s*GD)\s*[:#-]?\s*\n?\s*([A-Z0-9][A-Z0-9._-]{5,63})/i
+  );
+  const txFallback = !bidvRef ? text.match(TX_ID_EXTRACT_RE) || text.match(FT_TX_ID_RE) : null;
+  const rawTx = bidvRef || (txFallback ? txFallback[1] : null);
+  const bankTransactionId = rawTx ? rawTx.replace(/[._-]+$/, '').toUpperCase() : null;
+
+  // Extract transaction type, debit account, and beneficiary/credit account (handles bilingual stacked lines)
+  const txType = (
+    extractLineValue(
+      text,
+      /(?:Lo[ạa]i\s*giao\s*d[ịi]ch(?:\s*[:#-]?\s*(?:\/\s*)?\n?\s*Transaction\s*type)?|Transaction\s*type)\s*[:#-]?\s*\n?\s*([^\n]{2,120})/i
+    ) || ''
+  ).toLowerCase();
+  const debitAcctRaw = extractLineValue(
+    text,
+    /(?:T[àa]i\s*kho[ảa]n\s*ngu[ồo]n(?:\s*[:#-]?\s*(?:\/\s*)?\n?\s*Debit\s*account)?|Debit\s*account)\s*[:#-]?\s*\n?\s*([A-Z0-9*][A-Z0-9* -]{3,30})/i
+  );
+  const beneficiaryAcctRaw = extractLineValue(
+    text,
+    /(?:S[ốo]\s*t[àa]i\s*kho[ảa]n\s*th[ụu]\s*h[ươu][ởo]ng(?:\s*[:#-]?\s*(?:\/\s*)?\n?\s*Beneficiary\s*account)?|T[àa]i\s*kho[ảa]n\s*ghi\s*c[óo]|Beneficiary\s*account|Credit\s*account)\s*[:#-]?\s*\n?\s*([A-Z0-9*][A-Z0-9* -]{3,30})/i
+  );
+  const debitAcct = debitAcctRaw ? normalizeAccountDigits(debitAcctRaw.split(/\s+/)[0]) : null;
+  const beneficiaryAcct = beneficiaryAcctRaw ? normalizeAccountDigits(beneficiaryAcctRaw.split(/\s+/)[0]) : null;
+
+  // Extract amount: BIDV SmartBanking often inserts 1-2 explanatory lines between
+  // "Transaction amount:" and the actual "#,### VND" figure (before "Phí giao dịch / Transaction fee").
+  let amountVnd = null;
+  let explicitSign = null;
+  const labeledAmtMatch = text.match(
+    /(?:S[ốo]\s*ti[ềe]n\s*giao\s*d[ịi]ch(?:\s*[:#-]?\s*(?:\/\s*)?\n?\s*Transaction\s*amount)?|Transaction\s*amount|S[ốo]\s*ti[ềe]n)\s*[:#-]?\s*(?:[^\n]*?\n){0,3}\s*([+-])?\s*([0-9][0-9.,]{0,18})\s*(?:VND|đ|d\b)/i
+  );
+  if (labeledAmtMatch) {
+    explicitSign = labeledAmtMatch[1] || null;
+    amountVnd = normalizeWholeVndAmount(labeledAmtMatch[2]);
+  } else {
+    const signedAmtMatch = text.match(AMOUNT_EXTRACT_RE);
+    if (signedAmtMatch) {
+      explicitSign = signedAmtMatch[1] || null;
+      amountVnd = normalizeWholeVndAmount(signedAmtMatch[2]);
+    }
+  }
+
+  // Strict fail-closed INCOMING vs OUTGOING direction resolution
+  let direction = 'UNKNOWN';
+  let extractedAcct = beneficiaryAcct || debitAcct || null;
+
+  const isBeneficiaryExpected = Boolean(expectedAcct && beneficiaryAcct && beneficiaryAcct === expectedAcct);
+  const isDebitExpected = Boolean(expectedAcct && debitAcct && debitAcct === expectedAcct);
+  if (isBeneficiaryExpected && !isDebitExpected) {
+    direction = 'INCOMING';
+    extractedAcct = beneficiaryAcct;
+  } else if (isDebitExpected && !isBeneficiaryExpected) {
+    direction = 'OUTGOING';
+    extractedAcct = debitAcct;
+  } else if (isBeneficiaryExpected && isDebitExpected) {
+    // Self-transfer into the same account
+    direction = 'INCOMING';
+    extractedAcct = beneficiaryAcct;
+  } else if (explicitSign === '+') {
+    direction = 'INCOMING';
+  } else if (explicitSign === '-') {
+    direction = 'OUTGOING';
+  } else if (/ghi\s*c[óo]|nh[ậa]n\s*ti[ềe]n|credit|incoming/.test(txType) && !debitAcct) {
+    direction = 'INCOMING';
+  } else if (/ghi\s*n[ợo]|chuy[ểe]n\s*ti[ềe]n|debit|outgoing/.test(txType)) {
+    direction = 'OUTGOING';
+  }
+
+  // Fallback to general account extraction only when no structured label existed
+  if (!extractedAcct) {
+    const acctMatch = text.match(ACCT_EXTRACT_RE);
+    extractedAcct = acctMatch ? normalizeAccountDigits(acctMatch[1]) : null;
+  }
+
+  return {
+    paymentReference,
+    bankTransactionId,
+    direction,
+    amountVnd,
+    extractedAcct,
+  };
+});
+
 function listBankEmailParsers() {
   return [...BANK_EMAIL_PARSERS.keys()];
 }
@@ -156,12 +260,15 @@ function parseGmailBankNotification({
   const subject = getHeader(headers, 'Subject');
   const dateHeader = getHeader(headers, 'Date');
   const snippet = String(message.snippet || '');
-  const minimalText = `${subject}\n${snippet}`.slice(0, 2000);
+  const bodyMinimal = typeof message.minimalText === 'string' && message.minimalText.trim()
+    ? message.minimalText.trim()
+    : '';
+  const minimalText = (bodyMinimal ? `${subject}\n${bodyMinimal}` : `${subject}\n${snippet}`).slice(0, 8000);
 
   const allowSet = new Set(trustedSenders.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean));
   const senderTrusted = Boolean(fromEmail && allowSet.has(fromEmail) && hasPassingMailAuth(authResults));
 
-  const parsedFields = parser(minimalText) || {};
+  const parsedFields = parser(minimalText, { expectedBankBin, expectedAccountNumber }) || {};
   const paymentReference = parsedFields.paymentReference || null;
   const bankTransactionId = parsedFields.bankTransactionId || null;
   const direction = parsedFields.direction || 'UNKNOWN';

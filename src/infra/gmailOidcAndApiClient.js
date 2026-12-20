@@ -10,6 +10,57 @@ const ALLOWED_GOOGLE_ISSUERS = new Set(['https://accounts.google.com', 'accounts
 const DEFAULT_CLOCK_SKEW_SEC = 60;
 const DEFAULT_JWKS_CACHE_MS = 5 * 60 * 1000;
 const DEFAULT_HTTP_TIMEOUT_MS = 8000;
+const DEFAULT_MAX_MINIMAL_TEXT_CHARS = 8000;
+
+function stripHtmlToMinimalText(html) {
+  return String(html || '')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|tr|td|th|li|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n >= 32 && n <= 1114111 ? String.fromCodePoint(n) : ' ';
+    })
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\r?\n\s*\r?\n+/g, '\n')
+    .trim();
+}
+
+function collectGmailMimeText(part, out = { plain: '', html: '' }) {
+  if (!part || typeof part !== 'object') return out;
+  if (part.mimeType === 'text/plain' && part.body && typeof part.body.data === 'string' && part.body.data) {
+    out.plain += '\n' + Buffer.from(part.body.data, 'base64url').toString('utf8');
+  } else if (part.mimeType === 'text/html' && part.body && typeof part.body.data === 'string' && part.body.data) {
+    out.html += '\n' + Buffer.from(part.body.data, 'base64url').toString('utf8');
+  }
+  if (Array.isArray(part.parts)) {
+    for (const sub of part.parts) {
+      collectGmailMimeText(sub, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * Extracts strictly bounded plain text from a Gmail API `format=full` payload.
+ * Prefers `text/plain`; safely strips scripts/styles/tags from `text/html` when no plain part exists.
+ * NEVER returns raw HTML so downstream reconciliation and DB storage remain data-minimized.
+ */
+function extractPlainTextFromGmailPayload(payload, maxLength = DEFAULT_MAX_MINIMAL_TEXT_CHARS) {
+  const cap = Math.max(200, Math.min(20000, Number(maxLength) || DEFAULT_MAX_MINIMAL_TEXT_CHARS));
+  const parts = collectGmailMimeText(payload);
+  const plain = parts.plain.trim();
+  const chosen = plain ? plain.replace(/\r?\n\s*\r?\n+/g, '\n').trim() : stripHtmlToMinimalText(parts.html);
+  return chosen.slice(0, cap);
+}
 
 function decodeBase64UrlJson(segment) {
   if (typeof segment !== 'string' || !/^[A-Za-z0-9_-]+$/.test(segment)) {
@@ -315,11 +366,44 @@ function createGmailReadonlyClient({
     };
   }
 
+  async function getMessageBodyText({ messageId, maxLength = DEFAULT_MAX_MINIMAL_TEXT_CHARS }) {
+    if (!messageId || !/^[A-Za-z0-9_-]{1,128}$/.test(String(messageId))) {
+      throw Object.assign(new Error('Invalid Gmail messageId'), { code: 'INVALID_GMAIL_MESSAGE_ID' });
+    }
+    const accessToken = await getAccessToken();
+    const url = `${apiBaseUrl.replace(/\/+$/, '')}/users/me/messages/${encodeURIComponent(messageId)}?format=full`;
+    const res = await fetchWithTimeout(url, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) {
+      throw Object.assign(new Error(`Gmail messages.get failed with HTTP ${res.status}`), {
+        code: 'GMAIL_MESSAGE_FETCH_FAILED',
+      });
+    }
+    const json = await res.json();
+    const rawHeaders = Array.isArray(json.payload && json.payload.headers) ? json.payload.headers : [];
+    const allowedHeaderNames = new Set(['from', 'subject', 'date', 'authentication-results']);
+    const headers = rawHeaders.filter(
+      (h) => h && typeof h.name === 'string' && allowedHeaderNames.has(h.name.toLowerCase())
+    );
+    const minimalText = extractPlainTextFromGmailPayload(json.payload, maxLength);
+    return {
+      id: json.id,
+      threadId: json.threadId || null,
+      snippet: typeof json.snippet === 'string' ? json.snippet.slice(0, 1000) : '',
+      minimalText,
+      payload: { headers },
+      scope: GMAIL_OAUTH_READONLY_SCOPE,
+    };
+  }
+
   return Object.freeze({
     scope: GMAIL_OAUTH_READONLY_SCOPE,
     getAccessToken,
     listHistory,
     getMessageMetadata,
+    getMessageBodyText,
   });
 }
 
@@ -330,5 +414,6 @@ module.exports = Object.freeze({
   parseBearerToken,
   createGoogleJwksCache,
   verifyGooglePubSubOidcJwt,
+  extractPlainTextFromGmailPayload,
   createGmailReadonlyClient,
 });
