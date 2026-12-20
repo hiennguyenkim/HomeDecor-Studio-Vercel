@@ -58,23 +58,35 @@ function createRouter({ healthController, apiController, webController, config, 
   // --- Storefront SSR Web Pages ---
   router.get('/', webController.renderHome);
   router.get('/catalog', webController.renderCatalog);
+  router.get('/san-pham', webController.renderCatalog);
   router.get('/products/:id', webController.renderProductDetail);
   router.get('/san-pham/:slug', webController.renderProductDetailBySlug);
   router.get('/combos', webController.renderCombos);
+  router.get('/bo-phoi', webController.renderCombos);
   router.get('/studio', webController.renderStudio);
+  router.get('/phong-thu', webController.renderStudio);
 
   router.get('/auth/login', webController.renderLogin);
   router.post('/auth/login', authRateLimit, webController.handleWebLogin);
+  router.get('/dang-nhap', webController.renderLogin);
+  router.post('/dang-nhap', authRateLimit, webController.handleWebLogin);
   router.get('/auth/register', webController.renderRegister);
   router.post('/auth/register', authRateLimit, webController.handleWebRegister);
+  router.get('/dang-ky', webController.renderRegister);
+  router.post('/dang-ky', authRateLimit, webController.handleWebRegister);
   router.post('/auth/logout', webController.handleWebLogout);
 
   router.get('/cart', requireAuth, webController.renderCart);
+  router.get('/gio-hang', requireAuth, webController.renderCart);
   router.get('/checkout', requireAuth, webController.renderCheckout);
   router.post('/checkout', requireAuth, checkoutUploadRateLimit, webController.handleWebCheckout);
+  router.get('/thanh-toan', requireAuth, webController.renderCheckout);
+  router.post('/thanh-toan', requireAuth, checkoutUploadRateLimit, webController.handleWebCheckout);
   router.get('/orders', requireAuth, webController.renderOrders);
+  router.get('/don-hang', requireAuth, webController.renderOrders);
   router.get('/tai-khoan/don-hang', requireAuth, webController.renderOrders);
   router.get('/orders/:id', requireAuth, webController.renderOrderDetail);
+  router.get('/don-hang/:id', requireAuth, webController.renderOrderDetail);
   router.get('/account', requireAuth, webController.renderAccount);
   router.get('/tai-khoan', requireAuth, webController.renderAccount);
   router.get('/tra-cuu-don-hang', webController.renderOrderLookup);

@@ -87,7 +87,7 @@
     </div>
 
     <% if (st === 'PENDING') { %>
-      <div class="card-actions">
+      <div class="card-actions no-print">
         <button
           type="button"
           class="btn btn-danger"
@@ -96,6 +96,15 @@
         >Hủy đơn hàng</button>
       </div>
     <% } %>
+    <div class="card-actions no-print">
+      <button type="button" class="btn btn-secondary btn-sm" data-action="print-order">In phiếu xác nhận</button>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        data-action="reorder-items"
+        data-reorder-items="<%= JSON.stringify(bundle.items.map(function (it) { return { productId: it.productId, quantity: it.quantity }; })) %>"
+      >Đặt lại các món này</button>
+    </div>
   </div>
 
   <div class="card card-stone min-w-0">
@@ -186,6 +195,68 @@
     </tbody>
   </table>
 </section>
+
+<% if (st === 'PAID' || st === 'SHIPPING' || st === 'COMPLETED') { %>
+  <%
+    const shipperBaseStep = st === 'COMPLETED' ? 4 : (st === 'SHIPPING' ? 3 : 2);
+    const shipperTrackingCode = bundle.order.trackingCode || ('HDS-DEMO-' + String(bundle.order.orderCode || '').slice(-6));
+    const shipperPosX = shipperBaseStep === 4 ? 540 : (shipperBaseStep === 3 ? 380 : 220);
+    const shipperStatusLabel = shipperBaseStep === 4
+      ? 'Đã giao hàng thành công — biên nhận Demo (mô phỏng)'
+      : (shipperBaseStep === 3
+        ? 'Shipper demo đang trên tuyến giao đến bạn (mô phỏng)'
+        : 'Đang phân loại tại Trung tâm Tân Bình (mô phỏng)');
+  %>
+  <section
+    class="section card shipper-demo-card"
+    data-shipper-tracker="1"
+    data-base-step="<%= shipperBaseStep %>"
+    data-current-step="<%= shipperBaseStep %>"
+  >
+    <div class="section-head compact-head">
+      <div>
+        <small class="eyebrow">MÔ PHỎNG VẬN CHUYỂN — DEMO (KHÔNG PHẢI GPS THẬT)</small>
+        <h2>Theo dõi hành trình giao hàng</h2>
+      </div>
+      <span class="badge badge-amber mono nowrap"><%= shipperTrackingCode %></span>
+    </div>
+
+    <div class="shipper-meta-row">
+      <span><strong>Đơn vị giả lập:</strong> HDS Express (Demo)</span>
+      <span><strong>Shipper mẫu:</strong> Nguyễn Minh T. · <span class="mono">090***456</span></span>
+      <span data-shipper-status-text="1"><strong>Trạng thái:</strong> <%= shipperStatusLabel %></span>
+    </div>
+
+    <div class="shipper-map-wrap">
+      <svg class="shipper-route-svg" viewBox="0 0 600 104" role="img" aria-label="Sơ đồ tuyến vận chuyển mô phỏng 4 chặng">
+        <rect x="0" y="0" width="600" height="104" rx="10" fill="#F5F2EC"/>
+        <line x1="60" y1="46" x2="540" y2="46" stroke="#CFC7BA" stroke-width="5" stroke-linecap="round"/>
+        <line data-shipper-progress-line="1" x1="60" y1="46" x2="<%= shipperPosX %>" y2="46" stroke="#8B653A" stroke-width="5" stroke-linecap="round"/>
+        <circle data-shipper-node="1" class="shipper-node <%= shipperBaseStep >= 1 ? 'is-reached' : '' %>" cx="60" cy="46" r="10"/>
+        <circle data-shipper-node="2" class="shipper-node <%= shipperBaseStep >= 2 ? 'is-reached' : '' %>" cx="220" cy="46" r="10"/>
+        <circle data-shipper-node="3" class="shipper-node <%= shipperBaseStep >= 3 ? 'is-reached' : '' %>" cx="380" cy="46" r="10"/>
+        <circle data-shipper-node="4" class="shipper-node <%= shipperBaseStep >= 4 ? 'is-reached' : '' %>" cx="540" cy="46" r="10"/>
+        <circle data-shipper-pin="1" class="shipper-pin" cx="<%= shipperPosX %>" cy="46" r="14"/>
+        <text x="60" y="82" text-anchor="middle" font-size="11" fill="#3C3731">Kho TP.HCM</text>
+        <text x="220" y="82" text-anchor="middle" font-size="11" fill="#3C3731">Phân loại</text>
+        <text x="380" y="82" text-anchor="middle" font-size="11" fill="#3C3731">Đang giao</text>
+        <text x="540" y="82" text-anchor="middle" font-size="11" fill="#3C3731">Đã giao</text>
+      </svg>
+    </div>
+
+    <div class="shipper-step-list">
+      <div class="shipper-step-item <%= shipperBaseStep > 1 ? 'is-done' : 'is-active' %>" data-shipper-step="1"><strong>1. Xuất kho</strong> · Kho tổng TP.HCM</div>
+      <div class="shipper-step-item <%= shipperBaseStep > 2 || shipperBaseStep === 4 ? 'is-done' : (shipperBaseStep === 2 ? 'is-active' : '') %>" data-shipper-step="2"><strong>2. Phân loại</strong> · Trung tâm Tân Bình</div>
+      <div class="shipper-step-item <%= shipperBaseStep > 3 || shipperBaseStep === 4 ? 'is-done' : (shipperBaseStep === 3 ? 'is-active' : '') %>" data-shipper-step="3"><strong>3. Đang giao</strong> · Giao tới <%= bundle.order.shippingProvince %></div>
+      <div class="shipper-step-item <%= shipperBaseStep === 4 ? 'is-done' : '' %>" data-shipper-step="4"><strong>4. Hoàn tất</strong> · Ký nhận tại địa chỉ</div>
+    </div>
+
+    <div class="card-actions no-print">
+      <button type="button" class="btn btn-primary btn-sm" data-action="sim-shipper-next">Mô phỏng chặng tiếp theo</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-action="sim-shipper-reset">Đặt lại theo trạng thái đơn</button>
+    </div>
+  </section>
+<% } %>
 
 <section class="section card">
   <h2>Lịch sử cập nhật đơn hàng</h2>

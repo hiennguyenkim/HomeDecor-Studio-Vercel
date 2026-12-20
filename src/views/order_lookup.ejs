@@ -27,22 +27,39 @@
   <% } %>
 
   <% if (foundBundle) { %>
+    <%
+      const LK_STATUS_VI = {
+        PENDING: 'Chờ xử lý',
+        PAID: 'Đã thanh toán',
+        SHIPPING: 'Đang giao hàng',
+        COMPLETED: 'Hoàn tất',
+        CANCELLED: 'Đã hủy',
+        REFUNDED: 'Đã hoàn tiền',
+      };
+      const LK_METHOD_VI = {
+        COD: 'Thanh toán khi nhận hàng (COD)',
+        PAYOS: 'PayOS QR (Mô phỏng)',
+        BANK_TRANSFER_QR: 'Chuyển khoản VietQR (Demo)',
+      };
+      const _lkFmt = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
+      const lkCode = foundBundle.order.trackingCode || (['PAID','SHIPPING','COMPLETED'].includes(foundBundle.order.status) ? 'HDS-DEMO-' + String(foundBundle.order.orderCode || '').slice(-6) : null);
+    %>
     <section class="section card">
       <div class="card-meta-row">
         <span class="badge badge-dark mono"><%= foundBundle.order.orderCode %></span>
         <span class="badge <%= foundBundle.order.status === 'COMPLETED' || foundBundle.order.status === 'PAID' ? 'badge-sage' : foundBundle.order.status === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>">
-          <%= foundBundle.order.status %>
+          <%= LK_STATUS_VI[foundBundle.order.status] || foundBundle.order.status %>
         </span>
       </div>
       <h2>Kết quả tra cứu</h2>
       <ul>
-        <li>Phương thức thanh toán: <strong><%= foundBundle.order.paymentMethod %></strong> (<%= foundBundle.payment ? foundBundle.payment.status : 'N/A' %>)</li>
+        <li>Phương thức thanh toán: <strong><%= LK_METHOD_VI[foundBundle.order.paymentMethod] || foundBundle.order.paymentMethod %></strong> (<%= foundBundle.payment ? (LK_STATUS_VI[foundBundle.payment.status] || foundBundle.payment.status) : '—' %>)</li>
         <li>Tổng thanh toán: <strong><%= foundBundle.order.finalAmountFormatted %></strong></li>
-        <li>Mã vận đơn: <strong class="mono"><%= foundBundle.order.trackingCode || 'Chưa phát sinh vận đơn' %></strong></li>
-        <li>Ngày tạo (+07:00): <span class="mono"><%= foundBundle.order.createdAt %></span></li>
+        <li>Mã vận đơn: <strong class="mono"><%= lkCode || 'Chưa phát sinh vận đơn' %></strong></li>
+        <li>Ngày tạo (+07:00): <span class="mono"><%= _lkFmt(foundBundle.order.createdAt) %></span></li>
       </ul>
       <div class="card-actions">
-        <a class="btn btn-primary btn-sm" href="/orders/<%= encodeURIComponent(foundBundle.order.id) %>">Xem chi tiết &amp; Lịch sử trạng thái</a>
+        <a class="btn btn-primary btn-sm" href="/don-hang/<%= encodeURIComponent(foundBundle.order.id) %>">Xem chi tiết, in phiếu &amp; theo dõi giao hàng</a>
       </div>
     </section>
   <% } %>

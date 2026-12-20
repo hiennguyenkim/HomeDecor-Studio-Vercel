@@ -1936,3 +1936,58 @@ tr:last-child td { border-bottom: none; }
   object-fit: cover;
   display: block;
 }
+
+/* Studio snap-to-grid control */
+.studio-snap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Demo Shipper Tracking Panel (0 CDN SVG, CSP compliant) */
+.shipper-demo-card { border-color: #DFC9A6; background: #FFFCF7; }
+.shipper-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.4rem;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  margin: 0.45rem 0 0.9rem;
+}
+.shipper-map-wrap { width: 100%; overflow-x: auto; }
+.shipper-route-svg { width: 100%; max-width: 620px; height: auto; display: block; margin: 0 auto; }
+.shipper-node { fill: #E7E0D5; stroke: #A99B87; stroke-width: 2; transition: fill 0.25s ease; }
+.shipper-node.is-reached { fill: #8B653A; stroke: #5E4223; }
+.shipper-pin { fill: rgba(139, 101, 58, 0.22); stroke: #8B653A; stroke-width: 2; transition: cx 0.35s ease; }
+.shipper-step-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin: 0.95rem 0 0.35rem;
+}
+.shipper-step-item {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.55rem 0.65rem;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  background: var(--bg);
+}
+.shipper-step-item.is-active { border-color: #8B653A; color: var(--ink); background: #FBF4EA; }
+.shipper-step-item.is-done { border-color: var(--accent-sage); color: var(--ink); background: #F1F6F2; }
+@media (max-width: 720px) {
+  .shipper-step-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Printable Order Confirmation / Invoice */
+@media print {
+  .site-header, .site-footer, .no-print, .toast-region, .stepper { display: none !important; }
+  body { background: #FFFFFF !important; color: #000000 !important; }
+  .card, .table-wrap { box-shadow: none !important; border-color: #CCCCCC !important; break-inside: avoid; }
+  .grid-2 { display: block !important; }
+  .card { margin-bottom: 12px !important; }
+}

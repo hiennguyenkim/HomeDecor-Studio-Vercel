@@ -177,6 +177,71 @@
         });
         showToast('Đã hủy đơn hàng và hoàn tồn kho.', 'success');
         window.location.reload();
+      } else if (action === 'print-order') {
+        window.print();
+      } else if (action === 'reorder-items') {
+        const rawItems = btn.getAttribute('data-reorder-items') || '[]';
+        const parsed = JSON.parse(rawItems);
+        if (!Array.isArray(parsed) || parsed.length === 0) {
+          showToast('Không có sản phẩm hợp lệ để đặt lại.', 'error');
+          return;
+        }
+        btn.disabled = true;
+        let addedCount = 0;
+        let lastCart = null;
+        for (const it of parsed) {
+          if (!it || !it.productId) continue;
+          const res = await apiRequest('/api/v1/cart/items', {
+            method: 'POST',
+            body: { productId: it.productId, quantity: Math.max(1, Number(it.quantity) || 1) },
+          });
+          addedCount += 1;
+          if (res && res.cart) lastCart = res.cart;
+        }
+        if (lastCart) updateCartBadge(lastCart.totalUnits);
+        showToast('Đã thêm lại ' + addedCount + ' sản phẩm vào giỏ hàng.', 'success');
+        window.setTimeout(function goCart() { window.location.href = '/gio-hang'; }, 700);
+      } else if (action === 'sim-shipper-next' || action === 'sim-shipper-reset') {
+        const tracker = btn.closest('[data-shipper-tracker]');
+        if (!tracker) return;
+        const baseStep = Number(tracker.getAttribute('data-base-step')) || 1;
+        const curStep = Number(tracker.getAttribute('data-current-step')) || baseStep;
+        const nextStep = action === 'sim-shipper-reset' ? baseStep : Math.min(4, curStep + 1);
+        tracker.setAttribute('data-current-step', String(nextStep));
+        const stageTexts = [
+          '',
+          'Đã tiếp nhận tại Kho TP.HCM (mô phỏng)',
+          'Đang phân loại tại Trung tâm Tân Bình (mô phỏng)',
+          'Shipper demo đang trên tuyến giao đến bạn (mô phỏng)',
+          'Đã giao hàng thành công — biên nhận Demo (mô phỏng)',
+        ];
+        const statusEl = tracker.querySelector('[data-shipper-status-text]');
+        if (statusEl) statusEl.textContent = stageTexts[nextStep] || stageTexts[1];
+        tracker.querySelectorAll('[data-shipper-step]').forEach(function markStep(el) {
+          const idx = Number(el.getAttribute('data-shipper-step')) || 0;
+          el.classList.toggle('is-done', idx < nextStep || nextStep === 4);
+          el.classList.toggle('is-active', idx === nextStep && nextStep < 4);
+        });
+        tracker.querySelectorAll('[data-shipper-node]').forEach(function markNode(el) {
+          const idx = Number(el.getAttribute('data-shipper-node')) || 0;
+          el.classList.toggle('is-reached', idx <= nextStep);
+        });
+        const pin = tracker.querySelector('[data-shipper-pin]');
+        if (pin) {
+          const positions = { 1: '60', 2: '220', 3: '380', 4: '540' };
+          pin.setAttribute('cx', positions[nextStep] || '60');
+        }
+        const bar = tracker.querySelector('[data-shipper-progress-line]');
+        if (bar) {
+          const x2s = { 1: '60', 2: '220', 3: '380', 4: '540' };
+          bar.setAttribute('x2', x2s[nextStep] || '60');
+        }
+        showToast(
+          action === 'sim-shipper-reset'
+            ? 'Đã đặt lại tiến trình mô phỏng về trạng thái đơn.'
+            : 'Đã mô phỏng chuyển sang chặng ' + nextStep + '/4 (Demo).',
+          'success'
+        );
       } else if (action === 'admin-drain-outbox') {
         btn.disabled = true;
         const data = await apiRequest('/api/v1/admin/outbox/drain', { method: 'POST', body: {} });

@@ -72,6 +72,7 @@
         <h3>Sản phẩm (<%= products.length %> SKU)</h3>
         <div class="palette-list">
           <% products.forEach(function(p) { %>
+            <% const _stImg = typeof getProductImage === 'function' ? getProductImage(p) : null; %>
             <div class="palette-item">
               <div>
                 <strong><%= p.name %></strong>
@@ -87,6 +88,7 @@
                 data-width-cm="<%= p.lengthCm %>"
                 data-height-cm="<%= p.heightCm %>"
                 data-depth-cm="<%= p.depthCm %>"
+                data-image-url="<%= _stImg ? _stImg.imageUrl : '' %>"
               >+ Thêm</button>
             </div>
           <% }) %>
@@ -122,9 +124,13 @@
         <button id="studio-rotate-right" type="button" class="btn btn-secondary btn-sm">Xoay +15°</button>
         <button id="studio-scale-down" type="button" class="btn btn-secondary btn-sm">Thu nhỏ</button>
         <button id="studio-scale-up" type="button" class="btn btn-secondary btn-sm">Phóng to</button>
+        <button id="studio-scale-reset" type="button" class="btn btn-secondary btn-sm">Cỡ gốc</button>
         <button id="studio-layer-up" type="button" class="btn btn-secondary btn-sm">Lên lớp</button>
         <button id="studio-layer-down" type="button" class="btn btn-secondary btn-sm">Xuống lớp</button>
         <button id="studio-remove-selected" type="button" class="btn btn-danger btn-sm">Xóa món chọn</button>
+        <label class="studio-snap-toggle" for="studio-snap-grid">
+          <input id="studio-snap-grid" type="checkbox" checked> Bắt lưới 10cm
+        </label>
         <span id="studio-autosave-status" class="muted mono">Autosave 30s</span>
       </div>
 
