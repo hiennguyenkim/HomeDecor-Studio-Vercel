@@ -44,6 +44,10 @@ const MYSQL_SQL_CONTRACTS = Object.freeze({
     "UPDATE core_outbox_events SET status = CASE WHEN retry_count + 1 >= max_retries THEN 'DEAD_LETTER' ELSE 'PENDING' END, retry_count = retry_count + 1, last_error = ?, updated_at = NOW(3) WHERE id = ? AND status = 'PROCESSING' AND fencing_token = ?",
   SEARCH_PRODUCTS_LIKE:
     "SELECT * FROM products WHERE is_deleted = 0 AND search_text LIKE ? ESCAPE '\\\\' ORDER BY id ASC LIMIT ? OFFSET ?",
+  CONSUME_COUPON_USAGE_ATOMIC:
+    'UPDATE coupons SET used_count = used_count + 1, updated_at = NOW(3) WHERE code = ? AND is_active = 1 AND used_count < usage_limit AND (expires_at IS NULL OR expires_at >= CURRENT_TIMESTAMP(3))',
+  INSERT_PRODUCT_REVIEW:
+    'INSERT INTO product_reviews (id, product_id, user_id, author_name, rating, comment, verified_purchase, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
 });
 
 const PAYOS_SANDBOX_TAG = 'SIMULATED_SANDBOX_ADAPTER_LIVE_PAYOS_PENDING_PO_FINANCE';
@@ -240,6 +244,40 @@ function mapOrderRow(r) {
     expiresAt: fromMysqlDatetime3(r.expires_at),
     createdAt: fromMysqlDatetime3(r.created_at),
     updatedAt: fromMysqlDatetime3(r.updated_at),
+    ...(r.coupon_code !== undefined ? { couponCode: r.coupon_code || null } : {}),
+    ...(r.coupon_discount_vnd !== undefined ? { couponDiscountVnd: String(r.coupon_discount_vnd) } : {}),
+    ...(r.shipping_fee_vnd !== undefined ? { shippingFeeVnd: String(r.shipping_fee_vnd) } : {}),
+    ...(r.shipping_zone !== undefined ? { shippingZone: r.shipping_zone || null } : {}),
+  };
+}
+
+function mapCouponRow(r) {
+  if (!r) return null;
+  return {
+    code: r.code,
+    title: r.title,
+    discountType: r.discount_type,
+    discountValue: String(r.discount_value),
+    maxDiscountVnd: r.max_discount_vnd === null || r.max_discount_vnd === undefined ? null : String(r.max_discount_vnd),
+    minOrderVnd: String(r.min_order_vnd || 0),
+    usageLimit: Number(r.usage_limit),
+    usedCount: Number(r.used_count),
+    expiresAt: fromMysqlDatetime3(r.expires_at),
+    isActive: Boolean(r.is_active),
+  };
+}
+
+function mapReviewRow(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    productId: r.product_id,
+    userId: r.user_id || null,
+    authorName: r.user_id === null && !String(r.author_name || '').includes('(Mẫu)') ? 'Khách hàng đã ẩn danh' : r.author_name,
+    rating: Number(r.rating),
+    comment: r.comment,
+    verifiedPurchase: Boolean(r.verified_purchase),
+    createdAt: fromMysqlDatetime3(r.created_at),
   };
 }
 
@@ -421,6 +459,7 @@ function createMysqlStoreRepository({
   pool,
   dbConfig = null,
   bankQrSimulationEnabled = false,
+  extrasSqlPersistence = false,
   allowUnmanagedPoolForUnitTests = false,
 }) {
   if (!pool) {
@@ -1178,29 +1217,59 @@ function createMysqlStoreRepository({
       },
 
       async createOrderWithItemsAndPayment({ order, items, payment }) {
-        await exec(
-          'INSERT INTO orders (id, order_code, user_id, status, payment_method, subtotal_amount_vnd, discount_amount_vnd, final_amount_vnd, shipping_recipient_name, shipping_phone, shipping_address, shipping_province, tracking_code, cancellation_reason, reconciliation_status, is_late_payment, stock_restored_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-          [
-            order.id,
-            order.orderCode,
-            order.userId,
-            order.status,
-            order.paymentMethod,
-            String(order.subtotalAmountVnd),
-            String(order.discountAmountVnd),
-            String(order.finalAmountVnd),
-            order.shippingRecipientName,
-            order.shippingPhone,
-            order.shippingAddress,
-            order.shippingProvince,
-            order.trackingCode || null,
-            order.cancellationReason || null,
-            order.reconciliationStatus || 'NONE',
-            order.isLatePayment ? 1 : 0,
-            toMysqlDatetime3(order.stockRestoredAt),
-            toMysqlDatetime3(order.expiresAt),
-          ]
-        );
+        if (extrasSqlPersistence) {
+          await exec(
+            'INSERT INTO orders (id, order_code, user_id, status, payment_method, subtotal_amount_vnd, discount_amount_vnd, coupon_code, coupon_discount_vnd, shipping_fee_vnd, shipping_zone, final_amount_vnd, shipping_recipient_name, shipping_phone, shipping_address, shipping_province, tracking_code, cancellation_reason, reconciliation_status, is_late_payment, stock_restored_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              order.id,
+              order.orderCode,
+              order.userId,
+              order.status,
+              order.paymentMethod,
+              String(order.subtotalAmountVnd),
+              String(order.discountAmountVnd),
+              order.couponCode || null,
+              String(order.couponDiscountVnd || '0'),
+              String(order.shippingFeeVnd || '0'),
+              order.shippingZone || null,
+              String(order.finalAmountVnd),
+              order.shippingRecipientName,
+              order.shippingPhone,
+              order.shippingAddress,
+              order.shippingProvince,
+              order.trackingCode || null,
+              order.cancellationReason || null,
+              order.reconciliationStatus || 'NONE',
+              order.isLatePayment ? 1 : 0,
+              toMysqlDatetime3(order.stockRestoredAt),
+              toMysqlDatetime3(order.expiresAt),
+            ]
+          );
+        } else {
+          await exec(
+            'INSERT INTO orders (id, order_code, user_id, status, payment_method, subtotal_amount_vnd, discount_amount_vnd, final_amount_vnd, shipping_recipient_name, shipping_phone, shipping_address, shipping_province, tracking_code, cancellation_reason, reconciliation_status, is_late_payment, stock_restored_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              order.id,
+              order.orderCode,
+              order.userId,
+              order.status,
+              order.paymentMethod,
+              String(order.subtotalAmountVnd),
+              String(order.discountAmountVnd),
+              String(order.finalAmountVnd),
+              order.shippingRecipientName,
+              order.shippingPhone,
+              order.shippingAddress,
+              order.shippingProvince,
+              order.trackingCode || null,
+              order.cancellationReason || null,
+              order.reconciliationStatus || 'NONE',
+              order.isLatePayment ? 1 : 0,
+              toMysqlDatetime3(order.stockRestoredAt),
+              toMysqlDatetime3(order.expiresAt),
+            ]
+          );
+        }
 
         for (const it of items) {
           await exec(
@@ -1980,6 +2049,104 @@ function createMysqlStoreRepository({
       async listAssetSlots() {
         const rows = await exec('SELECT * FROM asset_readiness_registry ORDER BY slot_id ASC');
         return (rows || []).map(mapAssetSlotRow);
+      },
+
+      // --- Migration 005 extras: Persistent Coupons & Product Reviews (requires 005 applied) ---
+      async listCoupons({ activeOnly = false } = {}) {
+        const rows = activeOnly
+          ? await exec(
+              'SELECT * FROM coupons WHERE is_active = 1 AND (expires_at IS NULL OR expires_at >= CURRENT_TIMESTAMP(3)) ORDER BY code ASC'
+            )
+          : await exec('SELECT * FROM coupons ORDER BY code ASC');
+        return (rows || []).map(mapCouponRow);
+      },
+
+      async findCouponByCode(rawCode) {
+        const code = String(rawCode || '').trim().toUpperCase().replace(/\s+/g, '');
+        if (!code) return null;
+        const rows = await exec('SELECT * FROM coupons WHERE code = ? LIMIT 1', [code]);
+        return mapCouponRow(rows && rows[0]);
+      },
+
+      async createCoupon(record) {
+        try {
+          await exec(
+            'INSERT INTO coupons (code, title, discount_type, discount_value, max_discount_vnd, min_order_vnd, usage_limit, used_count, expires_at, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
+            [
+              String(record.code || '').trim().toUpperCase(),
+              record.title,
+              record.discountType,
+              String(record.discountValue),
+              record.maxDiscountVnd ? String(record.maxDiscountVnd) : null,
+              String(record.minOrderVnd || '0'),
+              Number(record.usageLimit || 200),
+              toMysqlDatetime3(record.expiresAt),
+              record.isActive === false ? 0 : 1,
+            ]
+          );
+        } catch (err) {
+          if (err && err.code === 'ER_DUP_ENTRY') {
+            const dup = new Error('Duplicate coupon code');
+            dup.code = 'COUPON_ALREADY_EXISTS';
+            throw dup;
+          }
+          throw err;
+        }
+        return dao.findCouponByCode(record.code);
+      },
+
+      async updateCouponActive(rawCode, isActive) {
+        const code = String(rawCode || '').trim().toUpperCase().replace(/\s+/g, '');
+        const res = await exec(
+          'UPDATE coupons SET is_active = ?, updated_at = NOW(3) WHERE code = ?',
+          [isActive ? 1 : 0, code]
+        );
+        if (!res || res.affectedRows === 0) return null;
+        return dao.findCouponByCode(code);
+      },
+
+      async consumeCouponUsageAtomic(rawCode) {
+        const code = String(rawCode || '').trim().toUpperCase().replace(/\s+/g, '');
+        if (!code) return false;
+        const res = await exec(MYSQL_SQL_CONTRACTS.CONSUME_COUPON_USAGE_ATOMIC, [code]);
+        return Boolean(res && res.affectedRows === 1);
+      },
+
+      async listProductReviews(productId) {
+        const rows = await exec(
+          'SELECT * FROM product_reviews WHERE product_id = ? ORDER BY created_at DESC',
+          [productId]
+        );
+        return (rows || []).map(mapReviewRow);
+      },
+
+      async listAllProductReviews() {
+        const rows = await exec('SELECT * FROM product_reviews ORDER BY created_at DESC');
+        return (rows || []).map(mapReviewRow);
+      },
+
+      async createProductReview(record) {
+        try {
+          await exec(MYSQL_SQL_CONTRACTS.INSERT_PRODUCT_REVIEW, [
+            record.id,
+            record.productId,
+            record.userId || null,
+            record.authorName,
+            Number(record.rating),
+            record.comment,
+            record.verifiedPurchase ? 1 : 0,
+            toMysqlDatetime3(record.createdAt || new Date()),
+          ]);
+        } catch (err) {
+          if (err && err.code === 'ER_DUP_ENTRY') {
+            const dup = new Error('Duplicate review for product and user');
+            dup.code = 'DUPLICATE_REVIEW';
+            throw dup;
+          }
+          throw err;
+        }
+        const rows = await exec('SELECT * FROM product_reviews WHERE id = ? LIMIT 1', [record.id]);
+        return mapReviewRow(rows && rows[0]);
       },
     };
 

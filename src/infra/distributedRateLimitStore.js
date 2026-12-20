@@ -1,6 +1,20 @@
 'use strict';
 
-function createMemoryRateLimitStore({ windowMs = 60_000 } = {}) {
+const NAMESPACE_PATTERN = /^[a-z0-9][a-z0-9:_-]{1,46}[a-z0-9]$/;
+
+function normalizeKeyNamespace(ns) {
+  const value = String(ns || 'hds:rl').trim();
+  if (!NAMESPACE_PATTERN.test(value)) {
+    throw Object.assign(
+      new Error('Invalid rate-limit keyNamespace (expected 3-48 lowercase chars [a-z0-9:_-])'),
+      { code: 'INVALID_RATE_LIMIT_NAMESPACE' }
+    );
+  }
+  return value;
+}
+
+function createMemoryRateLimitStore({ windowMs = 60_000, keyNamespace = 'hds:rl' } = {}) {
+  const prefix = normalizeKeyNamespace(keyNamespace);
   const buckets = new Map();
   const cleanupTimer = setInterval(() => {
     const cutoff = Date.now() - windowMs;
@@ -14,15 +28,17 @@ function createMemoryRateLimitStore({ windowMs = 60_000 } = {}) {
 
   return Object.freeze({
     name: 'memory',
+    keyNamespace: prefix,
     async incrementAndCheck({ key, windowMs: reqWindowMs = windowMs, maxRequests, nowMs = Date.now() }) {
+      const namespacedKey = `${prefix}:${key}`;
       const cutoff = nowMs - reqWindowMs;
-      const timestamps = (buckets.get(key) || []).filter((t) => t > cutoff);
+      const timestamps = (buckets.get(namespacedKey) || []).filter((t) => t > cutoff);
       if (timestamps.length >= maxRequests) {
         const retryAfterSec = Math.max(1, Math.ceil((timestamps[0] + reqWindowMs - nowMs) / 1000));
         return { allowed: false, count: timestamps.length, retryAfterSec, unavailable: false };
       }
       timestamps.push(nowMs);
-      buckets.set(key, timestamps);
+      buckets.set(namespacedKey, timestamps);
       return { allowed: true, count: timestamps.length, retryAfterSec: 0, unavailable: false };
     },
   });
@@ -46,10 +62,11 @@ function createUpstashRedisRateLimitStore({
       code: 'REDIS_RATE_LIMIT_CONFIG_MISSING',
     });
   }
+  const safeNamespace = normalizeKeyNamespace(keyNamespace);
   const baseUrl = String(restUrl).replace(/\/+$/, '');
 
   async function incrementAndCheck({ key, windowMs, maxRequests }) {
-    const redisKey = `${keyNamespace}:${key}`;
+    const redisKey = `${safeNamespace}:${key}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
@@ -99,11 +116,13 @@ function createUpstashRedisRateLimitStore({
 
   return Object.freeze({
     name: 'upstash_redis',
+    keyNamespace: safeNamespace,
     incrementAndCheck,
   });
 }
 
 module.exports = Object.freeze({
+  normalizeKeyNamespace,
   createMemoryRateLimitStore,
   createUpstashRedisRateLimitStore,
 });

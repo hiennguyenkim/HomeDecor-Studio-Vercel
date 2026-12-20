@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { z } = require('zod');
 const {
   DEFAULT_DEMO_COUPONS,
+  SEED_DEMO_REVIEWS,
   calculateShippingFeeVnd,
   normalizeCouponCode,
   evaluateCouponApplication,
@@ -14,19 +15,6 @@ const { formatBigIntStr } = require('../domain/money');
 const { formatUtcPlus7Iso } = require('../config/timezone');
 const { formatVndDisplay } = require('./catalogService');
 const { AppError } = require('../middlewares/errorHandler');
-
-const SEED_DEMO_REVIEWS = Object.freeze([
-  { id: 'rev-01', productId: 'p-01', authorName: 'Trần Hoàng Nam', rating: 5, comment: 'Khung gỗ sồi chắc chắn, vải bố linen mát và rất hợp phòng khách 22m² nhà mình.', verifiedPurchase: true, createdAt: '2026-12-10T09:15:00+07:00' },
-  { id: 'rev-02', productId: 'p-01', authorName: 'Lê Thu Hà', rating: 5, comment: 'Mình dùng Studio 2.5D đo thử trước khi đặt, giao hàng lắp xong vừa khít lối đi.', verifiedPurchase: true, createdAt: '2026-12-14T14:22:00+07:00' },
-  { id: 'rev-03', productId: 'p-02', authorName: 'Phạm Quốc Huy', rating: 4, comment: 'Sofa gọn gàng cho chung cư 1PN, ngồi êm nhưng nên kèm gối tựa lưng thêm.', verifiedPurchase: true, createdAt: '2026-12-12T18:05:00+07:00' },
-  { id: 'rev-04', productId: 'p-03', authorName: 'Nguyễn Thảo Vy', rating: 5, comment: 'Mặt gỗ bo tròn an toàn cho nhà có bé nhỏ, nước sơn mờ nhìn rất tự nhiên.', verifiedPurchase: true, createdAt: '2026-12-11T10:30:00+07:00' },
-  { id: 'rev-05', productId: 'p-04', authorName: 'Đỗ Minh Khoa', rating: 5, comment: 'Mặt đá ceramic dễ lau chùi, không bị ố cà phê. Rất hài lòng với tầm giá.', verifiedPurchase: true, createdAt: '2026-12-15T16:40:00+07:00' },
-  { id: 'rev-06', productId: 'p-06', authorName: 'Võ Ngọc Hân', rating: 5, comment: 'Ghế bouclé ngồi đọc sách rất thoải mái, tựa lưng ôm dáng.', verifiedPurchase: true, createdAt: '2026-12-16T08:50:00+07:00' },
-  { id: 'rev-07', productId: 'p-07', authorName: 'Bùi Đức Anh', rating: 5, comment: 'Giường mộng gỗ kín, nằm không hề kêu cọt kẹt.', verifiedPurchase: true, createdAt: '2026-12-13T11:20:00+07:00' },
-  { id: 'rev-08', productId: 'p-13', authorName: 'Ngô Khánh Linh', rating: 4, comment: 'Bàn ăn mặt đá sáng nhà, 6 ghế xếp gọn gàng.', verifiedPurchase: true, createdAt: '2026-12-17T19:00:00+07:00' },
-  { id: 'rev-09', productId: 'p-18', authorName: 'Phan Tuấn Kiệt', rating: 5, comment: 'Ánh đèn vàng 3000K ấm áp, đế đá nặng nên đặt cạnh sofa rất vững.', verifiedPurchase: true, createdAt: '2026-12-18T20:10:00+07:00' },
-  { id: 'rev-10', productId: 'p-19', authorName: 'Hồ Bảo Trâm', rating: 5, comment: 'Cây trang trí chậu gốm men mờ nhìn sang, không cần tưới nước mỗi ngày.', verifiedPurchase: false, createdAt: '2026-12-19T09:05:00+07:00' },
-]);
 
 const createCouponSchema = z.object({
   code: z.string().trim().min(3).max(32).regex(/^[A-Za-z0-9_-]+$/),
@@ -39,16 +27,23 @@ const createCouponSchema = z.object({
   expiresAt: z.string().trim().optional(),
 });
 
-function createCommerceExtrasService() {
-  const coupons = new Map();
-  for (const c of DEFAULT_DEMO_COUPONS) {
-    coupons.set(c.code, { ...c });
-  }
+function createCommerceExtrasService({ repository = null, config = null } = {}) {
+  const extrasSqlEnabled = Boolean(
+    config && config.features && config.features.extrasSqlPersistence
+  );
+  const useRepository = Boolean(
+    repository &&
+      typeof repository.listCoupons === 'function' &&
+      (repository.driver === 'memory' || (repository.driver === 'mysql' && extrasSqlEnabled))
+  );
 
-  const reviewsByProduct = new Map();
+  // Fallback in-process store ONLY for pre-005 MySQL/TiDB databases (FEATURE_EXTRAS_SQL_PERSISTENCE=false)
+  // or standalone unit calls without a repository.
+  const fallbackCoupons = new Map(DEFAULT_DEMO_COUPONS.map((c) => [c.code, { ...c }]));
+  const fallbackReviews = new Map();
   for (const r of SEED_DEMO_REVIEWS) {
-    if (!reviewsByProduct.has(r.productId)) reviewsByProduct.set(r.productId, []);
-    reviewsByProduct.get(r.productId).push({ ...r });
+    if (!fallbackReviews.has(r.productId)) fallbackReviews.set(r.productId, []);
+    fallbackReviews.get(r.productId).push({ ...r });
   }
 
   function decorateCoupon(c) {
@@ -61,24 +56,42 @@ function createCommerceExtrasService() {
     };
   }
 
-  function listActiveCouponsPublic() {
+  function resolveStore(tx = null) {
+    if (tx && typeof tx.listCoupons === 'function' && useRepository) return tx;
+    return useRepository ? repository : null;
+  }
+
+  async function listActiveCouponsPublic({ tx = null } = {}) {
+    const store = resolveStore(tx);
+    if (store) {
+      const list = await store.listCoupons({ activeOnly: true });
+      return list.map(decorateCoupon);
+    }
     const now = Date.now();
-    return Array.from(coupons.values())
+    return Array.from(fallbackCoupons.values())
       .filter((c) => c.isActive && (!c.expiresAt || new Date(c.expiresAt).getTime() >= now))
       .map(decorateCoupon);
   }
 
-  function listAllCouponsAdmin() {
-    return Array.from(coupons.values())
+  async function listAllCouponsAdmin({ tx = null } = {}) {
+    const store = resolveStore(tx);
+    if (store) {
+      const list = await store.listCoupons({ activeOnly: false });
+      return list.map(decorateCoupon);
+    }
+    return Array.from(fallbackCoupons.values())
       .sort((a, b) => a.code.localeCompare(b.code))
       .map(decorateCoupon);
   }
 
-  function createCoupon(rawInput) {
+  async function createCoupon(rawInput) {
     const parsed = createCouponSchema.safeParse({
       ...rawInput,
       discountValue: rawInput && rawInput.discountValue !== undefined ? String(rawInput.discountValue).trim() : '',
-      minOrderVnd: rawInput && rawInput.minOrderVnd !== undefined && String(rawInput.minOrderVnd).trim() !== '' ? String(rawInput.minOrderVnd).trim() : '0',
+      minOrderVnd:
+        rawInput && rawInput.minOrderVnd !== undefined && String(rawInput.minOrderVnd).trim() !== ''
+          ? String(rawInput.minOrderVnd).trim()
+          : '0',
       maxDiscountVnd:
         rawInput && rawInput.maxDiscountVnd !== undefined && String(rawInput.maxDiscountVnd).trim() !== ''
           ? String(rawInput.maxDiscountVnd).trim()
@@ -93,13 +106,6 @@ function createCommerceExtrasService() {
     }
     const data = parsed.data;
     const code = normalizeCouponCode(data.code);
-    if (coupons.has(code)) {
-      throw new AppError('Duplicate coupon code', {
-        statusCode: 409,
-        code: 'COUPON_ALREADY_EXISTS',
-        publicMessage: `Mã giảm giá ${code} đã tồn tại.`,
-      });
-    }
     if (data.discountType === 'PERCENT' && Number(data.discountValue) > 90) {
       throw new AppError('Percent coupon cap exceeded', {
         statusCode: 400,
@@ -119,13 +125,51 @@ function createCommerceExtrasService() {
       expiresAt: data.expiresAt || '2027-12-31T23:59:59+07:00',
       isActive: true,
     };
-    coupons.set(code, record);
+
+    const store = resolveStore();
+    if (store) {
+      try {
+        const saved = await store.createCoupon(record);
+        return decorateCoupon(saved);
+      } catch (err) {
+        if (err && err.code === 'COUPON_ALREADY_EXISTS') {
+          throw new AppError('Duplicate coupon code', {
+            statusCode: 409,
+            code: 'COUPON_ALREADY_EXISTS',
+            publicMessage: `Mã giảm giá ${code} đã tồn tại.`,
+          });
+        }
+        throw err;
+      }
+    }
+
+    if (fallbackCoupons.has(code)) {
+      throw new AppError('Duplicate coupon code', {
+        statusCode: 409,
+        code: 'COUPON_ALREADY_EXISTS',
+        publicMessage: `Mã giảm giá ${code} đã tồn tại.`,
+      });
+    }
+    fallbackCoupons.set(code, record);
     return decorateCoupon(record);
   }
 
-  function toggleCouponActive(rawCode, isActive) {
+  async function toggleCouponActive(rawCode, isActive) {
     const code = normalizeCouponCode(rawCode);
-    const existing = coupons.get(code);
+    const store = resolveStore();
+    if (store) {
+      const updated = await store.updateCouponActive(code, isActive);
+      if (!updated) {
+        throw new AppError('Coupon not found', {
+          statusCode: 404,
+          code: 'COUPON_NOT_FOUND',
+          publicMessage: `Không tìm thấy mã giảm giá ${code}.`,
+        });
+      }
+      return decorateCoupon(updated);
+    }
+
+    const existing = fallbackCoupons.get(code);
     if (!existing) {
       throw new AppError('Coupon not found', {
         statusCode: 404,
@@ -137,14 +181,44 @@ function createCommerceExtrasService() {
     return decorateCoupon(existing);
   }
 
-  function consumeCouponUsage(rawCode) {
+  /**
+   * Atomically increments used_count ONLY when coupon is active, unexpired, and used_count < usage_limit.
+   * Throws 409 COUPON_EXHAUSTED so the caller's checkout transaction rolls back cleanly.
+   */
+  async function consumeCouponUsageAtomic(rawCode, { tx = null } = {}) {
     const code = normalizeCouponCode(rawCode);
-    if (!code) return;
-    const existing = coupons.get(code);
-    if (existing) existing.usedCount += 1;
+    if (!code) return false;
+    const store = resolveStore(tx);
+    if (store) {
+      const ok = await store.consumeCouponUsageAtomic(code);
+      if (!ok) {
+        throw new AppError('Coupon exhausted or inactive during concurrent checkout', {
+          statusCode: 409,
+          code: 'COUPON_EXHAUSTED',
+          publicMessage: `Mã giảm giá ${code} đã hết lượt hoặc không còn hiệu lực.`,
+        });
+      }
+      return true;
+    }
+
+    const existing = fallbackCoupons.get(code);
+    if (
+      !existing ||
+      !existing.isActive ||
+      (existing.expiresAt && new Date(existing.expiresAt).getTime() < Date.now()) ||
+      existing.usedCount >= existing.usageLimit
+    ) {
+      throw new AppError('Coupon exhausted or inactive during concurrent checkout', {
+        statusCode: 409,
+        code: 'COUPON_EXHAUSTED',
+        publicMessage: `Mã giảm giá ${code} đã hết lượt hoặc không còn hiệu lực.`,
+      });
+    }
+    existing.usedCount += 1;
+    return true;
   }
 
-  function quoteCheckout({ province = '', subtotalVnd = '0', comboDiscountVnd = '0', couponCode = '' } = {}) {
+  async function quoteCheckout({ province = '', subtotalVnd = '0', comboDiscountVnd = '0', couponCode = '', tx = null } = {}) {
     const subBig = BigInt(subtotalVnd || 0);
     const comboDiscBig = BigInt(comboDiscountVnd || 0);
     const netMerchBig = subBig > comboDiscBig ? subBig - comboDiscBig : 0n;
@@ -164,7 +238,10 @@ function createCommerceExtrasService() {
     };
 
     if (normalizedCode) {
-      const coupon = coupons.get(normalizedCode) || null;
+      const store = resolveStore(tx);
+      const coupon = store
+        ? await store.findCouponByCode(normalizedCode)
+        : fallbackCoupons.get(normalizedCode) || null;
       const evalRes = evaluateCouponApplication({
         coupon,
         netMerchandiseVnd: netMerchBig,
@@ -209,8 +286,16 @@ function createCommerceExtrasService() {
     };
   }
 
-  function listProductReviews(productId) {
-    const list = (reviewsByProduct.get(productId) || [])
+  async function listProductReviews(productId) {
+    const store = resolveStore();
+    if (store) {
+      const list = await store.listProductReviews(productId);
+      return {
+        reviews: list,
+        stats: computeReviewStats(list),
+      };
+    }
+    const list = (fallbackReviews.get(productId) || [])
       .slice()
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     return {
@@ -219,15 +304,29 @@ function createCommerceExtrasService() {
     };
   }
 
-  function getReviewSummariesMap() {
+  async function getReviewSummariesMap() {
+    const store = resolveStore();
+    if (store) {
+      const all = await store.listAllProductReviews();
+      const grouped = new Map();
+      for (const r of all) {
+        if (!grouped.has(r.productId)) grouped.set(r.productId, []);
+        grouped.get(r.productId).push(r);
+      }
+      const map = {};
+      for (const [productId, list] of grouped.entries()) {
+        map[productId] = computeReviewStats(list);
+      }
+      return map;
+    }
     const map = {};
-    for (const [productId, list] of reviewsByProduct.entries()) {
+    for (const [productId, list] of fallbackReviews.entries()) {
       map[productId] = computeReviewStats(list);
     }
     return map;
   }
 
-  function createProductReview({ productId, user, input, hasPurchased = false }) {
+  async function createProductReview({ productId, user, input, hasPurchased = false }) {
     if (!user || !user.id) {
       throw new AppError('Authentication required to review', {
         statusCode: 401,
@@ -255,20 +354,52 @@ function createCommerceExtrasService() {
       verifiedPurchase: Boolean(hasPurchased),
       createdAt: formatUtcPlus7Iso(new Date()),
     };
-    if (!reviewsByProduct.has(productId)) reviewsByProduct.set(productId, []);
-    reviewsByProduct.get(productId).push(record);
+
+    const store = resolveStore();
+    if (store) {
+      try {
+        const saved = await store.createProductReview(record);
+        const list = await store.listProductReviews(productId);
+        return {
+          review: saved,
+          stats: computeReviewStats(list),
+        };
+      } catch (err) {
+        if (err && err.code === 'DUPLICATE_REVIEW') {
+          throw new AppError('Duplicate review for product and user', {
+            statusCode: 409,
+            code: 'DUPLICATE_REVIEW',
+            publicMessage: 'Bạn đã gửi đánh giá cho sản phẩm này rồi.',
+          });
+        }
+        throw err;
+      }
+    }
+
+    const list = fallbackReviews.get(productId) || [];
+    if (list.some((r) => r.userId && r.userId === user.id)) {
+      throw new AppError('Duplicate review for product and user', {
+        statusCode: 409,
+        code: 'DUPLICATE_REVIEW',
+        publicMessage: 'Bạn đã gửi đánh giá cho sản phẩm này rồi.',
+      });
+    }
+    list.push(record);
+    fallbackReviews.set(productId, list);
     return {
       review: record,
-      stats: computeReviewStats(reviewsByProduct.get(productId)),
+      stats: computeReviewStats(list),
     };
   }
 
   return Object.freeze({
+    persistenceMode: useRepository ? (repository.driver === 'mysql' ? 'SQL_PERSISTENT' : 'MEMORY_TRANSACTIONAL') : 'IN_MEMORY_FALLBACK_PRE_005',
     listActiveCouponsPublic,
     listAllCouponsAdmin,
     createCoupon,
     toggleCouponActive,
-    consumeCouponUsage,
+    consumeCouponUsage: consumeCouponUsageAtomic,
+    consumeCouponUsageAtomic,
     quoteCheckout,
     listProductReviews,
     getReviewSummariesMap,

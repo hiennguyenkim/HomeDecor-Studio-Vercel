@@ -12,8 +12,8 @@
 
   <h2>2. Thanh toán, Tồn kho &amp; Hủy đơn</h2>
   <ul>
-    <li>Hỗ trợ thanh toán khi nhận hàng (COD) và PayOS (hiện vận hành ở chế độ <span class="mono">SIMULATED_SANDBOX</span>; PayOS Live bị khóa fail-closed chờ chứng thực thương nhân và phê duyệt Tài chính <span class="mono">BLK-02</span>).</li>
-    <li>Đơn hàng PayOS chưa thanh toán có thời hạn 15 phút theo múi giờ <span class="mono">Asia/Ho_Chi_Minh (+07:00)</span>.</li>
+    <li>Hỗ trợ thanh toán khi nhận hàng (COD)<% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>, PayOS (chế độ <span class="mono">SIMULATED_SANDBOX</span>) và chuyển khoản VietQR (<strong>DEMO — KHÔNG CHUYỂN TIỀN THẬT</strong>)<% } else { %> và PayOS (hiện vận hành ở chế độ <span class="mono">SIMULATED_SANDBOX</span>)<% } %>; PayOS Live bị khóa fail-closed chờ chứng thực thương nhân và phê duyệt Tài chính <span class="mono">BLK-02</span>.</li>
+    <li>Đơn hàng PayOS<% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %> / VietQR Demo<% } %> chưa thanh toán có thời hạn 15 phút theo múi giờ <span class="mono">Asia/Ho_Chi_Minh (+07:00)</span>.</li>
     <li>Khách hàng có thể tự hủy đơn khi đang ở trạng thái <span class="mono">PENDING</span>; tồn kho được hoàn lại nguyên tử đúng một lần.</li>
   </ul>
 

@@ -26,6 +26,7 @@ function createRepository({ config, pool = null, seedDefaultAccounts = true }) {
       pool: managedPool,
       dbConfig: config.db,
       bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
+      extrasSqlPersistence: Boolean(config.features && config.features.extrasSqlPersistence),
     });
   }
   return createMemoryStoreRepository({ seedDefaultAccounts });

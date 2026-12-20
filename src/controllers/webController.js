@@ -130,9 +130,9 @@ function createWebController({
   authService,
   config,
 }) {
-  function attachReviewSummaries(items) {
+  async function attachReviewSummaries(items) {
     if (!commerceExtrasService || !Array.isArray(items)) return items;
-    const summaryMap = commerceExtrasService.getReviewSummariesMap();
+    const summaryMap = await commerceExtrasService.getReviewSummariesMap();
     return items.map((item) => ({
       ...item,
       reviewSummary: summaryMap[item.id] || null,
@@ -150,7 +150,7 @@ function createWebController({
         page: 1,
         pageSize: 8,
       });
-      const relatedProducts = attachReviewSummaries(
+      const relatedProducts = await attachReviewSummaries(
         (relatedPage.items || []).filter((item) => item.id !== product.id).slice(0, 4)
       );
       const defaultFit = previewStudioService.runWallFitCheck({
@@ -159,7 +159,7 @@ function createWebController({
         room: { preset: 'STANDARD_2BR' },
       });
       const reviewsData = commerceExtrasService
-        ? commerceExtrasService.listProductReviews(product.id)
+        ? await commerceExtrasService.listProductReviews(product.id)
         : { reviews: [], stats: { count: 0, averageRating: 0, distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } } };
       return res.status(200).render('product_detail', {
         title: `${product.name} — HomeDecor Studio`,
@@ -199,7 +199,7 @@ function createWebController({
           catalogService.getAssetReadinessSummary(),
           loadCartCount(req),
         ]);
-        const enrichedItems = attachReviewSummaries(catalogPage.items || []);
+        const enrichedItems = await attachReviewSummaries(catalogPage.items || []);
         const byId = new Map(enrichedItems.map((item) => [item.id, item]));
         const bentoIds = ['p-01', 'p-06', 'p-04', 'p-18'];
         const bentoProducts = bentoIds.map((id) => byId.get(id)).filter(Boolean);
@@ -240,7 +240,7 @@ function createWebController({
             canonicalPath: '/catalog',
           }),
           categories,
-          result: { ...result, items: attachReviewSummaries(result.items || []) },
+          result: { ...result, items: await attachReviewSummaries(result.items || []) },
           query: req.query,
           cartCount,
         });
@@ -329,7 +329,7 @@ function createWebController({
             canonicalPath: '/cart',
           }),
           cart,
-          activeCoupons: commerceExtrasService ? commerceExtrasService.listActiveCouponsPublic() : [],
+          activeCoupons: commerceExtrasService ? await commerceExtrasService.listActiveCouponsPublic() : [],
           cartCount: cart.totalUnits,
           flash: req.query.msg || null,
         });
@@ -352,7 +352,7 @@ function createWebController({
             canonicalPath: '/checkout',
           }),
           cart,
-          activeCoupons: commerceExtrasService ? commerceExtrasService.listActiveCouponsPublic() : [],
+          activeCoupons: commerceExtrasService ? await commerceExtrasService.listActiveCouponsPublic() : [],
           cartCount: cart.totalUnits,
           idempotencyKey: `chk-${crypto.randomUUID()}`,
           payosMode: config.payments.payosMode,
@@ -390,7 +390,7 @@ function createWebController({
               canonicalPath: '/checkout',
             }),
             cart,
-            activeCoupons: commerceExtrasService ? commerceExtrasService.listActiveCouponsPublic() : [],
+            activeCoupons: commerceExtrasService ? await commerceExtrasService.listActiveCouponsPublic() : [],
             cartCount: cart.totalUnits,
             idempotencyKey: `chk-${crypto.randomUUID()}`,
             payosMode: config.payments.payosMode,
@@ -758,7 +758,7 @@ function createWebController({
             canonicalPath: '/admin',
           }),
           dashboard,
-          coupons: commerceExtrasService ? commerceExtrasService.listAllCouponsAdmin() : [],
+          coupons: commerceExtrasService ? await commerceExtrasService.listAllCouponsAdmin() : [],
           auditFilters,
           catalogStyles: adminService.CATALOG_STYLES,
           catalogProductTypes: adminService.CATALOG_PRODUCT_TYPES,

@@ -72,7 +72,7 @@ function createRuntime(options = {}) {
     metrics,
     payosFetchFn,
   });
-  const commerceExtrasService = createCommerceExtrasService();
+  const commerceExtrasService = createCommerceExtrasService({ repository, config });
   const checkoutAndOrderService = createCheckoutAndOrderService({
     repository,
     cartService,

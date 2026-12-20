@@ -154,7 +154,7 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
       let finalTotalVnd = cartSummary.finalTotalVnd;
 
       if (commerceExtrasService) {
-        const quote = commerceExtrasService.quoteCheckout({
+        const quote = await commerceExtrasService.quoteCheckout({
           province: shipping.province,
           subtotalVnd: cartSummary.subtotalVnd,
           comboDiscountVnd: cartSummary.discountVnd,
@@ -162,7 +162,7 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
         });
         if (rawCouponCode && !quote.couponValid) {
           throw new AppError(quote.couponReasonCode || 'INVALID_COUPON', {
-            statusCode: 400,
+            statusCode: quote.couponReasonCode === 'COUPON_EXHAUSTED' ? 409 : 400,
             code: quote.couponReasonCode || 'INVALID_COUPON',
             publicMessage: quote.couponMessage || 'Mã giảm giá không hợp lệ.',
           });
@@ -364,8 +364,8 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
         },
       });
 
-      if (appliedCouponCode && commerceExtrasService && typeof commerceExtrasService.consumeCouponUsage === 'function') {
-        commerceExtrasService.consumeCouponUsage(appliedCouponCode);
+      if (appliedCouponCode && commerceExtrasService && typeof commerceExtrasService.consumeCouponUsageAtomic === 'function') {
+        await commerceExtrasService.consumeCouponUsageAtomic(appliedCouponCode, { tx });
       }
 
       if (metrics) metrics.increment('checkoutSuccessTotal');

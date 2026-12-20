@@ -215,6 +215,14 @@ const rawEnvSchema = z
     RATE_LIMIT_ENABLED: createBooleanSchema(true),
     REQUIRE_DISTRIBUTED_RATE_LIMIT: createBooleanSchema(false),
     RATE_LIMIT_STORE: z.enum(['memory', 'upstash_redis']).default('memory'),
+    RATE_LIMIT_KEY_NAMESPACE: z
+      .string()
+      .trim()
+      .regex(
+        /^[a-z0-9][a-z0-9:_-]{1,46}[a-z0-9]$/,
+        'RATE_LIMIT_KEY_NAMESPACE must be 3-48 lowercase chars [a-z0-9:_-], starting/ending alphanumeric (e.g. hds-eval:rl)'
+      )
+      .default('hds:rl'),
     UPSTASH_REDIS_REST_URL: z.string().trim().optional().default(''),
     UPSTASH_REDIS_REST_TOKEN: z.string().trim().optional().default(''),
     METRICS_TOKEN: z.string().optional().default(''),
@@ -269,6 +277,7 @@ const rawEnvSchema = z
     FEATURE_COMBO_CART: createBooleanSchema(true),
     FEATURE_GUEST_CART_MERGE: createBooleanSchema(false),
     FEATURE_BANK_TRANSFER_QR: createBooleanSchema(false),
+    FEATURE_EXTRAS_SQL_PERSISTENCE: createBooleanSchema(false),
     BANK_QR_SIMULATION_ENABLED: createBooleanSchema(false),
     VERCEL_ENV_RAW: z.string().trim().optional().default(''),
     IS_VERCEL_RUNTIME: z.boolean().optional().default(false),
@@ -735,6 +744,8 @@ function loadConfig(rawEnv = process.env) {
     RATE_LIMIT_ENABLED: rawEnv.RATE_LIMIT_ENABLED,
     REQUIRE_DISTRIBUTED_RATE_LIMIT: rawEnv.REQUIRE_DISTRIBUTED_RATE_LIMIT,
     RATE_LIMIT_STORE: rawEnv.RATE_LIMIT_STORE === '' ? undefined : rawEnv.RATE_LIMIT_STORE,
+    RATE_LIMIT_KEY_NAMESPACE:
+      rawEnv.RATE_LIMIT_KEY_NAMESPACE === '' ? undefined : rawEnv.RATE_LIMIT_KEY_NAMESPACE,
     UPSTASH_REDIS_REST_URL: rawEnv.UPSTASH_REDIS_REST_URL || rawEnv.KV_REST_API_URL,
     UPSTASH_REDIS_REST_TOKEN: rawEnv.UPSTASH_REDIS_REST_TOKEN || rawEnv.KV_REST_API_TOKEN,
     METRICS_TOKEN: rawEnv.METRICS_TOKEN,
@@ -777,6 +788,7 @@ function loadConfig(rawEnv = process.env) {
     FEATURE_COMBO_CART: rawEnv.FEATURE_COMBO_CART,
     FEATURE_GUEST_CART_MERGE: rawEnv.FEATURE_GUEST_CART_MERGE,
     FEATURE_BANK_TRANSFER_QR: rawEnv.FEATURE_BANK_TRANSFER_QR,
+    FEATURE_EXTRAS_SQL_PERSISTENCE: rawEnv.FEATURE_EXTRAS_SQL_PERSISTENCE,
     BANK_QR_SIMULATION_ENABLED: rawEnv.BANK_QR_SIMULATION_ENABLED,
     VERCEL_ENV_RAW: typeof rawEnv.VERCEL_ENV === 'string' ? rawEnv.VERCEL_ENV : '',
     IS_VERCEL_RUNTIME: rawEnv.VERCEL === '1' || rawEnv.VERCEL === 'true' || rawEnv.VERCEL === true,
@@ -866,6 +878,7 @@ function loadConfig(rawEnv = process.env) {
         requireDistributedFlag: parsed.REQUIRE_DISTRIBUTED_RATE_LIMIT,
       }),
       rateLimitStore: parsed.RATE_LIMIT_STORE,
+      rateLimitKeyNamespace: parsed.RATE_LIMIT_KEY_NAMESPACE,
       upstashRedisRestUrl: parsed.UPSTASH_REDIS_REST_URL || null,
       upstashRedisRestToken: parsed.UPSTASH_REDIS_REST_TOKEN || null,
       metricsToken: parsed.METRICS_TOKEN || null,
@@ -944,6 +957,7 @@ function loadConfig(rawEnv = process.env) {
       comboCart: parsed.FEATURE_COMBO_CART,
       guestCartMerge: parsed.FEATURE_GUEST_CART_MERGE,
       bankTransferQr: parsed.FEATURE_BANK_TRANSFER_QR,
+      extrasSqlPersistence: parsed.FEATURE_EXTRAS_SQL_PERSISTENCE,
       bankQrSimulationEnabled: parsed.BANK_QR_SIMULATION_ENABLED,
       roomUploadValidation: parsed.FEATURE_ROOM_UPLOAD_VALIDATION,
       privateRoomUpload: parsed.FEATURE_PRIVATE_ROOM_UPLOAD,

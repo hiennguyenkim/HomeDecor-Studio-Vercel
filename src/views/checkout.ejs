@@ -55,7 +55,7 @@
         <option value="COD" <%= _pm === 'COD' ? 'selected' : '' %>>Thanh toán khi nhận hàng (COD)</option>
         <option value="PAYOS" <%= _pm === 'PAYOS' ? 'selected' : '' %>>PayOS QR — Chế độ mô phỏng (<%= payosMode %>, hạn 15 phút)</option>
         <% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>
-          <option value="BANK_TRANSFER_QR" <%= _pm === 'BANK_TRANSFER_QR' ? 'selected' : '' %>>Chuyển khoản VietQR — Chế độ Demo (KHÔNG CHUYỂN TIỀN THẬT, hạn 15 phút)</option>
+          <option value="BANK_TRANSFER_QR" <%= _pm === 'BANK_TRANSFER_QR' ? 'selected' : '' %>>Chuyển khoản VietQR — DEMO — KHÔNG CHUYỂN TIỀN THẬT (hạn 15 phút)</option>
         <% } %>
       </select>
     </div>

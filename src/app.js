@@ -134,6 +134,7 @@ function createApp({
     res.locals.isProduction = config.nodeEnv === 'production';
     res.locals.cartCount = 0;
     res.locals.assetVersion = assetVersion;
+    res.locals.bankTransferQrEnabled = Boolean(config.features && config.features.bankTransferQr);
     next();
   });
 

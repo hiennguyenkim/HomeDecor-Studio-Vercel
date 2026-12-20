@@ -102,7 +102,7 @@ const DEFAULT_DEMO_COUPONS = Object.freeze([
     maxDiscountVnd: '500000',
     minOrderVnd: '5000000',
     usageLimit: 500,
-    usedCount: 12,
+    usedCount: 0,
     expiresAt: '2027-12-31T23:59:59+07:00',
     isActive: true,
   }),
@@ -114,7 +114,7 @@ const DEFAULT_DEMO_COUPONS = Object.freeze([
     maxDiscountVnd: '1500000',
     minOrderVnd: '3000000',
     usageLimit: 500,
-    usedCount: 28,
+    usedCount: 0,
     expiresAt: '2027-12-31T23:59:59+07:00',
     isActive: true,
   }),
@@ -126,10 +126,24 @@ const DEFAULT_DEMO_COUPONS = Object.freeze([
     maxDiscountVnd: '250000',
     minOrderVnd: '1000000',
     usageLimit: 1000,
-    usedCount: 41,
+    usedCount: 0,
     expiresAt: '2027-12-31T23:59:59+07:00',
     isActive: true,
   }),
+]);
+
+// Synthetic seed reviews (strictly verifiedPurchase: false, userId: null — never fake verified-buyer badges)
+const SEED_DEMO_REVIEWS = Object.freeze([
+  Object.freeze({ id: 'rev-01', productId: 'p-01', userId: null, authorName: 'Trần Hoàng Nam (Mẫu)', rating: 5, comment: 'Khung gỗ sồi chắc chắn, vải bố linen mát và rất hợp phòng khách 22m² nhà mình.', verifiedPurchase: false, createdAt: '2026-12-10T09:15:00+07:00' }),
+  Object.freeze({ id: 'rev-02', productId: 'p-01', userId: null, authorName: 'Lê Thu Hà (Mẫu)', rating: 5, comment: 'Mình dùng Studio 2.5D đo thử trước khi đặt, giao hàng lắp xong vừa khít lối đi.', verifiedPurchase: false, createdAt: '2026-12-14T14:22:00+07:00' }),
+  Object.freeze({ id: 'rev-03', productId: 'p-02', userId: null, authorName: 'Phạm Quốc Huy (Mẫu)', rating: 4, comment: 'Sofa gọn gàng cho chung cư 1PN, ngồi êm nhưng nên kèm gối tựa lưng thêm.', verifiedPurchase: false, createdAt: '2026-12-12T18:05:00+07:00' }),
+  Object.freeze({ id: 'rev-04', productId: 'p-03', userId: null, authorName: 'Nguyễn Thảo Vy (Mẫu)', rating: 5, comment: 'Mặt gỗ bo tròn an toàn cho nhà có bé nhỏ, nước sơn mờ nhìn rất tự nhiên.', verifiedPurchase: false, createdAt: '2026-12-11T10:30:00+07:00' }),
+  Object.freeze({ id: 'rev-05', productId: 'p-04', userId: null, authorName: 'Đỗ Minh Khoa (Mẫu)', rating: 5, comment: 'Mặt đá ceramic dễ lau chùi, không bị ố cà phê. Rất hài lòng với tầm giá.', verifiedPurchase: false, createdAt: '2026-12-15T16:40:00+07:00' }),
+  Object.freeze({ id: 'rev-06', productId: 'p-06', userId: null, authorName: 'Võ Ngọc Hân (Mẫu)', rating: 5, comment: 'Ghế bouclé ngồi đọc sách rất thoải mái, tựa lưng ôm dáng.', verifiedPurchase: false, createdAt: '2026-12-16T08:50:00+07:00' }),
+  Object.freeze({ id: 'rev-07', productId: 'p-07', userId: null, authorName: 'Bùi Đức Anh (Mẫu)', rating: 5, comment: 'Giường mộng gỗ kín, nằm không hề kêu cọt kẹt.', verifiedPurchase: false, createdAt: '2026-12-13T11:20:00+07:00' }),
+  Object.freeze({ id: 'rev-08', productId: 'p-13', userId: null, authorName: 'Ngô Khánh Linh (Mẫu)', rating: 4, comment: 'Bàn ăn mặt đá sáng nhà, 6 ghế xếp gọn gàng.', verifiedPurchase: false, createdAt: '2026-12-17T19:00:00+07:00' }),
+  Object.freeze({ id: 'rev-09', productId: 'p-18', userId: null, authorName: 'Phan Tuấn Kiệt (Mẫu)', rating: 5, comment: 'Ánh đèn vàng 3000K ấm áp, đế đá nặng nên đặt cạnh sofa rất vững.', verifiedPurchase: false, createdAt: '2026-12-18T20:10:00+07:00' }),
+  Object.freeze({ id: 'rev-10', productId: 'p-19', userId: null, authorName: 'Hồ Bảo Trâm (Mẫu)', rating: 5, comment: 'Cây trang trí chậu gốm men mờ nhìn sang, không cần tưới nước mỗi ngày.', verifiedPurchase: false, createdAt: '2026-12-19T09:05:00+07:00' }),
 ]);
 
 function evaluateCouponApplication({ coupon, netMerchandiseVnd, shippingFeeVnd = '0', now = new Date() }) {
@@ -254,6 +268,7 @@ function computeReviewStats(reviews) {
 
 module.exports = Object.freeze({
   DEFAULT_DEMO_COUPONS,
+  SEED_DEMO_REVIEWS,
   calculateShippingFeeVnd,
   normalizeCouponCode,
   evaluateCouponApplication,

@@ -1,0 +1,235 @@
+{
+  "manifestId": "HDS-MASTER-02-PUBLIC-EVAL-MANIFEST-01",
+  "generatedAt": "2026-12-20T10:49:16.365Z",
+  "executionMode": "REPO_ONLY_PREPARATION_UNCOMMITTED",
+  "masterGoal": "HDS-MASTER-02 — FULL PRODUCTION TRANSFORMATION",
+  "sourceBase": {
+    "repository": "hiennguyenkim/HomeDecor-Studio-Vercel",
+    "branch": "feat/tidb-and-bankqr",
+    "baseHeadCommit": "47cb15425ed958ddce4a7003bd358e6c723cb978",
+    "academicMirror": {
+      "repository": "hiennguyenkim/HomeDecor-Studio",
+      "branch": "main",
+      "commit": "0081a0550eb061d11993b430b71dae3a5e42724e",
+      "archiveTag": "archive/hds-final-07",
+      "archiveCommit": "73648e4687ae1f4ae083c2776ea04361d0a322b5",
+      "gitBlobParityWith47cb154": "177/177"
+    },
+    "trackedFileCountAtBase": 177
+  },
+  "environments": {
+    "publicFallback": {
+      "project": "homedecor-studio-demo",
+      "url": "https://homedecor-studio-demo.vercel.app",
+      "target": "production",
+      "commit": "47cb154",
+      "storageDriver": "memory",
+      "rateLimitStore": "upstash_redis",
+      "rateLimitKeyNamespaceTarget": "hds-demo:rl",
+      "bankTransferQr": false,
+      "status": "PROTECTED_LIVE_DO_NOT_ALTER"
+    },
+    "internalPreview": {
+      "project": "homedecor-studio-tidb-preview",
+      "target": "preview",
+      "ssoProtection": true,
+      "commit": "dcf06e8",
+      "dbSchema": "hds_vercel_preview (001..004, 21 tables)",
+      "rateLimitKeyNamespaceTarget": "hds-preview:rl",
+      "bankQrSimulationEnabled": true,
+      "status": "PROTECTED_INTERNAL_SSO_DO_NOT_ALTER"
+    },
+    "publicEvaluationPlanned": {
+      "project": "homedecor-studio-eval",
+      "target": "preview (VERCEL_ENV=preview)",
+      "ssoProtection": false,
+      "dbSchema": "hds_public_eval (NOT CREATED YET — requires 005 canary + GO)",
+      "dbUser": "hds_eval_app (DML-only, NOT CREATED YET)",
+      "rateLimitStore": "upstash_redis",
+      "rateLimitKeyNamespace": "hds-eval:rl",
+      "featureBankTransferQr": true,
+      "bankQrSimulationEnabled": true,
+      "featureExtrasSqlPersistence": true,
+      "featurePrivateRoomUpload": false,
+      "featureAiVision": false,
+      "payosMode": "simulated",
+      "rbacDecision": "ZERO_DDL_NO_DEMO_EVALUATOR",
+      "odg06Status": "0/47 — BLOCKED_EXTERNAL_ODG06",
+      "status": "PENDING_CANARY_AND_PO_GO"
+    }
+  },
+  "gitAncestryChecks": [
+    {
+      "feature": "bank_qr_and_tidb_integration",
+      "shortSha": "db1fd04",
+      "fullSha": "db1fd04c339a1707588698b7d8dabd858eec62f2",
+      "isAncestorOf47cb154": true,
+      "subject": "feat(bank-qr,tidb): integrate Bank QR checkout, Gmail pipeline, TiDB probe & fix 3 real defects"
+    },
+    {
+      "feature": "lock_order_and_race_fixes",
+      "shortSha": "ee692d3",
+      "fullSha": "ee692d367155cfedc8865e63c7f22c52ed0ec29c",
+      "isAncestorOf47cb154": true,
+      "subject": "fix(audit,tidb): enforce orders->payments lock order, payments-first update, duplicate race guard & TiDB validator/probe"
+    },
+    {
+      "feature": "cancel_vs_pay_races_and_mysql_11_11",
+      "shortSha": "54d5b3a",
+      "fullSha": "54d5b3a3a0095b72892b600e3d121c645e782f9b",
+      "isAncestorOf47cb154": true,
+      "subject": "test(payment,mysql): verify cancel-vs-pay races, expiry deferral, live MySQL 11/11 & fix probe queueLimit"
+    },
+    {
+      "feature": "core_migrator_and_pool_budget",
+      "shortSha": "2b4a8e9",
+      "fullSha": "2b4a8e976c94a035f500033b4d15ed2780a79612",
+      "isAncestorOf47cb154": true,
+      "subject": "docs(tidb): record dual-pool Preview connection limit (DB_CONNECTION_LIMIT=2) & pre-cloud TLS/CSRF audit"
+    },
+    {
+      "feature": "canonical_mig004_and_sim_gates",
+      "shortSha": "8a64c8c",
+      "fullSha": "8a64c8c80ecdce498f4c9ce28ce6ab547d6017f2",
+      "isAncestorOf47cb154": true,
+      "subject": "fix(mysql): project BANK_QR_TEST_SIMULATED_ONLY notice instead of stale pre-004 tag"
+    },
+    {
+      "feature": "production_prep_track1",
+      "shortSha": "f6b1c2d",
+      "fullSha": "f6b1c2dec9ecf7bc05dcc7e31b8442bcb0b66760",
+      "isAncestorOf47cb154": true,
+      "subject": "feat(prod-prep): HDS-MASTER-02 Track 1 hardening, PayOS Live 004 gate, Gmail OIDC, multi-instance adapters, alerts & load-test runner"
+    },
+    {
+      "feature": "redis_and_webhook_hardening_trivy_ci",
+      "shortSha": "401ba36",
+      "fullSha": "401ba362521e8b831824d87e124092747a436420",
+      "isAncestorOf47cb154": true,
+      "subject": "hardening(prod-prep): enforce production Redis, verify PayOS schema, secure webhook secrets and add Trivy CI"
+    },
+    {
+      "feature": "fusion_ui_vietqr_svg_vouchers_reviews_shipping_seo",
+      "shortSha": "fa192ef",
+      "fullSha": "fa192efd1c844432f27ccbba0e4e8f8b24412539",
+      "isAncestorOf47cb154": true,
+      "subject": "feat(fusion-ecommerce): Fusion UI, VietQR SVG, vouchers, reviews, shipping zones & SEO slugs"
+    },
+    {
+      "feature": "readme_alignment_internal_preview",
+      "shortSha": "dcf06e8",
+      "fullSha": "dcf06e874d9dbc06a930d6f8f41fae73db38bc98",
+      "isAncestorOf47cb154": true,
+      "subject": "docs(readme): align Node >=22, 01..20 (104/104 tests), Fusion/extras & demo walkthrough"
+    },
+    {
+      "feature": "kv_rest_api_alias_fallback_head",
+      "shortSha": "47cb154",
+      "fullSha": "47cb15425ed958ddce4a7003bd358e6c723cb978",
+      "isAncestorOf47cb154": true,
+      "subject": "fix(env): support Vercel Marketplace KV_REST_API_* fallback for Upstash Redis rate limiting"
+    }
+  ],
+  "migration005": {
+    "canonicalFile": "database/tidb/005_coupons_and_product_reviews.sql",
+    "checksumSha256": "cb9bf38792b8b62027efe93d3abf5838737116e6bf1705efad603717f8814fbe",
+    "statementCount": 10,
+    "ddlStepCount": 8,
+    "rollbackFile": "docs/proposed_migrations/005_down.sql",
+    "rollbackDestructiveWarning": true,
+    "seedFile": "database/seeds/002_public_eval_extras_seed.sql",
+    "syntheticSeedVouchers": [
+      "CHAO2026",
+      "HOMEDECOR10",
+      "FREESHIP"
+    ],
+    "syntheticSeedReviewsCount": 10,
+    "syntheticSeedVerifiedPurchase": false,
+    "shippingZonesStorage": "APPLICATION_CONFIG (src/domain/couponAndShipping.js)",
+    "rollbackSha256": "7f076b8889e0114aa7e849d50ba1b288211095723f08f017a139dc8dd1f64a81",
+    "seedSha256": "9a81eeee375e062eca1897540046e452e7ba1080ba3abe12c6f7587d7a87adbd",
+    "runnerSha256": "8aef802f8247886422f458e71d7e5e950fa64a4a86332ed9d3907282837dbddd",
+    "canaryVerification": {
+      "status": "PASS_ISOLATED_TIDB_CANARY",
+      "canaryDb": "hds_canary_mig005 (DROPPED)",
+      "tidbVersion": "8.0.11-TiDB-v8.5.3-serverless",
+      "tidbEnableCheckConstraint": "0",
+      "forwardAppliedSteps": "8/8",
+      "resumeSkippedSteps": "8/8",
+      "driftFailClosed": "MIGRATION_005_SCHEMA_DRIFT (06_orders_add_shipping_zone)",
+      "seedIdempotency": "3 coupons (used_count=0), 10 synthetic reviews (verified_purchase=0, user_id=NULL)",
+      "fkAndUnique": "uq_reviews_product_user ER_DUP_ENTRY(1062); fk_reviews_user ON DELETE SET NULL; fk_reviews_product verified in information_schema (p-01 DELETE blocked first by existing fk_combo_items_product 1451)",
+      "couponConcurrency": "5 real TiDB connections / usage_limit=2 -> 2 APPLIED, 3 COUPON_EXHAUSTED, final used_count=2; expired/inactive/missing affectedRows=0; failed order tx rolled back used_count=0",
+      "preRollbackExportSha256": "d0722c5e3126d8ceeb12eb153bae2043aafc42c6b52cb205dee12fd7f610f528",
+      "rollbackBaselineIntegrity": "21/21 tables identical rowHash & rowCount",
+      "sourceDbUntouched": "hds_vercel_preview 21/21 identical hashes",
+      "canaryDropped": true
+    }
+  },
+  "dockerCi": {
+    "runId": "50611632561",
+    "status": "HOLD_PENDING_STEP4_STDERR_EVIDENCE",
+    "lockfileModified": false,
+    "trivyHighCriticalGateModified": false
+  },
+  "keyArtifactSha256": {
+    "database/tidb/001_core_catalog_and_users.sql": "79143d82ae96683cc329ab130c04f0ce45db14d5d80167e4a37693d799bd18ec",
+    "database/tidb/002_cart_orders_payments_inventory.sql": "1b8cf9dba4264db388f7b1874ab098b98f36ceddf5ec12996e2ea2559488cc68",
+    "database/tidb/003_preview_outbox_audit_assets.sql": "ca4578f3d9fb3f737b0246744211eda1ccf5cd0310063aeed5777845384ec0db",
+    "database/tidb/004_unified_payments_bank_qr_and_payos_live.sql": "bf243fb2348c3ddc1a5cca99054d1608225c8c28f6063ce7783b7629faaa804e",
+    "database/tidb/005_coupons_and_product_reviews.sql": "cb9bf38792b8b62027efe93d3abf5838737116e6bf1705efad603717f8814fbe",
+    "docs/proposed_migrations/004_down.sql": "c88eb3be6284c1944f8a42f7d7231d36c9eafc6b18210fa26a4a4dc880966049",
+    "docs/proposed_migrations/005_down.sql": "7f076b8889e0114aa7e849d50ba1b288211095723f08f017a139dc8dd1f64a81",
+    "database/seeds/001_canonical_catalog_seed.sql": "f8d89260b5ff952fcc748550725255adaae4713f2deb5b2b7f09d290edd23deb",
+    "database/seeds/002_public_eval_extras_seed.sql": "9a81eeee375e062eca1897540046e452e7ba1080ba3abe12c6f7587d7a87adbd",
+    "ops/scripts/apply_tidb_mig004.js": "4be60b06ccb7e3ed5fd499ea5c7be54305ef0b3fe115e64582ba6f3eb4cca915",
+    "ops/scripts/apply_tidb_mig005.js": "8aef802f8247886422f458e71d7e5e950fa64a4a86332ed9d3907282837dbddd",
+    "src/config/env.js": "933491df599a4fd31e9b5b7a9ed847776fb271cb2fcb4a88e590d69fcf3acd42",
+    "src/infra/distributedRateLimitStore.js": "e2507d121e88626f2ea5f9b8f2cef5dfc625cf50666a001da1c16212869685fb",
+    "src/domain/couponAndShipping.js": "62f1135fff0fcd8c55fb34f729b6384e2aec1582b77023ee076fbbc2fc8f8dc1",
+    "src/services/commerceExtrasService.js": "e74b7d90dbf52bf407d3b4a9cabef802285dd0e22cbf661a276718673b82f9b5",
+    "src/views/partials/footer.ejs": "d1bccc5f2c9d6b6056430a4215ff19adc882c4edabb1f31de159466cddf08776",
+    "src/views/terms.ejs": "d9211c0ec1e40d4913a1fa91cc5d039e1a143ef80caba1bf34fc6cde15f96175",
+    "src/views/checkout.ejs": "047a4c96548ae8d39b98f1623ff9c0871ee7cd9ace7f7ee2f2200da8b00ebe2d"
+  },
+  "componentSources": {
+    "fusionUi": "fa192ef",
+    "vouchersReviewsShipping": "fa192ef",
+    "sqlAdapters005": "47cb154 + uncommitted repo-only prep (pending commit/GO)",
+    "migration004Canonical": "8a64c8c",
+    "track1Hardening": "f6b1c2d -> 401ba36 -> 47cb154",
+    "conditionalVietQrAndRedisNamespace": "uncommitted repo-only prep vs 47cb154"
+  },
+  "changedFilesVs47cb154": {
+    "modified": [
+      "ocs/proposed_migrations/005_coupons_reviews_and_shipping.sql",
+      "ops/scripts/validate_tidb_migrations.js",
+      "package.json",
+      "src/app.js",
+      "src/config/env.js",
+      "src/controllers/apiController.js",
+      "src/controllers/webController.js",
+      "src/domain/couponAndShipping.js",
+      "src/infra/distributedRateLimitStore.js",
+      "src/repositories/index.js",
+      "src/repositories/memoryStoreRepository.js",
+      "src/repositories/mysqlStoreRepository.js",
+      "src/routes/index.js",
+      "src/server.js",
+      "src/services/checkoutAndOrderService.js",
+      "src/services/commerceExtrasService.js",
+      "src/views/checkout.ejs",
+      "src/views/partials/footer.ejs",
+      "src/views/terms.ejs",
+      "tests/14_tidb_compatibility_and_gmail_parsers.test.js"
+    ],
+    "added": [
+      "database/seeds/002_public_eval_extras_seed.sql",
+      "database/tidb/005_coupons_and_product_reviews.sql",
+      "docs/PUBLIC_EVAL_RELEASE_MANIFEST.json",
+      "docs/proposed_migrations/005_down.sql",
+      "ops/scripts/apply_tidb_mig005.js",
+      "tests/21_public_eval_prep_mig005_and_namespace.test.js"
+    ]
+  }
+}

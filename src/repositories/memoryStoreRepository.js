@@ -10,6 +10,7 @@ const {
 } = require('../config/catalogSeedData');
 const { hashPassword } = require('../infra/cryptoSecurity');
 const { normalizeSearchText } = require('../domain/validationAndSearch');
+const { DEFAULT_DEMO_COUPONS, SEED_DEMO_REVIEWS, normalizeCouponCode } = require('../domain/couponAndShipping');
 
 function cloneDeep(value) {
   return structuredClone(value);
@@ -52,6 +53,8 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
       outboxEvents: new Map(), // id (number) -> event
       auditLogs: [],
       assetSlots: new Map(ODG06_ASSET_SLOTS_47.map((s) => [s.slotId, cloneDeep(s)])),
+      coupons: new Map(DEFAULT_DEMO_COUPONS.map((c) => [c.code, cloneDeep(c)])),
+      productReviews: SEED_DEMO_REVIEWS.map((r) => cloneDeep(r)),
     };
 
     if (seedDefaultAccounts) {
@@ -1092,6 +1095,98 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
       // --- ODG-06 Asset Readiness Registry ---
       async listAssetSlots() {
         return Array.from(targetState.assetSlots.values()).map(cloneDeep);
+      },
+
+      // --- Migration 005 extras: Coupons & Product Reviews (atomic transactional in-memory parity) ---
+      async listCoupons({ activeOnly = false } = {}) {
+        const now = Date.now();
+        return Array.from(targetState.coupons.values())
+          .filter((c) => (!activeOnly ? true : c.isActive && (!c.expiresAt || new Date(c.expiresAt).getTime() >= now)))
+          .sort((a, b) => a.code.localeCompare(b.code))
+          .map(cloneDeep);
+      },
+
+      async findCouponByCode(rawCode) {
+        const code = normalizeCouponCode(rawCode);
+        const row = targetState.coupons.get(code);
+        return row ? cloneDeep(row) : null;
+      },
+
+      async createCoupon(record) {
+        const code = normalizeCouponCode(record.code);
+        if (targetState.coupons.has(code)) {
+          const dup = new Error(`Duplicate coupon code ${code}`);
+          dup.code = 'COUPON_ALREADY_EXISTS';
+          throw dup;
+        }
+        const saved = {
+          code,
+          title: record.title,
+          discountType: record.discountType,
+          discountValue: String(record.discountValue),
+          maxDiscountVnd: record.maxDiscountVnd ? String(record.maxDiscountVnd) : null,
+          minOrderVnd: String(record.minOrderVnd || '0'),
+          usageLimit: Number(record.usageLimit || 200),
+          usedCount: 0,
+          expiresAt: record.expiresAt || null,
+          isActive: record.isActive !== false,
+        };
+        targetState.coupons.set(code, saved);
+        return cloneDeep(saved);
+      },
+
+      async updateCouponActive(rawCode, isActive) {
+        const code = normalizeCouponCode(rawCode);
+        const existing = targetState.coupons.get(code);
+        if (!existing) return null;
+        existing.isActive = Boolean(isActive);
+        return cloneDeep(existing);
+      },
+
+      async consumeCouponUsageAtomic(rawCode, now = new Date()) {
+        const code = normalizeCouponCode(rawCode);
+        const existing = targetState.coupons.get(code);
+        if (!existing || !existing.isActive) return false;
+        if (existing.expiresAt && new Date(existing.expiresAt).getTime() < now.getTime()) return false;
+        if (existing.usedCount >= existing.usageLimit) return false;
+        existing.usedCount += 1;
+        return true;
+      },
+
+      async listProductReviews(productId) {
+        return targetState.productReviews
+          .filter((r) => r.productId === productId)
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          .map(cloneDeep);
+      },
+
+      async listAllProductReviews() {
+        return targetState.productReviews.map(cloneDeep);
+      },
+
+      async createProductReview(record) {
+        if (record.userId) {
+          const dup = targetState.productReviews.find(
+            (r) => r.productId === record.productId && r.userId === record.userId
+          );
+          if (dup) {
+            const err = new Error('Duplicate review for product and user');
+            err.code = 'DUPLICATE_REVIEW';
+            throw err;
+          }
+        }
+        const saved = {
+          id: record.id,
+          productId: record.productId,
+          userId: record.userId || null,
+          authorName: record.authorName,
+          rating: Number(record.rating),
+          comment: record.comment,
+          verifiedPurchase: Boolean(record.verifiedPurchase),
+          createdAt: record.createdAt || formatUtcPlus7Iso(new Date()),
+        };
+        targetState.productReviews.push(saved);
+        return cloneDeep(saved);
       },
     };
     return dao;

@@ -23,6 +23,7 @@ describe('14 — HDS-VERCEL-FREE-01 (TiDB Cloud Starter Adaptation, App-Layer XO
       '002_cart_orders_payments_inventory.sql',
       '003_preview_outbox_audit_assets.sql',
       '004_unified_payments_bank_qr_and_payos_live.sql',
+      '005_coupons_and_product_reviews.sql',
     ]);
 
     let tableCount = 0;

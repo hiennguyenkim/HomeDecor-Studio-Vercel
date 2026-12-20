@@ -19,6 +19,7 @@ function createRouter({ healthController, apiController, webController, config, 
       ? createUpstashRedisRateLimitStore({
           restUrl: config.server.upstashRedisRestUrl,
           restToken: config.server.upstashRedisRestToken,
+          keyNamespace: config.server.rateLimitKeyNamespace || 'hds:rl',
           failClosed: true,
         })
       : null;
