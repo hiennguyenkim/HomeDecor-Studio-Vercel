@@ -904,7 +904,7 @@ function createWebController({
         const guestSid = req.session.sessionId;
         await req.regenerateSession({ userId: user.id });
         await cartService.mergeGuestCartOnLogin(guestSid, user.id);
-        return res.redirect(303, saved.nextUrl || '/tai-khoan');
+        return res.redirect(303, saved.nextUrl || '/');
       } catch (err) {
         return renderLoginErr(err.publicMessage || 'Đăng nhập bằng Google thất bại.', err.statusCode || 401);
       }
