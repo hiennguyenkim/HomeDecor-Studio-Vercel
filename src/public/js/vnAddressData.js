@@ -1,190 +1,44 @@
-/* Self-hosted Vietnam 3-tier address dataset & cascading autocomplete (0 CDN, strict CSP safe) */
+/* Self-hosted Vietnam administrative datasets (63 provinces 3-tier + 34 merged 2-tier)
+ * + same-origin OpenStreetMap Nominatim street autocomplete (/api/v1/address/suggest-streets).
+ * Strict CSP safe: zero external browser fetch, zero inline script/style.
+ */
 (function initVnAddressModule() {
   'use strict';
 
-  var VN_ADDRESSES = [
-    {
-      name: 'TP. Hồ Chí Minh',
-      short: 'TP.HCM',
-      quick: true,
-      districts: [
-        { name: 'Quận 1', wards: ['Phường Bến Nghé', 'Phường Bến Thành', 'Phường Đa Kao', 'Phường Nguyễn Thái Bình', 'Phường Phạm Ngũ Lão', 'Phường Tân Định'] },
-        { name: 'Quận 3', wards: ['Phường Võ Thị Sáu', 'Phường 1', 'Phường 4', 'Phường 5', 'Phường 9', 'Phường 14'] },
-        { name: 'Quận 4', wards: ['Phường 1', 'Phường 4', 'Phường 6', 'Phường 13', 'Phường 18'] },
-        { name: 'Quận 5', wards: ['Phường 1', 'Phường 4', 'Phường 7', 'Phường 11', 'Phường 14'] },
-        { name: 'Quận 7', wards: ['Phường Tân Phong', 'Phường Tân Phú', 'Phường Tân Quy', 'Phường Phú Mỹ', 'Phường Bình Thuận', 'Phường Tân Hưng'] },
-        { name: 'Quận 10', wards: ['Phường 1', 'Phường 4', 'Phường 8', 'Phường 12', 'Phường 14', 'Phường 15'] },
-        { name: 'Quận Bình Thạnh', wards: ['Phường 1', 'Phường 11', 'Phường 14', 'Phường 19', 'Phường 22', 'Phường 25'] },
-        { name: 'Quận Phú Nhuận', wards: ['Phường 1', 'Phường 5', 'Phường 8', 'Phường 10', 'Phường 15'] },
-        { name: 'Quận Tân Bình', wards: ['Phường 1', 'Phường 2', 'Phường 4', 'Phường 12', 'Phường 13', 'Phường 15'] },
-        { name: 'Quận Gò Vấp', wards: ['Phường 1', 'Phường 5', 'Phường 7', 'Phường 10', 'Phường 16', 'Phường 17'] },
-        { name: 'TP. Thủ Đức', wards: ['Phường Thảo Điền', 'Phường An Phú', 'Phường Thủ Thiêm', 'Phường Hiệp Bình Chánh', 'Phường Linh Trung', 'Phường Phước Long B'] },
-        { name: 'Huyện Bình Chánh', wards: ['Xã Bình Hưng', 'Xã Phong Phú', 'Xã Tân Kiên', 'Xã Vĩnh Lộc A', 'Thị trấn Tân Túc'] },
-      ],
-    },
-    {
-      name: 'Hà Nội',
-      short: 'Hà Nội',
-      quick: true,
-      districts: [
-        { name: 'Quận Hoàn Kiếm', wards: ['Phường Hàng Bạc', 'Phường Hàng Bài', 'Phường Hàng Trống', 'Phường Cửa Nam', 'Phường Tràng Tiền'] },
-        { name: 'Quận Ba Đình', wards: ['Phường Kim Mã', 'Phường Giảng Võ', 'Phường Liễu Giai', 'Phường Ngọc Hà', 'Phường Đội Cấn'] },
-        { name: 'Quận Đống Đa', wards: ['Phường Láng Hạ', 'Phường Ô Chợ Dừa', 'Phường Trung Liệt', 'Phường Khâm Thiên', 'Phường Phương Mai'] },
-        { name: 'Quận Cầu Giấy', wards: ['Phường Dịch Vọng', 'Phường Dịch Vọng Hậu', 'Phường Trung Hòa', 'Phường Yên Hòa', 'Phường Mai Dịch'] },
-        { name: 'Quận Hai Bà Trưng', wards: ['Phường Bách Khoa', 'Phường Bạch Mai', 'Phường Minh Khai', 'Phường Lê Đại Hành', 'Phường Vĩnh Tuy'] },
-        { name: 'Quận Thanh Xuân', wards: ['Phường Nhân Chính', 'Phường Khương Trung', 'Phường Thanh Xuân Trung', 'Phường Thượng Đình'] },
-        { name: 'Quận Tây Hồ', wards: ['Phường Bưởi', 'Phường Nhật Tân', 'Phường Quảng An', 'Phường Xuân La', 'Phường Phú Thượng'] },
-        { name: 'Quận Nam Từ Liêm', wards: ['Phường Mỹ Đình 1', 'Phường Mỹ Đình 2', 'Phường Mễ Trì', 'Phường Tây Mỗ', 'Phường Trung Văn'] },
-        { name: 'Quận Hà Đông', wards: ['Phường Mộ Lao', 'Phường Văn Quán', 'Phường Vạn Phúc', 'Phường Dương Nội', 'Phường Quang Trung'] },
-      ],
-    },
-    {
-      name: 'Đà Nẵng',
-      short: 'Đà Nẵng',
-      quick: true,
-      districts: [
-        { name: 'Quận Hải Châu', wards: ['Phường Thạch Thang', 'Phường Hải Châu 1', 'Phường Phước Ninh', 'Phường Hòa Thuận Đông', 'Phường Thuận Phước'] },
-        { name: 'Quận Thanh Khê', wards: ['Phường Vĩnh Trung', 'Phường Tân Chính', 'Phường Xuân Hà', 'Phường An Khê'] },
-        { name: 'Quận Sơn Trà', wards: ['Phường An Hải Bắc', 'Phường Phước Mỹ', 'Phường Mân Thái', 'Phường Thọ Quang'] },
-        { name: 'Quận Ngũ Hành Sơn', wards: ['Phường Mỹ An', 'Phường Khuê Mỹ', 'Phường Hòa Hải', 'Phường Hòa Quý'] },
-        { name: 'Quận Cẩm Lệ', wards: ['Phường Khuê Trung', 'Phường Hòa Thọ Đông', 'Phường Hòa Xuân'] },
-      ],
-    },
-    {
-      name: 'Bình Dương',
-      short: 'Bình Dương',
-      quick: true,
-      districts: [
-        { name: 'TP. Thủ Dầu Một', wards: ['Phường Phú Cường', 'Phường Chánh Nghĩa', 'Phường Hiệp Thành', 'Phường Phú Hòa', 'Phường Hòa Phú'] },
-        { name: 'TP. Dĩ An', wards: ['Phường Dĩ An', 'Phường Đông Hòa', 'Phường An Bình', 'Phường Tân Đông Hiệp'] },
-        { name: 'TP. Thuận An', wards: ['Phường Lái Thiêu', 'Phường An Phú', 'Phường Thuận Giao', 'Phường Bình Hòa'] },
-      ],
-    },
-    {
-      name: 'Đồng Nai',
-      short: 'Đồng Nai',
-      quick: true,
-      districts: [
-        { name: 'TP. Biên Hòa', wards: ['Phường Trảng Dài', 'Phường Tân Phong', 'Phường Quyết Thắng', 'Phường Thống Nhất', 'Phường Long Bình'] },
-        { name: 'TP. Long Khánh', wards: ['Phường Xuân An', 'Phường Xuân Trung', 'Phường Xuân Hòa'] },
-        { name: 'Huyện Long Thành', wards: ['Thị trấn Long Thành', 'Xã An Phước', 'Xã Tam An'] },
-      ],
-    },
-    {
-      name: 'Cần Thơ',
-      short: 'Cần Thơ',
-      quick: true,
-      districts: [
-        { name: 'Quận Ninh Kiều', wards: ['Phường Tân An', 'Phường Xuân Khánh', 'Phường An Khánh', 'Phường Hưng Lợi', 'Phường Cái Khế'] },
-        { name: 'Quận Cái Răng', wards: ['Phường Lê Bình', 'Phường Hưng Phú', 'Phường Ba Láng'] },
-        { name: 'Quận Bình Thủy', wards: ['Phường Bình Thủy', 'Phường An Thới', 'Phường Trà Nóc'] },
-      ],
-    },
-    {
-      name: 'Hải Phòng',
-      short: 'Hải Phòng',
-      quick: false,
-      districts: [
-        { name: 'Quận Hồng Bàng', wards: ['Phường Minh Khai', 'Phường Hoàng Văn Thụ', 'Phường Phan Bội Châu', 'Phường Sở Dầu'] },
-        { name: 'Quận Ngô Quyền', wards: ['Phường Cầu Đất', 'Phường Lạch Tray', 'Phường Máy Tơ', 'Phường Đằng Giang'] },
-        { name: 'Quận Lê Chân', wards: ['Phường An Biên', 'Phường Cát Dài', 'Phường Hồ Nam', 'Phường Kênh Dương'] },
-      ],
-    },
-    {
-      name: 'Khánh Hòa',
-      short: 'Khánh Hòa',
-      quick: false,
-      districts: [
-        { name: 'TP. Nha Trang', wards: ['Phường Lộc Thọ', 'Phường Phước Hải', 'Phường Tân Lập', 'Phường Vĩnh Hải', 'Phường Vĩnh Nguyên'] },
-        { name: 'TP. Cam Ranh', wards: ['Phường Cam Lộc', 'Phường Cam Phú', 'Phường Ba Ngòi'] },
-      ],
-    },
-    {
-      name: 'Bà Rịa - Vũng Tàu',
-      short: 'Vũng Tàu',
-      quick: false,
-      districts: [
-        { name: 'TP. Vũng Tàu', wards: ['Phường 1', 'Phường 2', 'Phường 7', 'Phường Thắng Tam', 'Phường Rạch Dừa'] },
-        { name: 'TP. Bà Rịa', wards: ['Phường Phước Trung', 'Phường Long Toàn', 'Phường Long Hương'] },
-      ],
-    },
-    {
-      name: 'Long An',
-      short: 'Long An',
-      quick: false,
-      districts: [
-        { name: 'TP. Tân An', wards: ['Phường 1', 'Phường 2', 'Phường 4', 'Phường 6'] },
-        { name: 'Huyện Đức Hòa', wards: ['Thị trấn Hậu Nghĩa', 'Thị trấn Đức Hòa', 'Xã Mỹ Hạnh Nam'] },
-      ],
-    },
-    {
-      name: 'Bắc Ninh',
-      short: 'Bắc Ninh',
-      quick: false,
-      districts: [
-        { name: 'TP. Bắc Ninh', wards: ['Phường Suối Hoa', 'Phường Ninh Xá', 'Phường Tiền An', 'Phường Võ Cường'] },
-        { name: 'TP. Từ Sơn', wards: ['Phường Đông Ngàn', 'Phường Trang Hạ', 'Phường Tân Hồng'] },
-      ],
-    },
-    {
-      name: 'Thừa Thiên Huế',
-      short: 'Huế',
-      quick: false,
-      districts: [
-        { name: 'TP. Huế', wards: ['Phường Vĩnh Ninh', 'Phường Phú Hội', 'Phường Thuận Hòa', 'Phường Xuân Phú', 'Phường An Cựu'] },
-      ],
-    },
-    {
-      name: 'Lâm Đồng',
-      short: 'Lâm Đồng',
-      quick: false,
-      districts: [
-        { name: 'TP. Đà Lạt', wards: ['Phường 1', 'Phường 2', 'Phường 4', 'Phường 8', 'Phường 10'] },
-        { name: 'TP. Bảo Lộc', wards: ['Phường 1', 'Phường 2', 'Phường Lộc Sơn'] },
-      ],
-    },
-    {
-      name: 'Quảng Ninh',
-      short: 'Quảng Ninh',
-      quick: false,
-      districts: [
-        { name: 'TP. Hạ Long', wards: ['Phường Bãi Cháy', 'Phường Hồng Gai', 'Phường Hồng Hải', 'Phường Cao Thắng'] },
-      ],
-    },
-    {
-      name: 'Nghệ An',
-      short: 'Nghệ An',
-      quick: false,
-      districts: [
-        { name: 'TP. Vinh', wards: ['Phường Hưng Bình', 'Phường Lê Mao', 'Phường Trường Thi', 'Phường Quang Trung'] },
-      ],
-    },
-    {
-      name: 'Thanh Hóa',
-      short: 'Thanh Hóa',
-      quick: false,
-      districts: [
-        { name: 'TP. Thanh Hóa', wards: ['Phường Điện Biên', 'Phường Ba Đình', 'Phường Đông Sơn', 'Phường Lam Sơn'] },
-      ],
-    },
-    {
-      name: 'Tây Ninh',
-      short: 'Tây Ninh',
-      quick: false,
-      districts: [
-        { name: 'TP. Tây Ninh', wards: ['Phường 1', 'Phường 2', 'Phường 3', 'Phường Hiệp Ninh'] },
-      ],
-    },
-    {
-      name: 'Kiên Giang',
-      short: 'Kiên Giang',
-      quick: false,
-      districts: [
-        { name: 'TP. Rạch Giá', wards: ['Phường Vĩnh Thanh Vân', 'Phường Vĩnh Bảo', 'Phường An Hòa'] },
-        { name: 'TP. Phú Quốc', wards: ['Phường Dương Đông', 'Phường An Thới', 'Xã Cửa Dương'] },
-      ],
-    },
+  var FALLBACK_63 = [
+    ['TP. Hồ Chí Minh', [['Quận 1', ['Phường Bến Nghé', 'Phường Bến Thành', 'Phường Đa Kao']], ['Quận 3', ['Phường Võ Thị Sáu']], ['Quận 7', ['Phường Tân Phong', 'Phường Phú Mỹ']], ['TP. Thủ Đức', ['Phường Thảo Điền', 'Phường An Phú']]]],
+    ['Hà Nội', [['Quận Hoàn Kiếm', ['Phường Tràng Tiền', 'Phường Hàng Bài']], ['Quận Cầu Giấy', ['Phường Dịch Vọng', 'Phường Trung Hòa']], ['Quận Đống Đa', ['Phường Láng Hạ']]]],
+    ['Đà Nẵng', [['Quận Hải Châu', ['Phường Thạch Thang', 'Phường Hải Châu 1']], ['Quận Sơn Trà', ['Phường Phước Mỹ']]]],
+    ['Bình Dương', [['TP. Thủ Dầu Một', ['Phường Phú Cường']], ['TP. Dĩ An', ['Phường Dĩ An']]]],
+    ['Đồng Nai', [['TP. Biên Hòa', ['Phường Tân Phong', 'Phường Quyết Thắng']]]],
+    ['Cần Thơ', [['Quận Ninh Kiều', ['Phường Tân An', 'Phường Xuân Khánh']]]],
   ];
+
+  var datasetCache = {
+    '63': null,
+    '34': null,
+  };
+  var loadPromises = {};
+
+  function loadDataset(mode) {
+    var key = mode === '34' ? '34' : '63';
+    if (datasetCache[key]) return Promise.resolve(datasetCache[key]);
+    if (loadPromises[key]) return loadPromises[key];
+    var url = key === '34' ? '/data/vn-admin-34.json' : '/data/vn-admin-63.json';
+    loadPromises[key] = fetch(url, { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (json) {
+        if (Array.isArray(json) && json.length >= 30) {
+          datasetCache[key] = json;
+          return json;
+        }
+        return key === '63' ? FALLBACK_63 : [];
+      })
+      .catch(function () {
+        return key === '63' ? FALLBACK_63 : [];
+      });
+    return loadPromises[key];
+  }
 
   function foldVi(str) {
     return String(str || '')
@@ -198,30 +52,37 @@
       .trim();
   }
 
-  function findProvinceEntry(raw) {
+  function findProvinceTuple(list, raw) {
     var key = foldVi(raw);
-    if (!key) return null;
-    for (var i = 0; i < VN_ADDRESSES.length; i += 1) {
-      var p = VN_ADDRESSES[i];
-      var pKey = foldVi(p.name);
-      var sKey = foldVi(p.short);
-      if (key === pKey || key === sKey || pKey.indexOf(key) !== -1 || key.indexOf(pKey) !== -1) {
-        return p;
+    if (!key || !Array.isArray(list)) return null;
+    for (var i = 0; i < list.length; i += 1) {
+      var name = list[i][0];
+      var nKey = foldVi(name);
+      if (key === nKey || (key === 'tphcm' && nKey.indexOf('ho chi minh') !== -1) || (key === 'hn' && nKey === 'ha noi')) {
+        return list[i];
+      }
+    }
+    for (var j = 0; j < list.length; j += 1) {
+      var pKey = foldVi(list[j][0]);
+      if (pKey.indexOf(key) !== -1 || key.indexOf(pKey) !== -1) {
+        return list[j];
       }
     }
     return null;
   }
 
-  function findDistrictEntry(provinceEntry, rawDistrict) {
-    if (!provinceEntry) return null;
+  function findDistrictTuple(provinceTuple, rawDistrict) {
+    if (!provinceTuple || !Array.isArray(provinceTuple[1])) return null;
     var key = foldVi(rawDistrict);
     if (!key) return null;
-    for (var i = 0; i < provinceEntry.districts.length; i += 1) {
-      var d = provinceEntry.districts[i];
-      var dKey = foldVi(d.name);
-      if (key === dKey || dKey.indexOf(key) !== -1 || key.indexOf(dKey) !== -1) {
-        return d;
-      }
+    var districts = provinceTuple[1];
+    for (var i = 0; i < districts.length; i += 1) {
+      var dKey = foldVi(districts[i][0]);
+      if (key === dKey) return districts[i];
+    }
+    for (var j = 0; j < districts.length; j += 1) {
+      var k = foldVi(districts[j][0]);
+      if (k.indexOf(key) !== -1 || key.indexOf(k) !== -1) return districts[j];
     }
     return null;
   }
@@ -237,45 +98,65 @@
   }
 
   function bindForm(root) {
+    var mode = '63';
+    var activeData = FALLBACK_63;
     var provinceInput = root.querySelector('[data-vn-province="1"]');
     var districtInput = root.querySelector('[data-vn-district="1"]');
+    var districtWrap = root.querySelector('[data-vn-district-wrap="1"]');
     var wardInput = root.querySelector('[data-vn-ward="1"]');
     var streetInput = root.querySelector('[data-vn-street="1"]');
-    var combinedInput = root.querySelector('[data-vn-combined="1"]');
+    var streetDropdown = root.querySelector('[data-vn-street-dropdown="1"]');
+    var statusEl = root.querySelector('[data-vn-data-status="1"]');
     var previewEl = root.querySelector('[data-vn-preview="1"]');
+
     var pList = provinceInput && provinceInput.getAttribute('list') ? document.getElementById(provinceInput.getAttribute('list')) : null;
     var dList = districtInput && districtInput.getAttribute('list') ? document.getElementById(districtInput.getAttribute('list')) : null;
     var wList = wardInput && wardInput.getAttribute('list') ? document.getElementById(wardInput.getAttribute('list')) : null;
 
-    if (pList) {
-      fillDatalist(pList, VN_ADDRESSES.map(function (p) { return p.name; }));
+    var suggestTimer = null;
+    var lastSuggestQuery = '';
+
+    function refreshProvinces() {
+      fillDatalist(pList, activeData.map(function (p) { return p[0]; }));
+      updateDistrictOptions();
     }
 
     function updateDistrictOptions() {
-      var pEntry = findProvinceEntry(provinceInput ? provinceInput.value : '');
-      fillDatalist(dList, pEntry ? pEntry.districts.map(function (d) { return d.name; }) : []);
+      if (mode === '34') {
+        if (districtWrap) districtWrap.classList.add('hidden');
+        if (districtInput) districtInput.value = '';
+        fillDatalist(dList, []);
+        var p34 = findProvinceTuple(activeData, provinceInput ? provinceInput.value : '');
+        fillDatalist(wList, p34 && Array.isArray(p34[1]) ? p34[1] : []);
+        return;
+      }
+      if (districtWrap) districtWrap.classList.remove('hidden');
+      var p63 = findProvinceTuple(activeData, provinceInput ? provinceInput.value : '');
+      fillDatalist(dList, p63 && Array.isArray(p63[1]) ? p63[1].map(function (d) { return d[0]; }) : []);
       updateWardOptions();
     }
 
     function updateWardOptions() {
-      var pEntry = findProvinceEntry(provinceInput ? provinceInput.value : '');
-      var dEntry = findDistrictEntry(pEntry, districtInput ? districtInput.value : '');
-      fillDatalist(wList, dEntry ? dEntry.wards : []);
+      if (mode === '34') {
+        var p34 = findProvinceTuple(activeData, provinceInput ? provinceInput.value : '');
+        fillDatalist(wList, p34 && Array.isArray(p34[1]) ? p34[1] : []);
+        return;
+      }
+      var p63 = findProvinceTuple(activeData, provinceInput ? provinceInput.value : '');
+      var d63 = findDistrictTuple(p63, districtInput ? districtInput.value : '');
+      fillDatalist(wList, d63 && Array.isArray(d63[1]) ? d63[1] : []);
     }
 
-    function composeAddress() {
+    function composePreview() {
       var street = streetInput ? streetInput.value.trim() : '';
       var ward = wardInput ? wardInput.value.trim() : '';
-      var district = districtInput ? districtInput.value.trim() : '';
+      var district = mode === '63' && districtInput ? districtInput.value.trim() : '';
       var province = provinceInput ? provinceInput.value.trim() : '';
-      var parts = [street, ward, district].filter(Boolean);
-      var line = parts.join(', ');
-      if (combinedInput && parts.length > 0) {
-        combinedInput.value = line;
-      }
+      var full = [street, ward, district, province].filter(Boolean).join(', ');
       if (previewEl) {
-        var full = [line, province].filter(Boolean).join(', ');
-        previewEl.textContent = full ? 'Địa chỉ giao hàng: ' + full : 'Gợi ý: chọn nhanh tỉnh/thành hoặc gõ có/không dấu để tự lọc quận/huyện và phường/xã.';
+        previewEl.textContent = full
+          ? 'Địa chỉ giao hàng: ' + full
+          : 'Mẹo: chọn 63 tỉnh (3 cấp) hoặc 34 tỉnh mới (2 cấp); gõ >=3 ký tự ở ô đường để gợi ý địa chỉ thật.';
       }
     }
 
@@ -285,33 +166,140 @@
       provinceInput.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
+    function hideStreetDropdown() {
+      if (!streetDropdown) return;
+      streetDropdown.hidden = true;
+      while (streetDropdown.firstChild) streetDropdown.removeChild(streetDropdown.firstChild);
+    }
+
+    function renderStreetSuggestions(items) {
+      if (!streetDropdown) return;
+      while (streetDropdown.firstChild) streetDropdown.removeChild(streetDropdown.firstChild);
+      if (!Array.isArray(items) || items.length === 0) {
+        streetDropdown.hidden = true;
+        return;
+      }
+      items.forEach(function (it) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'vn-street-opt';
+        btn.setAttribute('role', 'option');
+        var strong = document.createElement('strong');
+        strong.textContent = it.street || it.label;
+        var small = document.createElement('small');
+        small.textContent = it.label;
+        btn.appendChild(strong);
+        btn.appendChild(small);
+        btn.addEventListener('click', function () {
+          if (streetInput) streetInput.value = it.street || it.label;
+          if (provinceInput && it.province) provinceInput.value = it.province;
+          updateDistrictOptions();
+          if (mode === '63' && districtInput && it.district) districtInput.value = it.district;
+          updateWardOptions();
+          if (wardInput && it.ward) wardInput.value = it.ward;
+          composePreview();
+          notifyProvinceChange();
+          hideStreetDropdown();
+        });
+        streetDropdown.appendChild(btn);
+      });
+      streetDropdown.hidden = false;
+    }
+
+    function scheduleStreetSuggest() {
+      if (!streetInput || !streetDropdown) return;
+      var q = streetInput.value.trim();
+      if (q.length < 3) {
+        hideStreetDropdown();
+        return;
+      }
+      var prov = provinceInput ? provinceInput.value.trim() : '';
+      var sig = mode + '|' + prov + '|' + q;
+      if (sig === lastSuggestQuery) return;
+      window.clearTimeout(suggestTimer);
+      suggestTimer = window.setTimeout(function () {
+        lastSuggestQuery = sig;
+        var url = '/api/v1/address/suggest-streets?q=' + encodeURIComponent(q) + '&province=' + encodeURIComponent(prov);
+        fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (data) {
+            if (!data || !Array.isArray(data.suggestions)) {
+              hideStreetDropdown();
+              return;
+            }
+            renderStreetSuggestions(data.suggestions);
+          })
+          .catch(hideStreetDropdown);
+      }, 450);
+    }
+
+    function switchMode(nextMode) {
+      mode = nextMode === '34' ? '34' : '63';
+      root.querySelectorAll('[data-vn-admin-mode]').forEach(function (b) {
+        var active = b.getAttribute('data-vn-admin-mode') === mode;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (statusEl) {
+        statusEl.textContent = mode === '34' ? 'Đang tải 34 tỉnh/TP (2 cấp)...' : 'Đang tải 63 tỉnh/TP (3 cấp)...';
+      }
+      loadDataset(mode).then(function (data) {
+        activeData = data;
+        refreshProvinces();
+        composePreview();
+        if (statusEl) {
+          statusEl.textContent = mode === '34'
+            ? 'Đã nạp ' + data.length + ' tỉnh/TP mới (2 cấp · 3.321 phường/xã).'
+            : 'Đã nạp ' + data.length + ' tỉnh/TP (3 cấp · 696 quận/huyện · 10.051 phường/xã).';
+        }
+      });
+    }
+
+    root.querySelectorAll('[data-vn-admin-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        switchMode(btn.getAttribute('data-vn-admin-mode'));
+      });
+    });
+
     if (provinceInput) {
       provinceInput.addEventListener('input', function () {
         updateDistrictOptions();
-        composeAddress();
+        composePreview();
       });
       provinceInput.addEventListener('change', function () {
         updateDistrictOptions();
-        composeAddress();
+        composePreview();
       });
     }
     if (districtInput) {
       districtInput.addEventListener('input', function () {
         updateWardOptions();
-        composeAddress();
+        composePreview();
       });
       districtInput.addEventListener('change', function () {
         updateWardOptions();
-        composeAddress();
+        composePreview();
       });
     }
     if (wardInput) {
-      wardInput.addEventListener('input', composeAddress);
-      wardInput.addEventListener('change', composeAddress);
+      wardInput.addEventListener('input', composePreview);
+      wardInput.addEventListener('change', composePreview);
     }
     if (streetInput) {
-      streetInput.addEventListener('input', composeAddress);
+      streetInput.addEventListener('input', function () {
+        composePreview();
+        scheduleStreetSuggest();
+      });
+      streetInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') hideStreetDropdown();
+      });
     }
+
+    document.addEventListener('click', function (ev) {
+      if (streetDropdown && !streetDropdown.hidden && !root.contains(ev.target)) {
+        hideStreetDropdown();
+      }
+    });
 
     root.querySelectorAll('[data-vn-quick-province]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -320,39 +308,33 @@
         if (districtInput) districtInput.value = '';
         if (wardInput) wardInput.value = '';
         updateDistrictOptions();
-        composeAddress();
+        composePreview();
         notifyProvinceChange();
-        if (districtInput) districtInput.focus();
+        if (mode === '63' && districtInput) districtInput.focus();
+        else if (wardInput) wardInput.focus();
       });
     });
 
     root.querySelectorAll('[data-apply-saved-address]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        var raw = btn.getAttribute('data-apply-saved-address') || '';
         try {
-          var addr = JSON.parse(raw);
+          var addr = JSON.parse(btn.getAttribute('data-apply-saved-address') || '{}');
           if (provinceInput) provinceInput.value = addr.province || '';
           updateDistrictOptions();
-          if (districtInput) districtInput.value = addr.district || '';
+          if (mode === '63' && districtInput) districtInput.value = addr.district || '';
           updateWardOptions();
           if (wardInput) wardInput.value = addr.ward || '';
-          if (streetInput) streetInput.value = addr.street || '';
-          if (combinedInput && addr.fullLine) combinedInput.value = addr.fullLine;
-          composeAddress();
+          if (streetInput) streetInput.value = addr.street || addr.fullLine || '';
+          composePreview();
           notifyProvinceChange();
         } catch (_) {}
       });
     });
 
-    // Sync right before form submit so combined shippingAddress is always fresh
-    root.addEventListener('submit', function () {
-      composeAddress();
-    });
-
-    updateDistrictOptions();
-    composeAddress();
+    // Load full 63-province dataset right away (cached by browser & Edge CDN)
+    switchMode('63');
   }
 
-  window.HDS_VN_ADDRESSES = VN_ADDRESSES;
+  window.HDS_VN_ADDRESSES_LOADED = true;
   document.querySelectorAll('[data-vn-address-form="1"]').forEach(bindForm);
 })();

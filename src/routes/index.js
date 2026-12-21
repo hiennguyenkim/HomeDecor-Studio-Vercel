@@ -50,6 +50,15 @@ function createRouter({ healthController, apiController, webController, config, 
     store: sharedRateLimitStore,
   });
 
+  const addressSuggestRateLimit = createRateLimitMiddleware({
+    enabled: config.server.rateLimitEnabled,
+    windowMs: 60 * 1000,
+    maxRequests: 30,
+    keyPrefix: 'addr_suggest',
+    metrics,
+    store: sharedRateLimitStore,
+  });
+
   // --- Health & Observability ---
   router.get('/health/live', healthController.getLiveness);
   router.get('/health/ready', healthController.getReadiness);
@@ -138,6 +147,7 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/products/:id/reviews', requireAuth, apiController.createProductReview);
   router.get('/api/v1/coupons/active', apiController.listActiveCoupons);
   router.get('/api/v1/checkout/quote', requireAuth, apiController.quoteCheckout);
+  router.get('/api/v1/address/suggest-streets', addressSuggestRateLimit, apiController.suggestStreets);
   router.get('/api/v1/shipping/track/:trackingCode', requireAuth, apiController.trackShipment);
   router.get('/api/v1/combos', apiController.listCombos);
   router.get('/api/v1/assets/readiness', apiController.getAssetReadiness);

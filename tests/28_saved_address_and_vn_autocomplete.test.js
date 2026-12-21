@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const { createRuntime } = require('../src/server');
 const { createMemoryStoreRepository } = require('../src/repositories/memoryStoreRepository');
 const { createAuthService } = require('../src/services/authService');
+const { createStreetSuggestAdapter } = require('../src/infra/streetSuggestAdapter');
 
 function assertCspClean(html, label) {
   assert.ok(!/<script(?![^>]*src=)/i.test(html), `${label} must not contain inline scripts`);
@@ -121,10 +122,51 @@ describe('Suite 28: Zero-DDL Saved Address Book & Self-Hosted Vietnam 3-Tier Aut
     }
   });
 
-  it('28.3 vnAddressData.js covers >= 18 provinces cleanly without external URLs', () => {
+  it('28.3 Full Vietnam static JSON datasets (63 provinces 3-tier & 34 merged 2-tier) & streetSuggestAdapter proxy work cleanly', async () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'public', 'js', 'vnAddressData.js'), 'utf8');
-    const count = (src.match(/districts:\s*\[/g) || []).length;
-    assert.ok(count >= 18, `expected >= 18 provinces, got ${count}`);
     assert.ok(!/https?:\/\//i.test(src), 'vnAddressData.js must be strictly self-hosted');
+
+    const v63 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'public', 'data', 'vn-admin-63.json'), 'utf8'));
+    const v34 = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'public', 'data', 'vn-admin-34.json'), 'utf8'));
+    assert.equal(v63.length, 63);
+    assert.equal(v34.length, 34);
+    const totalDistricts = v63.reduce((acc, p) => acc + p[1].length, 0);
+    const totalWards63 = v63.reduce((acc, p) => acc + p[1].reduce((a2, d) => a2 + d[1].length, 0), 0);
+    const totalWards34 = v34.reduce((acc, p) => acc + p[1].length, 0);
+    assert.ok(totalDistricts >= 690, `expected >= 690 districts, got ${totalDistricts}`);
+    assert.ok(totalWards63 >= 10000, `expected >= 10000 wards (63), got ${totalWards63}`);
+    assert.ok(totalWards34 >= 3300, `expected >= 3300 wards (34), got ${totalWards34}`);
+
+    // Street suggest proxy adapter (mocked Nominatim, cache hit + graceful outage fallback)
+    let fetchCalls = 0;
+    const adapter = createStreetSuggestAdapter({
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              display_name: '123, Đường Lê Lợi, Phường Bến Thành, Quận 1, Thành phố Hồ Chí Minh, Việt Nam',
+              address: { house_number: '123', road: 'Đường Lê Lợi', suburb: 'Phường Bến Thành', city_district: 'Quận 1', city: 'Thành phố Hồ Chí Minh' },
+            },
+          ],
+        };
+      },
+    });
+    const r1 = await adapter.suggestStreets({ q: '123 Le Loi', province: 'TP. Hồ Chí Minh' });
+    assert.equal(r1.suggestions.length, 1);
+    assert.equal(r1.suggestions[0].street, '123 Đường Lê Lợi');
+    assert.equal(r1.suggestions[0].province, 'TP. Hồ Chí Minh');
+    assert.equal(r1.cached, false);
+    const r2 = await adapter.suggestStreets({ q: '123 Le Loi', province: 'TP. Hồ Chí Minh' });
+    assert.equal(r2.cached, true);
+    assert.equal(fetchCalls, 1);
+
+    // Graceful failure returns empty array instead of throwing
+    const broken = createStreetSuggestAdapter({ fetchImpl: async () => ({ ok: false, status: 429 }) });
+    const rFail = await broken.suggestStreets({ q: 'Nguyen Hue' });
+    assert.deepEqual(rFail.suggestions, []);
+    assert.equal(rFail.unavailable, true);
   });
 });

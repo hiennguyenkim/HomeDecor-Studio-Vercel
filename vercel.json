@@ -9,11 +9,20 @@
   },
   "rewrites": [
     {
-      "source": "/((?!css/|js/|fonts/|images/|vendor/|favicon\\.svg|og-homedecor\\.svg).*)",
+      "source": "/((?!css/|js/|data/|fonts/|images/|vendor/|favicon\\.svg|og-homedecor\\.svg).*)",
       "destination": "/api/index.js"
     }
   ],
   "headers": [
+    {
+      "source": "/data/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, stale-while-revalidate=2592000"
+        }
+      ]
+    },
     {
       "source": "/images/products/(.*)",
       "headers": [

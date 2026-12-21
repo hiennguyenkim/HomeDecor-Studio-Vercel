@@ -21,6 +21,7 @@ const { createCommerceExtrasService } = require('./services/commerceExtrasServic
 const { createEmailDeliveryAdapter } = require('./infra/emailDeliveryAdapter');
 const { createGoogleOAuthClient } = require('./infra/googleOAuthClient');
 const { createShippingCarrierAdapter } = require('./infra/shippingCarrierAdapter');
+const { createStreetSuggestAdapter } = require('./infra/streetSuggestAdapter');
 const { createGmailSyncService } = require('./services/gmailSyncService');
 const { createBackgroundWorker } = require('./workers/backgroundWorker');
 const { createApp } = require('./app');
@@ -94,6 +95,8 @@ function createRuntime(options = {}) {
     logger,
   });
 
+  const streetSuggestAdapter = createStreetSuggestAdapter();
+
   const authService = createAuthService({ repository, logger, emailAdapter, config });
   const catalogService = createCatalogService({ repository });
   const cartService = createCartService({ repository, config });
@@ -162,6 +165,7 @@ function createRuntime(options = {}) {
     emailAdapter,
     googleOAuthClient,
     shippingCarrierAdapter,
+    streetSuggestAdapter,
     gmailSyncService,
     backgroundWorker,
   });

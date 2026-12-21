@@ -28,6 +28,7 @@ function createApiController({
   adminService,
   commerceExtrasService = null,
   shippingCarrierAdapter = null,
+  streetSuggestAdapter = null,
   repository,
   config,
 }) {
@@ -1091,6 +1092,20 @@ function createApiController({
           Boolean(req.body && req.body.isActive)
         );
         return res.status(200).json({ coupon });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async suggestStreets(req, res, next) {
+      try {
+        if (!streetSuggestAdapter || typeof streetSuggestAdapter.suggestStreets !== 'function') {
+          return res.status(200).json({ suggestions: [], source: 'UNAVAILABLE' });
+        }
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        const province = typeof req.query.province === 'string' ? req.query.province : '';
+        const data = await streetSuggestAdapter.suggestStreets({ q, province, limit: 5 });
+        return res.status(200).json(data);
       } catch (err) {
         return next(err);
       }
