@@ -482,9 +482,12 @@ function createWebController({
 
     async renderAccount(req, res, next) {
       try {
-        const [userRecord, cartCount] = await Promise.all([
+        const [userRecord, cartCount, needsInitialPassword] = await Promise.all([
           repository.findUserById(req.user.id),
           loadCartCount(req),
+          authService && typeof authService.needsInitialPassword === 'function'
+            ? authService.needsInitialPassword(req.user.id)
+            : Promise.resolve(false),
         ]);
         const profile = userRecord
           ? {
@@ -504,6 +507,7 @@ function createWebController({
             canonicalPath: '/account',
           }),
           profile,
+          needsInitialPassword: Boolean(needsInitialPassword),
           cartCount,
         });
       } catch (err) {

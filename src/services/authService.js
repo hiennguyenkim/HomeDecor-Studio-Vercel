@@ -48,6 +48,11 @@ const resetPasswordSchema = z.object({
 const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
 const RESET_ISSUED_ACTION = 'PASSWORD_RESET_TOKEN_ISSUED';
 const RESET_USED_ACTION = 'PASSWORD_RESET_TOKEN_USED';
+const OAUTH_PASSWORD_SET_ACTION = 'PASSWORD_SET_FOR_OAUTH_USER';
+
+const initialPasswordSchema = z.object({
+  newPassword: z.string().min(8).max(128),
+});
 
 function hashPasswordResetToken(rawToken) {
   return crypto.createHash('sha256').update(`hds-pwd-reset:${String(rawToken || '')}`, 'utf8').digest('hex');
@@ -271,7 +276,54 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     return toPublicUser(updated);
   }
 
+  async function needsInitialPassword(userId) {
+    if (!userId || typeof repository.listAuditLogsFiltered !== 'function') return false;
+    const [googleRegs, oauthSets, resets, changes] = await Promise.all([
+      repository.listAuditLogsFiltered({ action: 'USER_REGISTERED_GOOGLE', entityType: 'USER', entityId: userId, limit: 1 }),
+      repository.listAuditLogsFiltered({ action: OAUTH_PASSWORD_SET_ACTION, entityType: 'USER', entityId: userId, limit: 1 }),
+      repository.listAuditLogsFiltered({ action: RESET_USED_ACTION, entityType: 'USER', entityId: userId, limit: 1 }),
+      repository.listAuditLogsFiltered({ action: 'PASSWORD_CHANGED', entityType: 'USER', entityId: userId, limit: 1 }),
+    ]);
+    if (!Array.isArray(googleRegs) || googleRegs.length === 0) return false;
+    return oauthSets.length === 0 && resets.length === 0 && changes.length === 0;
+  }
+
   async function changePassword(userId, input, { correlationId = null } = {}) {
+    const user = await repository.findUserById(userId);
+    if (!user) {
+      throw new AppError('User not found', { statusCode: 404, code: 'USER_NOT_FOUND', publicMessage: 'Không tìm thấy tài khoản.' });
+    }
+
+    const isInitialOAuthSet = await needsInitialPassword(userId);
+    if (isInitialOAuthSet) {
+      const parsedInit = initialPasswordSchema.safeParse(input);
+      if (!parsedInit.success) {
+        throw new AppError('Invalid initial password payload', {
+          statusCode: 400,
+          code: 'INVALID_PASSWORD_CHANGE',
+          publicMessage: 'Mật khẩu mới phải từ 8 ký tự trở lên.',
+        });
+      }
+      const nextHash = hashPassword(parsedInit.data.newPassword);
+      return repository.withTransaction(async (tx) => {
+        await tx.updateUser(userId, {
+          passwordHash: nextHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        });
+        await tx.appendAuditLog({
+          actorUserId: userId,
+          actorRole: user.role,
+          action: OAUTH_PASSWORD_SET_ACTION,
+          entityType: 'USER',
+          entityId: userId,
+          correlationId,
+          metadata: { source: 'google_oauth_account_setup' },
+        });
+        return { changed: true, mode: 'INITIAL_SET' };
+      });
+    }
+
     const parsed = passwordChangeSchema.safeParse(input);
     if (!parsed.success) {
       throw new AppError('Invalid password change payload', {
@@ -281,10 +333,6 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
       });
     }
 
-    const user = await repository.findUserById(userId);
-    if (!user) {
-      throw new AppError('User not found', { statusCode: 404, code: 'USER_NOT_FOUND', publicMessage: 'Không tìm thấy tài khoản.' });
-    }
     if (!verifyPassword(parsed.data.currentPassword, user.passwordHash)) {
       throw new AppError('Current password mismatch', {
         statusCode: 400,
@@ -304,7 +352,7 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
       correlationId,
       metadata: {},
     });
-    return { changed: true };
+    return { changed: true, mode: 'CHANGED' };
   }
 
   /**
@@ -679,6 +727,7 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     register,
     authenticate,
     updateProfile,
+    needsInitialPassword,
     changePassword,
     revokeOtherSessions,
     requestPasswordReset,

@@ -31,21 +31,36 @@
   </div>
 
   <div class="card">
-    <h2>Đổi mật khẩu (ADR-02 · bcryptjs)</h2>
-    <p class="muted">Mật khẩu mới tối thiểu 8 ký tự, được băm bằng <span class="mono">bcryptjs (10 rounds)</span>.</p>
-    <form id="account-password-form" class="form-grid">
-      <div class="field">
-        <label for="acc-cur-pass">Mật khẩu hiện tại</label>
-        <input id="acc-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password">
-      </div>
-      <div class="field">
-        <label for="acc-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label>
-        <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
-      </div>
-      <div class="field">
-        <button type="submit" class="btn btn-secondary">Cập nhật mật khẩu</button>
-      </div>
-    </form>
+    <% if (typeof needsInitialPassword !== 'undefined' && needsInitialPassword) { %>
+      <h2>Tạo mật khẩu đăng nhập</h2>
+      <p class="muted">Tài khoản này được tạo bằng <strong>Đăng nhập Google</strong> nên chưa có mật khẩu riêng. Bạn có thể tạo mật khẩu ngay (không cần mật khẩu hiện tại) để đăng nhập bằng email + mật khẩu bất cứ lúc nào.</p>
+      <form id="account-password-form" class="form-grid" data-password-mode="initial">
+        <div class="field">
+          <label for="acc-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label>
+          <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <button type="submit" class="btn btn-primary">Tạo mật khẩu</button>
+        </div>
+      </form>
+    <% } else { %>
+      <h2>Đổi mật khẩu</h2>
+      <p class="muted">Mật khẩu mới tối thiểu 8 ký tự, được băm an toàn bằng <span class="mono">bcryptjs (10 rounds)</span>.</p>
+      <form id="account-password-form" class="form-grid" data-password-mode="change">
+        <div class="field">
+          <label for="acc-cur-pass">Mật khẩu hiện tại</label>
+          <input id="acc-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password">
+        </div>
+        <div class="field">
+          <label for="acc-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label>
+          <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <button type="submit" class="btn btn-secondary">Cập nhật mật khẩu</button>
+        </div>
+      </form>
+      <p class="muted"><small>Quên mật khẩu hiện tại? <a href="/quen-mat-khau">Đặt lại qua email</a>.</small></p>
+    <% } %>
     <div id="account-password-status" class="muted"></div>
   </div>
 </section>

@@ -665,13 +665,14 @@
   if (accPasswordForm) {
     accPasswordForm.addEventListener('submit', async function onPasswordSubmit(ev) {
       ev.preventDefault();
-      const currentPassword = accPasswordForm.querySelector('input[name="currentPassword"]').value;
+      const curInput = accPasswordForm.querySelector('input[name="currentPassword"]');
       const newPassword = accPasswordForm.querySelector('input[name="newPassword"]').value;
       const statusEl = document.getElementById('account-password-status');
+      const payload = curInput ? { currentPassword: curInput.value, newPassword } : { newPassword };
       try {
         const res = await apiRequest('/api/v1/auth/password', {
           method: 'POST',
-          body: { currentPassword, newPassword },
+          body: payload,
         });
         // DEF-05: Keep CSRF meta tag in sync after session rotation on password change
         if (res && res.csrfToken) {
@@ -679,6 +680,11 @@
           if (meta) meta.setAttribute('content', res.csrfToken);
         }
         accPasswordForm.reset();
+        if (res && res.mode === 'INITIAL_SET') {
+          persistFlashToast('Đã tạo mật khẩu đăng nhập mới thành công.', 'success');
+          window.location.reload();
+          return;
+        }
         if (statusEl) statusEl.textContent = 'Đã đổi mật khẩu thành công (bcryptjs) và thu hồi các phiên khác.';
         showToast('Đã cập nhật mật khẩu mới.', 'success');
       } catch (err) {

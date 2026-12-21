@@ -298,4 +298,40 @@ describe('Suite 27: Password Reset, Google OAuth 2.0 (PKCE/JWKS), GHN/GHTK Shipp
       await rt.shutdown('TEST_DONE');
     }
   });
+
+  it('27.7 Google OAuth user can set initial local password once WITHOUT currentPassword; subsequent changes require currentPassword', async () => {
+    const repo = createMemoryStoreRepository({ seedDefaultAccounts: true });
+    const authService = createAuthService({ repository: repo });
+
+    const gUser = await authService.authenticateOrRegisterGoogleUser({
+      email: 'newgoogle@example.com',
+      emailVerified: true,
+      fullName: 'New Google User',
+    });
+    assert.equal(await authService.needsInitialPassword(gUser.id), true);
+
+    // First-time password setup succeeds WITHOUT currentPassword
+    const setRes = await authService.changePassword(gUser.id, { newPassword: 'MyFirstPassword#2027' });
+    assert.equal(setRes.changed, true);
+    assert.equal(setRes.mode, 'INITIAL_SET');
+    assert.equal(await authService.needsInitialPassword(gUser.id), false);
+
+    // Can now log in using email + password
+    const authed = await authService.authenticate({ email: 'newgoogle@example.com', password: 'MyFirstPassword#2027' });
+    assert.equal(authed.id, gUser.id);
+
+    // Second change WITHOUT currentPassword is now strictly rejected
+    await assert.rejects(
+      () => authService.changePassword(gUser.id, { newPassword: 'SecondPassword#2028' }),
+      (err) => err.statusCode === 400
+    );
+
+    // Second change WITH correct currentPassword succeeds
+    const changeOk = await authService.changePassword(gUser.id, {
+      currentPassword: 'MyFirstPassword#2027',
+      newPassword: 'SecondPassword#2028',
+    });
+    assert.equal(changeOk.changed, true);
+    assert.equal(changeOk.mode, 'CHANGED');
+  });
 });
