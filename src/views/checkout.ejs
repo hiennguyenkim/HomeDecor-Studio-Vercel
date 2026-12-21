@@ -17,11 +17,20 @@
   const _pm = _fv.paymentMethod || 'COD';
 %>
 <div class="grid-2">
-  <form class="card" method="post" action="/checkout">
+  <form class="card" method="post" action="/checkout" data-vn-address-form="1">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="idempotencyKey" value="<%= idempotencyKey %>">
 
-    <h2>Thông tin giao hàng</h2>
+    <div class="section-head compact-head">
+      <h2>Thông tin giao hàng</h2>
+      <div class="vn-addr-saved-actions">
+        <% if (typeof savedAddress !== 'undefined' && savedAddress) { %>
+          <button type="button" class="btn btn-secondary btn-xs" data-apply-saved-address="<%= JSON.stringify(savedAddress) %>">Dùng địa chỉ đã lưu</button>
+        <% } else if (typeof lastOrderAddress !== 'undefined' && lastOrderAddress) { %>
+          <button type="button" class="btn btn-secondary btn-xs" data-apply-saved-address="<%= JSON.stringify(lastOrderAddress) %>">Dùng địa chỉ đơn gần nhất</button>
+        <% } %>
+      </div>
+    </div>
     <div class="field">
       <label for="recipientName">Họ tên người nhận</label>
       <input id="recipientName" class="input" type="text" name="recipientName" required autocomplete="name" value="<%= _fv.recipientName !== undefined ? _fv.recipientName : (currentUser ? currentUser.fullName : '') %>">
@@ -31,13 +40,38 @@
       <input id="phone" class="input" type="tel" name="phone" required autocomplete="tel" value="<%= _fv.phone !== undefined ? _fv.phone : (currentUser && currentUser.phone ? currentUser.phone : '') %>" placeholder="09xxxxxxxx">
     </div>
     <div class="field">
-      <label for="address">Địa chỉ nhận hàng chi tiết</label>
-      <input id="address" class="input" type="text" name="address" required autocomplete="street-address" value="<%= _fv.address || '' %>" placeholder="Số nhà, đường, phường/xã, quận/huyện">
+      <div class="vn-addr-quick-chips" role="group" aria-label="Chọn nhanh tỉnh hoặc thành phố">
+        <span class="muted"><small>Chọn nhanh:</small></span>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="TP. Hồ Chí Minh">TP.HCM</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Hà Nội">Hà Nội</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Đà Nẵng">Đà Nẵng</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Bình Dương">Bình Dương</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Đồng Nai">Đồng Nai</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Cần Thơ">Cần Thơ</button>
+      </div>
     </div>
     <div class="field">
       <label for="province">Tỉnh / Thành phố</label>
-      <input id="province" class="input" type="text" name="province" required autocomplete="address-level1" value="<%= _fv.province || '' %>" placeholder="TP. Hồ Chí Minh">
+      <input id="province" class="input" type="text" name="province" list="chk-vn-provinces" required autocomplete="address-level1" value="<%= _fv.province || '' %>" placeholder="Gõ để chọn (vd: TP. Hồ Chí Minh)" data-vn-province="1">
+      <datalist id="chk-vn-provinces"></datalist>
       <small id="checkout-shipping-zone-note" class="muted">Nội thành TP.HCM / Hà Nội miễn phí giao lắp; tỉnh lân cận 150.000 ₫; toàn quốc 250.000 ₫.</small>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="district">Quận / Huyện</label>
+        <input id="district" class="input" type="text" name="district" list="chk-vn-districts" autocomplete="address-level2" value="<%= _fv.district || '' %>" placeholder="Tự gợi ý theo Tỉnh/TP" data-vn-district="1">
+        <datalist id="chk-vn-districts"></datalist>
+      </div>
+      <div class="field">
+        <label for="ward">Phường / Xã</label>
+        <input id="ward" class="input" type="text" name="ward" list="chk-vn-wards" value="<%= _fv.ward || '' %>" placeholder="Tự gợi ý theo Quận/Huyện" data-vn-ward="1">
+        <datalist id="chk-vn-wards"></datalist>
+      </div>
+    </div>
+    <div class="field">
+      <label for="address">Số nhà, tên đường</label>
+      <input id="address" class="input" type="text" name="address" required autocomplete="street-address" value="<%= _fv.street || _fv.address || '' %>" placeholder="VD: 123 Đường Lê Lợi" data-vn-street="1">
+      <small class="muted vn-addr-preview" data-vn-preview="1"></small>
     </div>
 
     <div class="field">
@@ -100,4 +134,4 @@
   </aside>
 </div>
 
-<%- include('partials/footer') %>
+<%- include('partials/footer', { loadAddressScript: true }) %>

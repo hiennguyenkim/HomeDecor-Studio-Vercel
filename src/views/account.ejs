@@ -66,6 +66,53 @@
 </section>
 
 <section class="section card">
+  <h2>Địa chỉ giao hàng mặc định</h2>
+  <p class="muted">Lưu sẵn để tự động điền khi đặt hàng và gợi ý phí vận chuyển nhanh hơn (không bắt buộc).</p>
+  <% const _addr = (typeof defaultAddress !== 'undefined' && defaultAddress) ? defaultAddress : {}; %>
+  <form id="account-address-form" class="form-grid" data-vn-address-form="1">
+    <div class="field field-full">
+      <div class="vn-addr-quick-chips" role="group" aria-label="Chọn nhanh tỉnh hoặc thành phố">
+        <span class="muted"><small>Chọn nhanh:</small></span>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="TP. Hồ Chí Minh">TP.HCM</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Hà Nội">Hà Nội</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Đà Nẵng">Đà Nẵng</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Bình Dương">Bình Dương</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Đồng Nai">Đồng Nai</button>
+        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Cần Thơ">Cần Thơ</button>
+      </div>
+    </div>
+    <div class="field">
+      <label for="acc-province">Tỉnh / Thành phố</label>
+      <input id="acc-province" class="input" type="text" name="province" list="acc-vn-provinces" required value="<%= _addr.province || '' %>" placeholder="Gõ để chọn (vd: TP. Hồ Chí Minh)" data-vn-province="1">
+      <datalist id="acc-vn-provinces"></datalist>
+    </div>
+    <div class="field">
+      <label for="acc-district">Quận / Huyện</label>
+      <input id="acc-district" class="input" type="text" name="district" list="acc-vn-districts" value="<%= _addr.district || '' %>" placeholder="Tự gợi ý theo Tỉnh/TP" data-vn-district="1">
+      <datalist id="acc-vn-districts"></datalist>
+    </div>
+    <div class="field">
+      <label for="acc-ward">Phường / Xã</label>
+      <input id="acc-ward" class="input" type="text" name="ward" list="acc-vn-wards" value="<%= _addr.ward || '' %>" placeholder="Tự gợi ý theo Quận/Huyện" data-vn-ward="1">
+      <datalist id="acc-vn-wards"></datalist>
+    </div>
+    <div class="field">
+      <label for="acc-street">Số nhà, tên đường</label>
+      <input id="acc-street" class="input" type="text" name="street" required minlength="3" maxlength="200" value="<%= _addr.street || '' %>" placeholder="VD: 123 Đường Lê Lợi" data-vn-street="1">
+    </div>
+    <div class="field field-full">
+      <label for="acc-addr-note">Ghi chú giao hàng (tùy chọn)</label>
+      <input id="acc-addr-note" class="input" type="text" name="note" maxlength="200" value="<%= _addr.note || '' %>" placeholder="VD: Giao giờ hành chính, tòa B tầng 12 có thang máy">
+    </div>
+    <div class="field field-full">
+      <p class="muted vn-addr-preview" data-vn-preview="1"></p>
+      <button type="submit" class="btn btn-primary">Lưu địa chỉ mặc định</button>
+    </div>
+  </form>
+  <div id="account-address-status" class="muted"></div>
+</section>
+
+<section class="section card">
   <h2>Thông báo Quyền riêng tư &amp; Dữ liệu cá nhân</h2>
   <p class="muted">
     Thời điểm xác nhận Thông báo bảo vệ dữ liệu cá nhân: <span class="mono"><%= profile.privacyNoticeAcknowledgedAt || 'Chưa ghi nhận' %></span>.
@@ -73,4 +120,4 @@
   </p>
 </section>
 
-<%- include('partials/footer') %>
+<%- include('partials/footer', { loadAddressScript: true }) %>

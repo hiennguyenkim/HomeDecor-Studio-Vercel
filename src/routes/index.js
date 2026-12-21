@@ -122,6 +122,8 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/auth/logout', apiController.logout);
   router.get('/api/v1/auth/me', apiController.getMe);
   router.patch('/api/v1/auth/profile', requireAuth, apiController.updateProfile);
+  router.get('/api/v1/auth/address', requireAuth, apiController.getDefaultAddress);
+  router.put('/api/v1/auth/address', requireAuth, apiController.saveDefaultAddress);
   router.post('/api/v1/auth/password', requireAuth, apiController.changePassword);
   router.post('/api/v1/auth/forgot-password', authRateLimit, apiController.forgotPassword);
   router.post('/api/v1/auth/reset-password', authRateLimit, apiController.resetPassword);

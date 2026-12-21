@@ -661,6 +661,33 @@
     });
   }
 
+  const accAddressForm = document.getElementById('account-address-form');
+  if (accAddressForm) {
+    accAddressForm.addEventListener('submit', async function onAddressSubmit(ev) {
+      ev.preventDefault();
+      const statusEl = document.getElementById('account-address-status');
+      const payload = {
+        province: accAddressForm.querySelector('input[name="province"]').value.trim(),
+        district: accAddressForm.querySelector('input[name="district"]').value.trim(),
+        ward: accAddressForm.querySelector('input[name="ward"]').value.trim(),
+        street: accAddressForm.querySelector('input[name="street"]').value.trim(),
+        note: accAddressForm.querySelector('input[name="note"]').value.trim(),
+      };
+      try {
+        const res = await apiRequest('/api/v1/auth/address', {
+          method: 'PUT',
+          body: payload,
+        });
+        if (statusEl && res && res.defaultAddress) {
+          statusEl.textContent = 'Đã lưu địa chỉ mặc định: ' + res.defaultAddress.fullAddress;
+        }
+        showToast('Đã lưu địa chỉ giao hàng mặc định.', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+  }
+
   const accPasswordForm = document.getElementById('account-password-form');
   if (accPasswordForm) {
     accPasswordForm.addEventListener('submit', async function onPasswordSubmit(ev) {

@@ -62,6 +62,9 @@
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
   <script src="/js/app.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
   <script src="/js/fusion.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
+  <% if (typeof loadAddressScript !== 'undefined' && loadAddressScript) { %>
+    <script src="/js/vnAddressData.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
+  <% } %>
   <% if (typeof loadStudioScript !== 'undefined' && loadStudioScript) { %>
     <script src="/vendor/fabric.min.js"></script>
     <script src="/js/studio.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>

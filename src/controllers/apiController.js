@@ -91,6 +91,28 @@ function createApiController({
       }
     },
 
+    async getDefaultAddress(req, res, next) {
+      try {
+        const address = authService && typeof authService.getDefaultAddress === 'function'
+          ? await authService.getDefaultAddress(req.user.id)
+          : null;
+        return res.status(200).json({ defaultAddress: address });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async saveDefaultAddress(req, res, next) {
+      try {
+        const address = await authService.saveDefaultAddress(req.user.id, req.body, {
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ defaultAddress: address });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
     async changePassword(req, res, next) {
       try {
         const result = await authService.changePassword(req.user.id, req.body, {

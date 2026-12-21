@@ -348,10 +348,27 @@ function createWebController({
 
     async renderCheckout(req, res, next) {
       try {
-        const cart = await cartService.buildCartSummary(req.user.id);
+        const [cart, savedAddress, userOrders] = await Promise.all([
+          cartService.buildCartSummary(req.user.id),
+          authService && typeof authService.getDefaultAddress === 'function'
+            ? authService.getDefaultAddress(req.user.id)
+            : Promise.resolve(null),
+          checkoutAndOrderService.listUserOrders(req.user.id),
+        ]);
         if (cart.items.length === 0) {
           return res.redirect('/cart');
         }
+        const latestOrder = Array.isArray(userOrders) && userOrders[0] ? userOrders[0].order : null;
+        const lastOrderAddress = latestOrder && latestOrder.shippingAddress && latestOrder.shippingProvince
+          ? {
+              province: latestOrder.shippingProvince,
+              district: '',
+              ward: '',
+              street: latestOrder.shippingAddress,
+              fullLine: latestOrder.shippingAddress,
+            }
+          : null;
+        const prefillAddr = savedAddress || lastOrderAddress;
         const rawCoupon = typeof req.query.coupon === 'string' ? req.query.coupon.trim().toUpperCase() : '';
         const prefillCoupon = /^[A-Z0-9_-]{3,32}$/.test(rawCoupon) ? rawCoupon : '';
         return res.status(200).render('checkout', {
@@ -367,11 +384,16 @@ function createWebController({
           idempotencyKey: `chk-${crypto.randomUUID()}`,
           payosMode: config.payments.payosMode,
           bankTransferQrEnabled: Boolean(config.features && config.features.bankTransferQr),
+          savedAddress,
+          lastOrderAddress,
           formValues: {
             recipientName: req.user ? req.user.fullName : '',
             phone: req.user && req.user.phone ? req.user.phone : '',
-            address: '',
-            province: '',
+            province: prefillAddr ? prefillAddr.province : '',
+            district: prefillAddr ? (prefillAddr.district || '') : '',
+            ward: prefillAddr ? (prefillAddr.ward || '') : '',
+            street: prefillAddr ? (prefillAddr.street || '') : '',
+            address: prefillAddr ? (prefillAddr.fullLine || prefillAddr.street || '') : '',
             paymentMethod: 'COD',
             couponCode: prefillCoupon,
           },
@@ -383,8 +405,26 @@ function createWebController({
     },
 
     async handleWebCheckout(req, res, next) {
+      const baseStreet =
+        typeof req.body.street === 'string' && req.body.street.trim()
+          ? req.body.street.trim()
+          : typeof req.body.address === 'string'
+            ? req.body.address.trim()
+            : '';
+      const wardVal = typeof req.body.ward === 'string' ? req.body.ward.trim() : '';
+      const districtVal = typeof req.body.district === 'string' ? req.body.district.trim() : '';
+      const lowerBase = baseStreet.toLowerCase();
+      const extraParts = [
+        wardVal && !lowerBase.includes(wardVal.toLowerCase()) ? wardVal : '',
+        districtVal && !lowerBase.includes(districtVal.toLowerCase()) ? districtVal : '',
+      ].filter(Boolean);
+      const effectiveAddress = [baseStreet, ...extraParts].filter(Boolean).join(', ');
+      const checkoutBody = {
+        ...req.body,
+        address: effectiveAddress,
+      };
       try {
-        const result = await checkoutAndOrderService.checkout(req.user.id, req.body, {
+        const result = await checkoutAndOrderService.checkout(req.user.id, checkoutBody, {
           idempotencyKey: req.body.idempotencyKey || '',
           correlationId: req.correlationId,
         });
@@ -405,11 +445,16 @@ function createWebController({
             idempotencyKey: `chk-${crypto.randomUUID()}`,
             payosMode: config.payments.payosMode,
             bankTransferQrEnabled: Boolean(config.features && config.features.bankTransferQr),
+            savedAddress: null,
+            lastOrderAddress: null,
             formValues: {
               recipientName: typeof req.body.recipientName === 'string' ? req.body.recipientName : '',
               phone: typeof req.body.phone === 'string' ? req.body.phone : '',
-              address: typeof req.body.address === 'string' ? req.body.address : '',
               province: typeof req.body.province === 'string' ? req.body.province : '',
+              district: typeof req.body.district === 'string' ? req.body.district : '',
+              ward: typeof req.body.ward === 'string' ? req.body.ward : '',
+              street: typeof req.body.street === 'string' ? req.body.street : '',
+              address: effectiveAddress,
               paymentMethod: typeof req.body.paymentMethod === 'string' ? req.body.paymentMethod : 'COD',
               couponCode: typeof req.body.couponCode === 'string' ? req.body.couponCode : '',
             },
@@ -482,12 +527,15 @@ function createWebController({
 
     async renderAccount(req, res, next) {
       try {
-        const [userRecord, cartCount, needsInitialPassword] = await Promise.all([
+        const [userRecord, cartCount, needsInitialPassword, defaultAddress] = await Promise.all([
           repository.findUserById(req.user.id),
           loadCartCount(req),
           authService && typeof authService.needsInitialPassword === 'function'
             ? authService.needsInitialPassword(req.user.id)
             : Promise.resolve(false),
+          authService && typeof authService.getDefaultAddress === 'function'
+            ? authService.getDefaultAddress(req.user.id)
+            : Promise.resolve(null),
         ]);
         const profile = userRecord
           ? {
@@ -507,6 +555,7 @@ function createWebController({
             canonicalPath: '/account',
           }),
           profile,
+          defaultAddress,
           needsInitialPassword: Boolean(needsInitialPassword),
           cartCount,
         });

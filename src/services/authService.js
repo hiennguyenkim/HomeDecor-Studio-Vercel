@@ -49,9 +49,18 @@ const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
 const RESET_ISSUED_ACTION = 'PASSWORD_RESET_TOKEN_ISSUED';
 const RESET_USED_ACTION = 'PASSWORD_RESET_TOKEN_USED';
 const OAUTH_PASSWORD_SET_ACTION = 'PASSWORD_SET_FOR_OAUTH_USER';
+const SAVED_ADDRESS_ACTION = 'USER_DEFAULT_ADDRESS_UPDATED';
 
 const initialPasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
+});
+
+const savedAddressSchema = z.object({
+  province: z.string().trim().min(2).max(100),
+  district: z.string().trim().max(100).optional().default(''),
+  ward: z.string().trim().max(100).optional().default(''),
+  street: z.string().trim().min(3).max(200),
+  note: z.string().trim().max(200).optional().default(''),
 });
 
 function hashPasswordResetToken(rawToken) {
@@ -358,8 +367,70 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
   /**
    * Law 91/2025/QH15 Data Subject Access Request (DSAR) export — strictly excludes secrets/hashes/session tokens.
    */
+  async function getDefaultAddress(userId) {
+    if (!userId || typeof repository.listAuditLogsFiltered !== 'function') return null;
+    const rows = await repository.listAuditLogsFiltered({
+      action: SAVED_ADDRESS_ACTION,
+      entityType: 'USER',
+      entityId: userId,
+      limit: 1,
+    });
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const meta = (rows[0] && rows[0].metadata) || {};
+    if (!meta.province || !meta.street) return null;
+    const fullLine = [meta.street, meta.ward, meta.district].filter(Boolean).join(', ');
+    return {
+      province: String(meta.province),
+      district: String(meta.district || ''),
+      ward: String(meta.ward || ''),
+      street: String(meta.street),
+      fullLine,
+      fullAddress: [fullLine, String(meta.province)].filter(Boolean).join(', '),
+      note: String(meta.note || ''),
+      updatedAt: rows[0].createdAt || null,
+    };
+  }
+
+  async function saveDefaultAddress(userId, input, { correlationId = null } = {}) {
+    const parsed = savedAddressSchema.safeParse(input);
+    if (!parsed.success) {
+      throw new AppError('Invalid default delivery address', {
+        statusCode: 400,
+        code: 'INVALID_ADDRESS_INPUT',
+        publicMessage: 'Vui lòng nhập Tỉnh/Thành phố và Số nhà/Tên đường hợp lệ (tối thiểu 3 ký tự).',
+      });
+    }
+    const user = await repository.findUserById(userId);
+    if (!user) {
+      throw new AppError('User not found', { statusCode: 404, code: 'USER_NOT_FOUND', publicMessage: 'Không tìm thấy tài khoản.' });
+    }
+    const fullLine = [parsed.data.street, parsed.data.ward, parsed.data.district].filter(Boolean).join(', ');
+    const record = {
+      province: parsed.data.province,
+      district: parsed.data.district,
+      ward: parsed.data.ward,
+      street: parsed.data.street,
+      note: parsed.data.note,
+    };
+    await repository.appendAuditLog({
+      actorUserId: userId,
+      actorRole: user.role,
+      action: SAVED_ADDRESS_ACTION,
+      entityType: 'USER',
+      entityId: userId,
+      correlationId,
+      metadata: record,
+    });
+    return {
+      ...record,
+      fullLine,
+      fullAddress: [fullLine, record.province].filter(Boolean).join(', '),
+      updatedAt: formatUtcPlus7Iso(new Date()),
+    };
+  }
+
   async function exportPersonalData(userId, { correlationId = null } = {}) {
-    const [user, consentLogs, orders, roomDrafts, uploadedRooms] = await Promise.all([
+    const [user, consentLogs, orders, roomDrafts, uploadedRooms, defaultAddress] = await Promise.all([
       repository.findUserById(userId),
       repository.listConsentLogsByUser(userId),
       repository.listOrdersByUser(userId),
@@ -367,6 +438,7 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
       typeof repository.listUploadedRoomsByUser === 'function'
         ? repository.listUploadedRoomsByUser(userId)
         : Promise.resolve([]),
+      getDefaultAddress(userId),
     ]);
     if (!user) {
       throw new AppError('User not found', { statusCode: 404, code: 'USER_NOT_FOUND', publicMessage: 'Không tìm thấy tài khoản.' });
@@ -386,6 +458,7 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
       exportedAt: formatUtcPlus7Iso(new Date()),
       legalFrameworkRef: 'LAW-91-2025-QH15 (Formal Legal Signoff Pending)',
       profile: toPublicUser(user),
+      defaultAddress,
       consentHistory: consentLogs,
       ordersSummary: orders.map((b) => ({
         orderCode: b.order.orderCode,
@@ -733,6 +806,8 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     requestPasswordReset,
     resetPasswordWithToken,
     authenticateOrRegisterGoogleUser,
+    getDefaultAddress,
+    saveDefaultAddress,
     exportPersonalData,
     withdrawPrivacyConsent,
   });
