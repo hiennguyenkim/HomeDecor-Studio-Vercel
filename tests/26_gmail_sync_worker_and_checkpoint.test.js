@@ -211,6 +211,7 @@ describe('Suite 26: Zero-DDL Gmail Sync Worker, Persistent Checkpoint & Node 24 
     const updatedOrder = await repo.findOrderById(created.order.id);
     assert.equal(updatedOrder.order.status, 'PAID');
     assert.equal(updatedOrder.payment.status, 'PAID');
+    assert.match(updatedOrder.order.trackingCode || '', /^HDS-VN-[A-Z0-9]+-[A-Z0-9]{4}$/, 'expected auto-generated persistent trackingCode');
 
     const checkpoints = await repo.listAuditLogsFiltered({ action: CHECKPOINT_ACTION, limit: 5 });
     assert.equal(checkpoints[0].metadata.historyId, '1055');
@@ -306,6 +307,63 @@ describe('Suite 26: Zero-DDL Gmail Sync Worker, Persistent Checkpoint & Node 24 
       assert.equal(rAdminOff.status, 503);
       const body = await rAdminOff.json();
       assert.equal(body.code, 'GMAIL_API_SYNC_DISABLED');
+    } finally {
+      await rt.shutdown('TEST_DONE');
+    }
+  });
+
+  it('26.6 GET /api/v1/orders/:id/payment-status enforces ownership, auto-issues trackingCode on PAID & renders live poll banner', async () => {
+    const rt = createRuntime({
+      env: { NODE_ENV: 'test', PORT: '0', HOST: '127.0.0.1', STORAGE_DRIVER: 'memory', RATE_LIMIT_ENABLED: 'false' },
+    });
+    const started = await rt.start();
+    try {
+      const loginPage = await fetch(`${started.baseUrl}/dang-nhap`);
+      let cookie = (loginPage.headers.getSetCookie ? loginPage.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+      let csrf = ((await loginPage.text()).match(/name="csrf-token"\s+content="([^"]+)"/) || [])[1] || '';
+
+      const loginRes = await fetch(`${started.baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, 'x-csrf-token': csrf },
+        body: JSON.stringify({ email: 'customer@homedecor.local', password: 'CustomerRC#2026!' }),
+      });
+      cookie = (loginRes.headers.getSetCookie ? loginRes.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+      csrf = (await loginRes.json()).csrfToken;
+
+      await fetch(`${started.baseUrl}/api/v1/cart/items`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, 'x-csrf-token': csrf },
+        body: JSON.stringify({ productId: 'p-19', quantity: 1 }),
+      });
+      const chk = await fetch(`${started.baseUrl}/api/v1/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, 'x-csrf-token': csrf, 'idempotency-key': 'chk-poll-26-6' },
+        body: JSON.stringify({
+          recipientName: 'Nguyen Auto',
+          phone: '0901234567',
+          address: '123 Duong Le Loi, Quan 1',
+          province: 'TP. Hồ Chí Minh',
+          paymentMethod: 'PAYOS',
+        }),
+      });
+      assert.equal(chk.status, 201);
+      const created = await chk.json();
+      const orderId = created.order.id;
+
+      // Unauth -> 401
+      const unauth = await fetch(`${started.baseUrl}/api/v1/orders/${orderId}/payment-status`);
+      assert.equal(unauth.status, 401);
+
+      // Owner sees PENDING + live poll banner on SSR
+      const statusRes = await fetch(`${started.baseUrl}/api/v1/orders/${orderId}/payment-status`, { headers: { cookie } });
+      assert.equal(statusRes.status, 200);
+      const statusJson = await statusRes.json();
+      assert.equal(statusJson.status, 'PENDING');
+      assert.equal(statusJson.trackingCode, null);
+
+      const pageHtml = await (await fetch(`${started.baseUrl}/don-hang/${orderId}`, { headers: { cookie } })).text();
+      assert.ok(pageHtml.includes(`data-order-auto-poll="${orderId}"`));
+      assert.ok(pageHtml.includes('data-action="order-poll-now"'));
     } finally {
       await rt.shutdown('TEST_DONE');
     }

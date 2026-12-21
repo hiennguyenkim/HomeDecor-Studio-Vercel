@@ -1653,7 +1653,7 @@ function createMysqlStoreRepository({
         return Array.isArray(rows) && rows[0] ? mapOrderRow(rows[0]) : null;
       },
 
-      async applyBankTransferPayment({ orderId, paymentId, bankTransactionId, reconciliationSource, occurredAtIso }) {
+      async applyBankTransferPayment({ orderId, paymentId, bankTransactionId, reconciliationSource, occurredAtIso, trackingCode = null }) {
         const cleanTx = String(bankTransactionId || '').trim().toUpperCase();
         // Update `payments` FIRST (holds UNIQUE transaction_id index) so a duplicate tx error
         // NEVER leaves `orders.status='PAID'` paired with `payments.status='PENDING'`.
@@ -1685,8 +1685,8 @@ function createMysqlStoreRepository({
           throw err;
         }
         const orderRes = await exec(
-          "UPDATE orders SET status = 'PAID', reconciliation_status = 'AUTO_MATCHED', updated_at = NOW(3) WHERE id = ? AND status = 'PENDING'",
-          [orderId]
+          "UPDATE orders SET status = 'PAID', reconciliation_status = 'AUTO_MATCHED', tracking_code = COALESCE(NULLIF(tracking_code, ''), ?), updated_at = NOW(3) WHERE id = ? AND status = 'PENDING'",
+          [trackingCode ? String(trackingCode).trim().slice(0, 80) : null, orderId]
         );
         if (Number((orderRes && orderRes.affectedRows) || 0) !== 1) {
           const conflict = new Error('Order is no longer PENDING for bank transfer settlement');

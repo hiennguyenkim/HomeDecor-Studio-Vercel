@@ -166,6 +166,7 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/checkout', requireAuth, checkoutUploadRateLimit, apiController.checkout);
   router.get('/api/v1/orders', requireAuth, apiController.listOrders);
   router.get('/api/v1/orders/:id', requireAuth, apiController.getOrder);
+  router.get('/api/v1/orders/:id/payment-status', requireAuth, apiController.getOrderPaymentStatus);
   router.post('/api/v1/orders/:id/cancel', requireAuth, apiController.cancelMyOrder);
 
   // PayOS Webhook (Official v2 `data` envelope & Simulated Sandbox, HMAC-SHA256 verified, CSRF-exempt)

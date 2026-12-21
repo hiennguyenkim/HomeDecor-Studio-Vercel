@@ -11,7 +11,7 @@ const {
 const { createBankTransferPaymentIntent } = require('../domain/vietQrAndBankRef');
 const { parseAndVerifyBankWebhook } = require('../infra/bankWebhookAdapter');
 const { parseGmailBankNotification } = require('../infra/gmailReconciliationAdapter');
-const { createUnifiedPaymentVerificationEngine } = require('./unifiedPaymentVerificationEngine');
+const { createUnifiedPaymentVerificationEngine, generateAutoTrackingCode } = require('./unifiedPaymentVerificationEngine');
 const { ORDER_STATUSES, PAYMENT_METHODS, evaluateOrderTransition } = require('../domain/orderStateMachine');
 const { INVENTORY_LOG_REASONS, evaluateInventoryRestoreDecision } = require('../domain/inventoryDecision');
 const { formatUtcPlus7Iso } = require('../config/timezone');
@@ -462,9 +462,11 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
       }
 
       const nowIso = formatUtcPlus7Iso(new Date());
+      const autoTracking = order.trackingCode || generateAutoTrackingCode(order.orderCode);
       await tx.updateOrder(order.id, {
         status: ORDER_STATUSES.PAID,
         reconciliationStatus: 'RESOLVED',
+        trackingCode: autoTracking,
       });
       try {
         await tx.updatePaymentByOrderId(order.id, {
@@ -736,9 +738,11 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
           paymentMethod: PAYMENT_METHODS.PAYOS,
         });
 
+        const autoTracking = order.trackingCode || generateAutoTrackingCode(order.orderCode);
         await tx.updateOrder(order.id, {
           status: ORDER_STATUSES.PAID,
           reconciliationStatus: 'AUTO_MATCHED',
+          trackingCode: autoTracking,
         });
         await tx.updatePaymentByOrderId(order.id, {
           status: 'PAID',
@@ -1120,9 +1124,11 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
         });
       }
 
+      const autoTracking = order.trackingCode || generateAutoTrackingCode(order.orderCode);
       await tx.updateOrder(order.id, {
         status: ORDER_STATUSES.PAID,
         reconciliationStatus: 'AUTO_MATCHED',
+        trackingCode: autoTracking,
       });
       await tx.updatePaymentByOrderId(order.id, {
         status: 'PAID',

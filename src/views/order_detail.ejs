@@ -154,6 +154,13 @@
           <% } %>
         </div>
       <% } %>
+      <% if (st === 'PENDING' && (bundle.order.paymentMethod === 'BANK_TRANSFER_QR' || bundle.order.paymentMethod === 'PAYOS')) { %>
+        <div class="live-poll-banner no-print" data-order-auto-poll="<%= bundle.order.id %>" data-initial-status="<%= st %>">
+          <span class="live-poll-dot" aria-hidden="true"></span>
+          <span data-order-poll-text="1">Đang tự động kiểm tra trạng thái thanh toán mỗi 12 giây — trang sẽ tự cập nhật &amp; cấp mã vận đơn ngay khi nhận tiền.</span>
+          <button type="button" class="btn btn-secondary btn-xs nowrap" data-action="order-poll-now">Kiểm tra ngay</button>
+        </div>
+      <% } %>
     <% } %>
 
     <div class="card-meta-row"><span>Tạm tính</span><strong class="price-nowrap"><%= bundle.order.subtotalFormatted %></strong></div>

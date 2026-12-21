@@ -530,4 +530,64 @@
       syncBtn.disabled = false;
     }
   });
+
+  // 18. Automatic order payment-status polling & auto-reload on /don-hang/:id
+  var pollBanner = document.querySelector('[data-order-auto-poll]');
+  if (pollBanner) {
+    var pollOrderId = pollBanner.getAttribute('data-order-auto-poll');
+    var initialStatus = pollBanner.getAttribute('data-initial-status') || 'PENDING';
+    var pollTextEl = pollBanner.querySelector('[data-order-poll-text]');
+    var pollNowBtn = pollBanner.querySelector('[data-action="order-poll-now"]');
+    var pollTimer = null;
+    var pollInFlight = false;
+    var pollStopped = false;
+
+    function checkOrderStatusOnce(manual) {
+      if (pollStopped || pollInFlight || !pollOrderId) return;
+      if (!manual && document.hidden) return;
+      pollInFlight = true;
+      if (pollNowBtn) pollNowBtn.disabled = true;
+      if (manual && pollTextEl) {
+        pollTextEl.textContent = 'Đang kiểm tra biến động thanh toán...';
+      }
+      fetch('/api/v1/orders/' + encodeURIComponent(pollOrderId) + '/payment-status', {
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.status) return;
+          if (data.status !== initialStatus) {
+            pollStopped = true;
+            if (pollTimer) window.clearInterval(pollTimer);
+            var msg = data.status === 'PAID'
+              ? 'Đã xác nhận thanh toán' + (data.trackingCode ? ' · Mã vận đơn: ' + data.trackingCode : '') + '! Đang tải lại đơn hàng...'
+              : 'Trạng thái đơn đã cập nhật: ' + data.status + '. Đang tải lại...';
+            try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: msg })); } catch (_) {}
+            if (pollTextEl) pollTextEl.textContent = msg;
+            showToast(msg, 3500);
+            window.setTimeout(function () { window.location.reload(); }, 600);
+          } else if (pollTextEl) {
+            var timeStr = new Date().toLocaleTimeString('vi-VN', { hour12: false });
+            pollTextEl.textContent = 'Chưa thấy giao dịch mới (kiểm tra lúc ' + timeStr + '). Tự động kiểm tra lại sau 12 giây...';
+          }
+        })
+        .catch(function () {
+          if (pollTextEl && manual) {
+            pollTextEl.textContent = 'Tạm thời chưa kết nối được — sẽ tự thử lại sau 12 giây.';
+          }
+        })
+        .finally(function () {
+          pollInFlight = false;
+          if (pollNowBtn) pollNowBtn.disabled = false;
+        });
+    }
+
+    if (pollNowBtn) {
+      pollNowBtn.addEventListener('click', function () { checkOrderStatusOnce(true); });
+    }
+    // Check quickly after 5s, then every 12s while tab is visible
+    window.setTimeout(function () { checkOrderStatusOnce(false); }, 5000);
+    pollTimer = window.setInterval(function () { checkOrderStatusOnce(false); }, 12000);
+  }
 })();

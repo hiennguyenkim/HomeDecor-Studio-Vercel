@@ -1,6 +1,14 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const { hashRecipientAccount } = require('../domain/vietQrAndBankRef');
+
+function generateAutoTrackingCode(orderCode) {
+  const clean = String(orderCode || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  const suffix = clean.slice(-6) || crypto.randomBytes(3).toString('hex').toUpperCase();
+  const rnd = crypto.randomBytes(2).toString('hex').toUpperCase();
+  return `HDS-VN-${suffix}-${rnd}`;
+}
 
 const RECONCILIATION_OUTCOMES = Object.freeze({
   APPLIED: 'APPLIED',
@@ -151,14 +159,16 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
         return recordAndReturn(RECONCILIATION_OUTCOMES.PAYMENT_EXPIRED, { orderId: order.id });
       }
 
-      // Atomic settlement inside the same DB transaction
+      // Atomic settlement inside the same DB transaction (auto-issues persistent trackingCode if absent)
       const reconciliationSource = event.source === 'GMAIL_API' ? 'GMAIL_API' : 'BANK_WEBHOOK';
+      const trackingCode = order.trackingCode || generateAutoTrackingCode(order.orderCode);
       await tx.applyBankTransferPayment({
         orderId: order.id,
         paymentId: payment.id,
         bankTransactionId: event.bankTransactionId,
         reconciliationSource,
         occurredAtIso: event.occurredAtIso,
+        trackingCode,
       });
       await tx.appendAuditEvent({
         action: 'BANK_TRANSFER_QR_VERIFIED_PAID',
@@ -172,6 +182,7 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
           amountVnd: String(event.amountVnd),
           sourceEventId: event.sourceEventId,
           reconciliationSource,
+          trackingCode,
         },
       });
       await tx.enqueueOutboxEvent({
@@ -183,6 +194,7 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
           bankTransactionId: event.bankTransactionId,
           reconciliationSource,
           amountVnd: String(event.amountVnd),
+          trackingCode,
         },
       });
 
@@ -191,6 +203,7 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
           correlationId,
           orderId: order.id,
           reconciliationSource,
+          trackingCode,
         });
       }
 
@@ -199,6 +212,7 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
         newStatus: 'PAID',
         bankTransactionId: event.bankTransactionId,
         reconciliationSource,
+        trackingCode,
       });
     });
   }
@@ -211,5 +225,6 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
 
 module.exports = Object.freeze({
   RECONCILIATION_OUTCOMES,
+  generateAutoTrackingCode,
   createUnifiedPaymentVerificationEngine,
 });

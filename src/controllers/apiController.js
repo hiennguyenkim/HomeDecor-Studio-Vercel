@@ -8,6 +8,8 @@ const { validateGmailPubSubPush } = require('../infra/gmailReconciliationAdapter
 const { verifyGooglePubSubOidcJwt, createGoogleJwksCache } = require('../infra/gmailOidcAndApiClient');
 
 const defaultGoogleJwksCache = createGoogleJwksCache();
+let lastAutoGmailSyncMs = 0;
+const AUTO_GMAIL_SYNC_COOLDOWN_MS = 12_000;
 
 function hashGuestToken(sessionId) {
   if (!sessionId) return null;
@@ -1149,6 +1151,42 @@ function createApiController({
         }
         const syncResult = await gmailSyncService.syncOnce({ correlationId: req.correlationId });
         return res.status(200).json({ ok: true, ...syncResult });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async getOrderPaymentStatus(req, res, next) {
+      try {
+        let bundle = await checkoutAndOrderService.getOrderForActor(req.params.id, req.user);
+        let autoCheckedGmail = false;
+        const canAutoPollGmail =
+          bundle.order.status === 'PENDING' &&
+          bundle.order.paymentMethod === 'BANK_TRANSFER_QR' &&
+          gmailSyncService &&
+          gmailSyncService.enabled;
+        if (canAutoPollGmail && Date.now() - lastAutoGmailSyncMs >= AUTO_GMAIL_SYNC_COOLDOWN_MS) {
+          lastAutoGmailSyncMs = Date.now();
+          autoCheckedGmail = true;
+          try {
+            await gmailSyncService.syncOnce({ correlationId: req.correlationId });
+          } catch (_) {
+            // Best-effort auto-check; never break status polling response
+          }
+          bundle = await checkoutAndOrderService.getOrderForActor(req.params.id, req.user);
+        }
+        return res.status(200).json({
+          orderId: bundle.order.id,
+          orderCode: bundle.order.orderCode,
+          status: bundle.order.status,
+          paymentMethod: bundle.order.paymentMethod,
+          paymentStatus: bundle.payment ? bundle.payment.status : null,
+          reconciliationSource: bundle.payment ? bundle.payment.reconciliationSource || 'NONE' : 'NONE',
+          trackingCode: bundle.order.trackingCode || null,
+          paidAt: bundle.payment ? bundle.payment.paidAt || null : null,
+          updatedAt: bundle.order.updatedAt || null,
+          autoCheckedGmail,
+        });
       } catch (err) {
         return next(err);
       }

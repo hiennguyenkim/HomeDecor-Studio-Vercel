@@ -813,7 +813,7 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
         order.updatedAt = formatUtcPlus7Iso(new Date());
         return cloneDeep(order);
       },
-      async applyBankTransferPayment({ orderId, paymentId, bankTransactionId, reconciliationSource, occurredAtIso }) {
+      async applyBankTransferPayment({ orderId, paymentId, bankTransactionId, reconciliationSource, occurredAtIso, trackingCode = null }) {
         const order = targetState.orders.get(orderId);
         const payment = targetState.payments.get(orderId);
         if (!order || !payment || payment.id !== paymentId) {
@@ -838,6 +838,9 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
         const nowIso = occurredAtIso || formatUtcPlus7Iso(new Date());
         order.status = 'PAID';
         order.reconciliationStatus = 'AUTO_MATCHED';
+        if (trackingCode && !order.trackingCode) {
+          order.trackingCode = String(trackingCode).trim().slice(0, 80);
+        }
         order.updatedAt = formatUtcPlus7Iso(new Date());
         payment.status = 'PAID';
         payment.transactionId = cleanTx;

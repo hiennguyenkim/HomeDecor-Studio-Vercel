@@ -1464,6 +1464,30 @@ tr:last-child td { border-bottom: none; }
 .vn-street-opt:hover, .vn-street-opt:focus { background: var(--stone); }
 .vn-street-opt small { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
 .vn-addr-preview { display: block; margin-top: 0.35rem; font-size: 12.5px; line-height: 1.45; }
+.live-poll-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(91, 115, 100, 0.32);
+  background: rgba(91, 115, 100, 0.08);
+  font-size: 12.5px;
+}
+.live-poll-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #2f7d4c;
+  flex-shrink: 0;
+  animation: hds-pulse-dot 1.6s ease-in-out infinite;
+}
+@keyframes hds-pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
 .vn-addr-saved-actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 
 /* Dark Editorial Footer (Fusion style) */
