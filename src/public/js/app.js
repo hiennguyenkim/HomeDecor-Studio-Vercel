@@ -566,30 +566,86 @@
     });
   });
 
-  // Admin order state transition forms (with T7 physicalReturnVerified checkbox)
+  // Admin order state transition forms (smart allowed fields, auto tracking code, T7 physicalReturnVerified)
+  function buildAutoTrackingCode(orderCode) {
+    const suffix = String(orderCode || '').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(-6) || 'ORDER';
+    const rand = Math.floor(0x1000 + Math.random() * 0xefff).toString(16).toUpperCase();
+    return 'HDS-VN-' + suffix + '-' + rand;
+  }
+
   document.querySelectorAll('.admin-transition-form').forEach(function bindTransitionForm(form) {
+    const selectEl = form.querySelector('select[name="toStatus"]');
+    const trackWrap = form.querySelector('[data-field-tracking]');
+    const physWrap = form.querySelector('[data-field-phys-return]');
+    const genBtn = form.querySelector('[data-action="admin-gen-tracking"]');
+    const trackingCodeEl = form.querySelector('input[name="trackingCode"]');
+    const orderCode = form.getAttribute('data-order-code') || '';
+
+    function syncTransitionFields() {
+      const val = selectEl ? selectEl.value : '';
+      if (trackWrap) trackWrap.classList.toggle('hidden', val !== 'SHIPPING');
+      if (physWrap) physWrap.classList.toggle('hidden', val !== 'REFUNDED');
+    }
+
+    if (selectEl) {
+      selectEl.addEventListener('change', syncTransitionFields);
+      syncTransitionFields();
+    }
+    if (genBtn && trackingCodeEl) {
+      genBtn.addEventListener('click', function onGenTracking() {
+        trackingCodeEl.value = buildAutoTrackingCode(orderCode);
+      });
+    }
+
     form.addEventListener('submit', async function onTransitionSubmit(ev) {
       ev.preventDefault();
       const orderId = form.getAttribute('data-order-id');
-      const toStatus = form.querySelector('select[name="toStatus"]').value;
-      const trackingCodeEl = form.querySelector('input[name="trackingCode"]');
+      const toStatus = selectEl ? selectEl.value : '';
       const physReturnEl = form.querySelector('input[name="physicalReturnVerified"]');
+      let trackingVal = trackingCodeEl ? trackingCodeEl.value.trim() : '';
+      if (toStatus === 'SHIPPING' && !trackingVal) {
+        trackingVal = buildAutoTrackingCode(orderCode);
+        if (trackingCodeEl) trackingCodeEl.value = trackingVal;
+      }
       try {
         await apiRequest('/api/v1/admin/orders/' + encodeURIComponent(orderId) + '/transition', {
           method: 'POST',
           body: {
             toStatus,
-            trackingCode: trackingCodeEl ? trackingCodeEl.value.trim() : '',
+            trackingCode: trackingVal,
             physicalReturnVerified: Boolean(physReturnEl && physReturnEl.checked),
           },
         });
-        persistFlashToast('Đã chuyển trạng thái đơn hàng sang ' + toStatus + '.', 'success');
+        persistFlashToast(
+          'Đã chuyển đơn sang ' + toStatus + (trackingVal && toStatus === 'SHIPPING' ? ' · Mã vận đơn: ' + trackingVal : '') + '.',
+          'success'
+        );
         window.location.reload();
       } catch (err) {
         showToast(err.message, 'error');
       }
     });
   });
+
+  // Safe auto-refresh on /admin Orders tab (pauses while editing inputs or opening drawers)
+  const adminPollToggle = document.getElementById('admin-orders-autopoll-toggle');
+  const adminPollBadge = document.getElementById('admin-orders-autopoll-badge');
+  if (adminPollToggle) {
+    let autoRefreshOn = true;
+    adminPollToggle.addEventListener('click', function onToggleAdminPoll() {
+      autoRefreshOn = !autoRefreshOn;
+      adminPollToggle.setAttribute('data-autopoll', autoRefreshOn ? 'on' : 'off');
+      adminPollToggle.textContent = autoRefreshOn ? 'Tạm dừng' : 'Bật lại';
+      if (adminPollBadge) adminPollBadge.textContent = autoRefreshOn ? 'Tự làm mới: 15s' : 'Tự làm mới: Tắt';
+    });
+    window.setInterval(function maybeReloadAdmin() {
+      if (!autoRefreshOn || document.hidden) return;
+      const active = document.activeElement;
+      if (active && /^(INPUT|TEXTAREA|SELECT)$/i.test(active.tagName)) return;
+      if (document.querySelector('details[open]')) return;
+      window.location.reload();
+    }, 15000);
+  }
 
   // DEF-08: Keep CSV export link synchronized whenever reconciliation date filters change
   function syncReconciliationCsvHref() {

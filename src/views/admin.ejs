@@ -63,7 +63,13 @@
 </section>
 
 <section id="admin-tab-orders" class="section" data-tab-panel="admin">
-  <h2>Quản lý Đơn hàng &amp; Trạng thái (T1..T8)</h2>
+  <div class="section-head compact-head">
+    <h2>Quản lý Đơn hàng &amp; Trạng thái</h2>
+    <div class="header-actions">
+      <span class="badge badge-sage nowrap" id="admin-orders-autopoll-badge">Tự làm mới: 15s</span>
+      <button type="button" class="btn btn-secondary btn-xs nowrap" id="admin-orders-autopoll-toggle" data-autopoll="on">Tạm dừng</button>
+    </div>
+  </div>
   <% if (dashboard.orders.length === 0) { %>
     <div class="alert alert-info">Chưa có đơn hàng nào trong hệ thống.</div>
   <% } else { %>
@@ -79,34 +85,55 @@
           </tr>
         </thead>
         <tbody>
-          <% dashboard.orders.forEach(function(b) { %>
+          <% dashboard.orders.forEach(function(b) {
+            const ordSt = b.order.status;
+            const ordPm = b.order.paymentMethod;
+            const allowedNext = [];
+            if (ordSt === 'PENDING') {
+              if (ordPm === 'COD') allowedNext.push({ v: 'SHIPPING', l: 'Đang giao hàng (SHIPPING)' });
+              allowedNext.push({ v: 'CANCELLED', l: 'Hủy đơn (CANCELLED)' });
+            } else if (ordSt === 'PAID') {
+              allowedNext.push({ v: 'SHIPPING', l: 'Đang giao hàng (SHIPPING)' });
+              allowedNext.push({ v: 'REFUNDED', l: 'Hoàn tiền (REFUNDED)' });
+            } else if (ordSt === 'SHIPPING') {
+              allowedNext.push({ v: 'COMPLETED', l: 'Hoàn tất (COMPLETED)' });
+              allowedNext.push({ v: 'REFUNDED', l: 'Hoàn hàng & Hoàn tiền (T7)' });
+            }
+            const firstNext = allowedNext.length > 0 ? allowedNext[0].v : '';
+          %>
             <tr>
               <td>
                 <a class="mono" href="/orders/<%= encodeURIComponent(b.order.id) %>"><strong><%= b.order.orderCode %></strong></a>
                 <div class="muted"><%= b.order.shippingRecipientName %></div>
               </td>
               <td>
-                <span class="badge"><%= b.order.status %></span>
-                <div class="muted"><%= b.order.paymentMethod %> (<%= b.payment ? b.payment.status : 'N/A' %>)</div>
+                <span class="badge <%= ordSt === 'COMPLETED' || ordSt === 'PAID' ? 'badge-sage' : ordSt === 'CANCELLED' || ordSt === 'REFUNDED' ? 'badge-danger' : 'badge-amber' %>"><%= ordSt %></span>
+                <div class="muted"><%= ordPm %> (<%= b.payment ? b.payment.status : 'N/A' %>)</div>
               </td>
-              <td><strong><%= b.order.finalAmountFormatted %></strong></td>
-              <td class="mono"><%= b.order.trackingCode || '—' %></td>
+              <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
+              <td class="mono nowrap"><%= b.order.trackingCode || '—' %></td>
               <td>
-                <form class="admin-transition-form form-grid" data-order-id="<%= b.order.id %>">
-                  <select name="toStatus" class="select" aria-label="Trạng thái mới cho <%= b.order.orderCode %>">
-                    <option value="SHIPPING">SHIPPING (T2/T4)</option>
-                    <option value="COMPLETED">COMPLETED (T6)</option>
-                    <option value="CANCELLED">CANCELLED (T3)</option>
-                    <option value="REFUNDED">REFUNDED (T5/T7 — Admin)</option>
-                  </select>
-                  <input type="text" name="trackingCode" class="input" placeholder="Mã vận đơn (khi SHIPPING)" value="<%= b.order.trackingCode || '' %>">
-                  <label class="checkbox-row">
-                    <input type="checkbox" name="physicalReturnVerified" value="1">
-                    <span>Đã nhận hàng hoàn vật lý (T7)</span>
-                  </label>
-                  <button type="submit" class="btn btn-primary btn-sm">Cập nhật</button>
-                </form>
-                <% if (b.order.paymentMethod === 'PAYOS' && b.order.status === 'PENDING') { %>
+                <% if (allowedNext.length === 0) { %>
+                  <span class="muted">Đã kết thúc</span>
+                <% } else { %>
+                  <form class="admin-transition-form form-grid" data-order-id="<%= b.order.id %>" data-order-code="<%= b.order.orderCode %>">
+                    <select name="toStatus" class="select" aria-label="Trạng thái mới cho <%= b.order.orderCode %>">
+                      <% allowedNext.forEach(function(opt) { %>
+                        <option value="<%= opt.v %>"><%= opt.l %></option>
+                      <% }) %>
+                    </select>
+                    <div class="coupon-apply-row <%= firstNext === 'SHIPPING' ? '' : 'hidden' %>" data-field-tracking="1">
+                      <input type="text" name="trackingCode" class="input mono" placeholder="Để trống để tự tạo HDS-VN-..." value="<%= b.order.trackingCode || '' %>">
+                      <button type="button" class="btn btn-secondary btn-xs nowrap" data-action="admin-gen-tracking">Tự tạo mã</button>
+                    </div>
+                    <label class="checkbox-row <%= firstNext === 'REFUNDED' ? '' : 'hidden' %>" data-field-phys-return="1">
+                      <input type="checkbox" name="physicalReturnVerified" value="1">
+                      <span>Đã nhận hàng hoàn vật lý (T7)</span>
+                    </label>
+                    <button type="submit" class="btn btn-primary btn-sm">Cập nhật</button>
+                  </form>
+                <% } %>
+                <% if (ordPm === 'PAYOS' && ordSt === 'PENDING') { %>
                   <form class="admin-manual-reconcile-form form-grid" data-order-id="<%= b.order.id %>" data-order-code="<%= b.order.orderCode %>" data-amount-vnd="<%= b.order.finalAmountVnd %>">
                     <input type="text" name="providerEvidenceRef" class="input mono" required minlength="6" placeholder="Mã sao kê / PayOS ref">
                     <input type="text" name="reason" class="input" required minlength="10" placeholder="Lý do đối soát thủ công (>=10 ký tự)">
