@@ -337,6 +337,9 @@ function createWebController({
 
     async renderCart(req, res, next) {
       try {
+        if (req.user && req.user.role === 'ADMIN') {
+          return res.redirect(303, '/admin');
+        }
         const cart = await cartService.buildCartSummary(req.user.id);
         return res.status(200).render('cart', {
           title: 'Giỏ Hàng — HomeDecor Studio',
@@ -357,6 +360,9 @@ function createWebController({
 
     async renderCheckout(req, res, next) {
       try {
+        if (req.user && req.user.role === 'ADMIN') {
+          return res.redirect(303, '/admin');
+        }
         const [cart, savedAddress, userOrders] = await Promise.all([
           cartService.buildCartSummary(req.user.id),
           authService && typeof authService.getDefaultAddress === 'function'
@@ -478,6 +484,9 @@ function createWebController({
 
     async renderOrders(req, res, next) {
       try {
+        if (req.user && req.user.role === 'ADMIN') {
+          return res.redirect(303, '/admin');
+        }
         const [orders, cartCount] = await Promise.all([
           checkoutAndOrderService.listUserOrders(req.user.id),
           loadCartCount(req),
@@ -538,6 +547,9 @@ function createWebController({
 
     async renderAccount(req, res, next) {
       try {
+        if (req.user && req.user.role === 'ADMIN') {
+          return res.redirect(303, '/admin');
+        }
         const [userRecord, cartCount, needsInitialPassword, defaultAddress] = await Promise.all([
           repository.findUserById(req.user.id),
           loadCartCount(req),

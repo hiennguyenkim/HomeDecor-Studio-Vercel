@@ -6,6 +6,7 @@
   const _canonicalUrl = _seo.canonicalUrl || '';
   const _ogType = _seo.ogType || 'website';
   const _bodyClass = typeof bodyClass !== 'undefined' && bodyClass ? bodyClass : '';
+  const _isAdmin = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'ADMIN');
 %>
 <!DOCTYPE html>
 <html lang="vi">
@@ -48,13 +49,13 @@
 
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand-mark" href="/">
+      <a class="brand-mark" href="<%= _isAdmin ? '/admin' : '/' %>">
         <span class="brand-dot" aria-hidden="true">HD</span>
         <span>HomeDecor Studio</span>
       </a>
 
       <div class="mobile-header-right">
-        <% if (typeof currentUser !== 'undefined' && currentUser) { %>
+        <% if (typeof currentUser !== 'undefined' && currentUser && !_isAdmin) { %>
           <a class="cart-pill mobile-cart-pill" href="/cart">
             Giỏ (<span id="nav-cart-count-mobile"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
           </a>
@@ -75,24 +76,29 @@
 
       <div class="header-collapse" id="header-collapse">
         <nav class="main-nav" aria-label="Điều hướng chính">
-          <a class="nav-link" href="/studio">Studio</a>
-          <a class="nav-link" href="/catalog">Sản phẩm</a>
-          <a class="nav-link" href="/combos">Combo</a>
-          <a class="nav-link" href="/tra-cuu-don-hang">Tra cứu đơn</a>
-          <% if (typeof currentUser !== 'undefined' && currentUser) { %>
-            <a class="nav-link" href="/orders">Đơn hàng</a>
-            <a class="nav-link" href="/account">Tài khoản</a>
-            <% if (currentUser.role === 'ADMIN') { %>
-              <a class="nav-link" href="/admin">Quản trị</a>
+          <% if (_isAdmin) { %>
+            <a class="nav-link" href="/admin">Bảng điều khiển</a>
+            <a class="nav-link" href="/admin/customers">Khách hàng</a>
+            <a class="nav-link" href="/">Xem cửa hàng</a>
+          <% } else { %>
+            <a class="nav-link" href="/studio">Studio</a>
+            <a class="nav-link" href="/catalog">Sản phẩm</a>
+            <a class="nav-link" href="/combos">Combo</a>
+            <a class="nav-link" href="/tra-cuu-don-hang">Tra cứu đơn</a>
+            <% if (typeof currentUser !== 'undefined' && currentUser) { %>
+              <a class="nav-link" href="/orders">Đơn hàng</a>
+              <a class="nav-link" href="/account">Tài khoản</a>
             <% } %>
           <% } %>
         </nav>
 
         <div class="header-actions">
           <% if (typeof currentUser !== 'undefined' && currentUser) { %>
-            <a class="cart-pill desktop-cart-pill" href="/cart">
-              Giỏ hàng (<span id="nav-cart-count"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
-            </a>
+            <% if (!_isAdmin) { %>
+              <a class="cart-pill desktop-cart-pill" href="/cart">
+                Giỏ hàng (<span id="nav-cart-count"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
+              </a>
+            <% } %>
             <span class="badge header-user-tag" title="<%= currentUser.fullName %> (<%= currentUser.role %>)"><%= currentUser.fullName %></span>
             <form class="inline-form" method="post" action="/auth/logout">
               <input type="hidden" name="_csrf" value="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">

@@ -50,9 +50,10 @@
 %>
 
 <div class="section-head compact-head">
-  <p><a href="/orders">← Quay lại danh sách đơn hàng</a></p>
   <% if (isAdminActor) { %>
-    <p><a class="btn btn-secondary btn-sm" href="/admin">Về bảng quản trị</a></p>
+    <p><a class="btn btn-secondary btn-sm" href="/admin">← Về bảng quản trị</a></p>
+  <% } else { %>
+    <p><a href="/orders">← Quay lại danh sách đơn hàng</a></p>
   <% } %>
 </div>
 
@@ -98,12 +99,14 @@
     <% } %>
     <div class="card-actions no-print">
       <button type="button" class="btn btn-secondary btn-sm" data-action="print-order">In phiếu xác nhận</button>
-      <button
-        type="button"
-        class="btn btn-primary btn-sm"
-        data-action="reorder-items"
-        data-reorder-items="<%= JSON.stringify(bundle.items.map(function (it) { return { productId: it.productId, quantity: it.quantity }; })) %>"
-      >Đặt lại các món này</button>
+      <% if (!isAdminActor) { %>
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          data-action="reorder-items"
+          data-reorder-items="<%= JSON.stringify(bundle.items.map(function (it) { return { productId: it.productId, quantity: it.quantity }; })) %>"
+        >Đặt lại các món này</button>
+      <% } %>
     </div>
   </div>
 

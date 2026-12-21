@@ -183,4 +183,47 @@ describe('24 — Full UX Upgrade Wave (Studio Tools, Price Chips, Freeship Bar, 
       await prod.rt.shutdown('TEST_DONE');
     }
   });
+
+  it('24.5 Admin dashboard-only nav hides customer cart/orders/account links and redirects personal pages to /admin', async () => {
+    const { rt, srv, base } = await startServer();
+    try {
+      const loginPage = await fetch(`${base}/auth/login`);
+      const guestCookie = extractCookie(loginPage);
+      const csrf = extractCsrf(await loginPage.text());
+      const loginRes = await fetch(`${base}/auth/login`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Cookie: guestCookie },
+        body: new URLSearchParams({
+          email: 'admin@homedecor.local',
+          password: 'AdminRC#2026!',
+          _csrf: csrf,
+        }).toString(),
+      });
+      assert.equal(loginRes.status, 303);
+      assert.equal(loginRes.headers.get('location'), '/admin');
+      const adminCookie = extractCookie(loginRes);
+
+      const adminRes = await fetch(`${base}/admin`, { headers: { Cookie: adminCookie } });
+      assert.equal(adminRes.status, 200);
+      const adminHtml = await adminRes.text();
+      assert.ok(adminHtml.includes('href="/admin">Bảng điều khiển</a>'));
+      assert.ok(adminHtml.includes('href="/admin/customers">Khách hàng</a>'));
+      assert.ok(adminHtml.includes('href="/">Xem cửa hàng</a>'));
+      assert.ok(!adminHtml.includes('href="/cart"'), 'Admin header must not show cart link');
+      assert.ok(!adminHtml.includes('href="/orders"'), 'Admin header must not show personal orders link');
+      assert.ok(!adminHtml.includes('href="/account"'), 'Admin header must not show personal account link');
+      assert.ok(!adminHtml.includes('href="/studio"'), 'Admin header must focus on dashboard links');
+      assertCspClean(adminHtml, 'Admin Dashboard');
+
+      for (const personalPath of ['/orders', '/account', '/cart', '/checkout']) {
+        const r = await fetch(`${base}${personalPath}`, { redirect: 'manual', headers: { Cookie: adminCookie } });
+        assert.equal(r.status, 303, `${personalPath} should redirect Admin`);
+        assert.equal(r.headers.get('location'), '/admin', `${personalPath} should redirect Admin to /admin`);
+      }
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+      await rt.shutdown('TEST_DONE');
+    }
+  });
 });
