@@ -134,12 +134,13 @@
       </div>
 
       <% if (bundle.order.paymentMethod === 'BANK_TRANSFER_QR') { %>
-        <div class="alert alert-warning qr-demo-box">
-          <strong>CHẾ ĐỘ DEMO — KHÔNG CHUYỂN TIỀN THẬT.</strong>
+        <% const _isSimQr = typeof bankQrSimulationEnabled === 'undefined' || bankQrSimulationEnabled; %>
+        <div class="alert <%= _isSimQr ? 'alert-warning' : 'alert-info' %> qr-demo-box">
+          <strong><%= _isSimQr ? 'CHẾ ĐỘ DEMO — KHÔNG CHUYỂN TIỀN THẬT.' : 'QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN (KIỂM TRA ĐÚNG NỘI DUNG HDS... & SỐ TIỀN).' %></strong>
           <% if (typeof qrSvg !== 'undefined' && qrSvg) { %>
             <div class="qr-card-frame">
               <%- qrSvg %>
-              <span class="muted qr-caption">Mã VietQR mô phỏng phục vụ đồ án · Không dùng để thanh toán thật</span>
+              <span class="muted qr-caption"><%= _isSimQr ? 'Mã VietQR mô phỏng phục vụ đồ án · Không dùng để thanh toán thật' : 'Mã VietQR NAPAS · Đối soát qua email biến động số dư (Admin nhấn Đồng bộ Gmail)' %></span>
             </div>
           <% } %>
           <% if (bundle.payment.qrCode) { %>

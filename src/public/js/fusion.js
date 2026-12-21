@@ -500,4 +500,34 @@
       tog.disabled = false;
     }
   });
+
+  // 17. Admin on-demand Gmail API sync button (Serverless-safe alternative to 24/7 daemon)
+  document.addEventListener('click', async function (ev) {
+    var syncBtn = ev.target.closest('[data-action="admin-sync-gmail"]');
+    if (!syncBtn || !window.HDSClient || !window.HDSClient.apiRequest) return;
+    var statusEl = document.getElementById('admin-gmail-sync-status');
+    syncBtn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Đang kiểm tra email biến động số dư mới...';
+    try {
+      var res = await window.HDSClient.apiRequest('/api/v1/admin/payments/sync-gmail', {
+        method: 'POST',
+        body: {},
+      });
+      var msg = res.bootstrapped
+        ? 'Đã khởi tạo mốc Gmail historyId: ' + res.historyId + '. Từ giờ các giao dịch mới sẽ được tự động khớp khi bấm đồng bộ.'
+        : res.reset
+          ? 'Mốc historyId cũ đã hết hạn — đã đồng bộ lại từ ' + res.historyId + '.'
+          : 'Đã kiểm tra ' + (res.processedCount || 0) + ' email đơn hàng, khớp thanh toán thành công: ' + (res.matchedCount || 0) + ' đơn.';
+      if (statusEl) statusEl.textContent = msg;
+      showToast(msg, 4000);
+      if (res.matchedCount > 0) {
+        window.setTimeout(function () { window.location.reload(); }, 900);
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message || 'Đồng bộ Gmail thất bại.';
+      showToast(err.message || 'Đồng bộ Gmail thất bại.', 4000);
+    } finally {
+      syncBtn.disabled = false;
+    }
+  });
 })();

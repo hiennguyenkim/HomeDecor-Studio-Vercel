@@ -15,6 +15,7 @@ const { createCartService } = require('../src/services/cartService');
 const { createCheckoutAndOrderService } = require('../src/services/checkoutAndOrderService');
 const { createOutboxWorkerService } = require('../src/services/outboxWorkerService');
 const { createPreviewStudioService } = require('../src/services/previewStudioService');
+const { createRuntime } = require('../src/server');
 
 function makeBidvFullMessage({ id, amountStr, reference, from = 'bidvsmartbanking@bidv.com.vn', debitAccount = '0000123456', creditAccount = '9999888877', txId = 'FT261220999888' }) {
   const html = `
@@ -268,5 +269,45 @@ describe('Suite 26: Zero-DDL Gmail Sync Worker, Persistent Checkpoint & Node 24 
     assert.ok(wf.includes("exit-code: '1'"));
     // Keep random sanity check
     assert.ok(crypto.randomBytes(8).length === 8);
+  });
+
+  it('26.5 POST /api/v1/admin/payments/sync-gmail enforces Admin RBAC & fails closed (503) when disabled', async () => {
+    const rt = createRuntime({
+      env: { NODE_ENV: 'test', PORT: '0', HOST: '127.0.0.1', STORAGE_DRIVER: 'memory', RATE_LIMIT_ENABLED: 'false' },
+    });
+    const started = await rt.start();
+    try {
+      const loginPage = await fetch(`${started.baseUrl}/dang-nhap`);
+      let cookie = (loginPage.headers.getSetCookie ? loginPage.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+      let csrf = ((await loginPage.text()).match(/name="csrf-token"\s+content="([^"]+)"/) || [])[1] || '';
+
+      // Unauth -> 401
+      const rUnauth = await fetch(`${started.baseUrl}/api/v1/admin/payments/sync-gmail`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, 'x-csrf-token': csrf },
+        body: JSON.stringify({}),
+      });
+      assert.equal(rUnauth.status, 401);
+
+      // Admin login -> 503 because GMAIL_API_SYNC_ENABLED is off
+      const adminLogin = await fetch(`${started.baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, 'x-csrf-token': csrf },
+        body: JSON.stringify({ email: 'admin@homedecor.local', password: 'AdminRC#2026!' }),
+      });
+      cookie = (adminLogin.headers.getSetCookie ? adminLogin.headers.getSetCookie() : []).map((c) => c.split(';')[0]).join('; ');
+      csrf = (await adminLogin.json()).csrfToken;
+
+      const rAdminOff = await fetch(`${started.baseUrl}/api/v1/admin/payments/sync-gmail`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie, 'x-csrf-token': csrf },
+        body: JSON.stringify({}),
+      });
+      assert.equal(rAdminOff.status, 503);
+      const body = await rAdminOff.json();
+      assert.equal(body.code, 'GMAIL_API_SYNC_DISABLED');
+    } finally {
+      await rt.shutdown('TEST_DONE');
+    }
   });
 });

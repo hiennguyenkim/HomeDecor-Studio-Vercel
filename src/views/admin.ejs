@@ -348,10 +348,18 @@
   <section class="section">
     <div class="section-head">
       <h2>Nhật ký Bank QR &amp; Gmail (<span class="mono">bank_payment_notifications</span>)</h2>
-      <% if (typeof bankQrSimulationEnabled !== 'undefined' && bankQrSimulationEnabled) { %>
-        <span class="badge badge-amber">TEST / SIMULATED — KHÔNG PHẢI GIAO DỊCH THẬT</span>
-      <% } %>
+      <div class="header-actions">
+        <% if (typeof gmailApiSyncEnabled !== 'undefined' && gmailApiSyncEnabled) { %>
+          <button type="button" class="btn btn-primary btn-sm" data-action="admin-sync-gmail">Đồng bộ Gmail ngay</button>
+        <% } %>
+        <% if (typeof bankQrSimulationEnabled !== 'undefined' && bankQrSimulationEnabled) { %>
+          <span class="badge badge-amber">TEST / SIMULATED — KHÔNG PHẢI GIAO DỊCH THẬT</span>
+        <% } else { %>
+          <span class="badge badge-sage">LIVE GMAIL READ-ONLY</span>
+        <% } %>
+      </div>
     </div>
+    <p id="admin-gmail-sync-status" class="muted"></p>
     <% if (!dashboard.bankNotificationsAvailable) { %>
       <div class="alert alert-info">Bảng <span class="mono">bank_payment_notifications</span> chưa được áp dụng.</div>
     <% } else { %>

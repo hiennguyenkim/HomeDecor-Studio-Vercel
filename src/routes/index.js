@@ -214,6 +214,11 @@ function createRouter({ healthController, apiController, webController, config, 
     requireAdmin,
     apiController.adminSimulateGmailNotification
   );
+  router.post(
+    '/api/v1/admin/payments/sync-gmail',
+    requireAdmin,
+    apiController.adminSyncGmail
+  );
   router.post('/api/v1/admin/orders/expire-payos', requireAdmin, apiController.adminExpirePayOsOrders);
   router.post('/api/v1/admin/outbox/drain', requireAdmin, apiController.adminDrainOutbox);
   router.post('/api/v1/admin/outbox/:outboxId/replay', requireAdmin, apiController.adminReplayOutboxDlq);

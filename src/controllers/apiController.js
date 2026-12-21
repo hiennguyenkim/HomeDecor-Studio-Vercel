@@ -29,6 +29,7 @@ function createApiController({
   commerceExtrasService = null,
   shippingCarrierAdapter = null,
   streetSuggestAdapter = null,
+  gmailSyncService = null,
   repository,
   config,
 }) {
@@ -1135,6 +1136,22 @@ function createApiController({
           ? paymentGatewayService.getPayOsLiveReadinessStatus()
           : { mode: 'simulated', liveActive: false, gates: {}, missingGates: ['READINESS_UNAVAILABLE'] };
       return res.status(200).json({ payosLiveReadiness: readiness });
+    },
+
+    async adminSyncGmail(req, res, next) {
+      try {
+        if (!gmailSyncService || !gmailSyncService.enabled) {
+          throw new AppError('Gmail API sync is disabled (GMAIL_API_SYNC_ENABLED=false or OAuth credentials missing)', {
+            statusCode: 503,
+            code: 'GMAIL_API_SYNC_DISABLED',
+            publicMessage: 'Đồng bộ Gmail API chưa được bật hoặc thiếu biến OAuth trên môi trường này.',
+          });
+        }
+        const syncResult = await gmailSyncService.syncOnce({ correlationId: req.correlationId });
+        return res.status(200).json({ ok: true, ...syncResult });
+      } catch (err) {
+        return next(err);
+      }
     },
   });
 }

@@ -96,14 +96,24 @@
         <option value="COD" <%= _pm === 'COD' ? 'selected' : '' %>>Thanh toán khi nhận hàng (COD)</option>
         <option value="PAYOS" <%= _pm === 'PAYOS' ? 'selected' : '' %>>PayOS QR — Chế độ mô phỏng (<%= payosMode %>, hạn 15 phút)</option>
         <% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>
-          <option value="BANK_TRANSFER_QR" <%= _pm === 'BANK_TRANSFER_QR' ? 'selected' : '' %>>Chuyển khoản VietQR — DEMO — KHÔNG CHUYỂN TIỀN THẬT (hạn 15 phút)</option>
+          <% if (typeof bankQrSimulationEnabled !== 'undefined' && !bankQrSimulationEnabled) { %>
+            <option value="BANK_TRANSFER_QR" <%= _pm === 'BANK_TRANSFER_QR' ? 'selected' : '' %>>Chuyển khoản VietQR — Đối soát tự động qua email ngân hàng (hạn 15 phút)</option>
+          <% } else { %>
+            <option value="BANK_TRANSFER_QR" <%= _pm === 'BANK_TRANSFER_QR' ? 'selected' : '' %>>Chuyển khoản VietQR — DEMO — KHÔNG CHUYỂN TIỀN THẬT (hạn 15 phút)</option>
+          <% } %>
         <% } %>
       </select>
     </div>
 
-    <div class="alert alert-warning">
-      <strong>Chế độ Demo:</strong> Đơn hàng và thanh toán được mô phỏng an toàn — <strong>KHÔNG CHUYỂN TIỀN THẬT</strong>. Hệ thống tự gắn khóa chống tạo đơn trùng cho phiên này.
-    </div>
+    <% if (typeof bankQrSimulationEnabled !== 'undefined' && !bankQrSimulationEnabled && typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>
+      <div class="alert alert-info">
+        <strong>Lưu ý chuyển khoản VietQR:</strong> Khi chọn <strong>Chuyển khoản VietQR</strong>, vui lòng kiểm tra đúng số tiền và giữ nguyên nội dung <span class="mono">HDS...</span> trước khi xác nhận chuyển khoản (COD và PayOS vẫn ở chế độ mô phỏng).
+      </div>
+    <% } else { %>
+      <div class="alert alert-warning">
+        <strong>Chế độ Demo:</strong> Đơn hàng và thanh toán được mô phỏng an toàn — <strong>KHÔNG CHUYỂN TIỀN THẬT</strong>. Hệ thống tự gắn khóa chống tạo đơn trùng cho phiên này.
+      </div>
+    <% } %>
 
     <button type="submit" class="btn btn-primary">Xác nhận đặt hàng (<%= cart.finalTotalFormatted %>)</button>
   </form>

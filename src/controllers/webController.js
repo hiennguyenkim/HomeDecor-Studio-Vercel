@@ -226,6 +226,15 @@ function createWebController({
               ? paymentGatewayService.getPayOsLiveReadinessStatus()
               : { mode: config.payments.payosMode, liveActive: false, gates: {}, missingGates: [] },
           bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
+          gmailApiSyncEnabled: Boolean(
+            config.features &&
+              config.features.bankTransferQr &&
+              config.payments &&
+              config.payments.gmailApiSyncEnabled &&
+              config.payments.gmailOauthClientId &&
+              config.payments.gmailOauthClientSecret &&
+              config.payments.gmailOauthRefreshToken
+          ),
         });
       } catch (err) {
         return next(err);
@@ -384,6 +393,7 @@ function createWebController({
           idempotencyKey: `chk-${crypto.randomUUID()}`,
           payosMode: config.payments.payosMode,
           bankTransferQrEnabled: Boolean(config.features && config.features.bankTransferQr),
+          bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
           savedAddress,
           lastOrderAddress,
           formValues: {
@@ -517,6 +527,7 @@ function createWebController({
           bundle,
           orderTimeline,
           qrSvg,
+          bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
           formatViDateTime,
           cartCount,
         });
@@ -1043,6 +1054,15 @@ function createWebController({
               ? paymentGatewayService.getPayOsLiveReadinessStatus()
               : { mode: config.payments.payosMode, liveActive: false, gates: {}, missingGates: [] },
           bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
+          gmailApiSyncEnabled: Boolean(
+            config.features &&
+              config.features.bankTransferQr &&
+              config.payments &&
+              config.payments.gmailApiSyncEnabled &&
+              config.payments.gmailOauthClientId &&
+              config.payments.gmailOauthClientSecret &&
+              config.payments.gmailOauthRefreshToken
+          ),
         });
       } catch (err) {
         return next(err);
