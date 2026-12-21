@@ -52,6 +52,11 @@ describe('24 — Full UX Upgrade Wave (Studio Tools, Price Chips, Freeship Bar, 
       assert.ok(html.includes('class="studio-toolbar-meta"'));
       assert.ok(html.includes('data-category-id='));
       assertCspClean(html, 'Studio');
+
+      const cssRes = await fetch(`${base}/css/studio.css`);
+      assert.equal(cssRes.status, 200);
+      const css = await cssRes.text();
+      assert.ok(css.includes('.hidden { display: none !important; }'), '.hidden must override .palette-item-photo display: grid');
     } finally {
       await new Promise((resolve) => srv.close(resolve));
       await rt.shutdown('TEST_DONE');

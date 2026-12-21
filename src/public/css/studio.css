@@ -1426,7 +1426,7 @@ tr:last-child td { border-bottom: none; }
 
 .toast-error { background: var(--accent-danger); }
 .toast-success { background: var(--ink); border: 1px solid var(--gold); }
-.hidden { display: none; }
+.hidden { display: none !important; }
 
 /* Dark Editorial Footer (Fusion style) */
 .site-footer {
