@@ -715,4 +715,286 @@
     window.setTimeout(function () { checkOrderStatusOnce(false); }, 5000);
     pollTimer = window.setInterval(function () { checkOrderStatusOnce(false); }, 12000);
   }
+
+  // 19. Admin Product Image Management (client-side canvas resize/compress <= 190 KB, path override, reset)
+  var imgForm = document.getElementById('admin-product-image-form');
+  if (imgForm && window.HDSClient && window.HDSClient.apiRequest) {
+    var imgDrawer = document.getElementById('admin-product-image-drawer');
+    var imgTitle = document.getElementById('admin-product-image-title');
+    var imgProdId = document.getElementById('img-prod-id');
+    var imgFile = document.getElementById('img-file-input');
+    var imgPath = document.getElementById('img-path-input');
+    var imgAlt = document.getElementById('img-alt-input');
+    var imgStatus = document.getElementById('img-upload-status');
+    var imgResetBtn = document.getElementById('img-reset-btn');
+    var imgSubmitBtn = document.getElementById('img-submit-btn');
+
+    function compressImageToDataUrl(file, maxDim, maxBytes) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onerror = function () { reject(new Error('Không thể đọc tệp ảnh.')); };
+        reader.onload = function () {
+          var img = new Image();
+          img.onerror = function () { reject(new Error('Tệp không phải ảnh hợp lệ (PNG/JPEG/WebP).')); };
+          img.onload = function () {
+            var w = img.width;
+            var h = img.height;
+            var scale = Math.min(1, maxDim / Math.max(w, h));
+            var tw = Math.max(1, Math.round(w * scale));
+            var th = Math.max(1, Math.round(h * scale));
+            var canvas = document.createElement('canvas');
+            canvas.width = tw;
+            canvas.height = th;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, tw, th);
+            ctx.drawImage(img, 0, 0, tw, th);
+            var quality = 0.85;
+            var dataUrl = canvas.toDataURL('image/jpeg', quality);
+            while (dataUrl.length * 0.75 > maxBytes && quality > 0.35) {
+              quality -= 0.1;
+              dataUrl = canvas.toDataURL('image/jpeg', quality);
+            }
+            if (dataUrl.length * 0.75 > maxBytes) {
+              reject(new Error('Ảnh sau nén vẫn lớn hơn 200 KB. Vui lòng chọn ảnh nhỏ hơn.'));
+              return;
+            }
+            resolve(dataUrl);
+          };
+          img.src = String(reader.result);
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target.closest('[data-action="admin-edit-product-image"]');
+      if (!btn) return;
+      var pid = btn.getAttribute('data-product-id') || '';
+      var pname = btn.getAttribute('data-product-name') || pid;
+      var curImg = btn.getAttribute('data-product-img') || '';
+      if (imgProdId) imgProdId.value = pid;
+      if (imgTitle) imgTitle.textContent = 'Quản lý ảnh: ' + pname + ' (' + pid + ')';
+      if (imgPath) imgPath.value = curImg.indexOf('/images/products/') === 0 ? curImg : '';
+      if (imgAlt) imgAlt.value = pname;
+      if (imgFile) imgFile.value = '';
+      if (imgStatus) imgStatus.textContent = '';
+      if (imgDrawer) {
+        imgDrawer.open = true;
+        imgDrawer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+
+    imgForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var pid = imgProdId ? imgProdId.value.trim() : '';
+      if (!pid) {
+        showToast('Hãy bấm nút "Ảnh SP" ở sản phẩm cần đổi trước.');
+        return;
+      }
+      if (imgSubmitBtn) imgSubmitBtn.disabled = true;
+      try {
+        var payload = { alt: imgAlt ? imgAlt.value.trim() : '' };
+        var fileObj = imgFile && imgFile.files && imgFile.files[0];
+        if (fileObj) {
+          if (imgStatus) imgStatus.textContent = 'Đang kiểm tra & tối ưu dung lượng ảnh...';
+          payload.imageBase64 = await compressImageToDataUrl(fileObj, 900, 190 * 1024);
+        } else if (imgPath && imgPath.value.trim()) {
+          payload.imagePath = imgPath.value.trim();
+        } else {
+          throw new Error('Vui lòng chọn tệp ảnh hoặc nhập đường dẫn /images/products/...');
+        }
+        await window.HDSClient.apiRequest('/api/v1/admin/products/' + encodeURIComponent(pid) + '/image', {
+          method: 'PUT',
+          body: payload,
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã cập nhật ảnh sản phẩm ' + pid + ' (đã ghi Audit Log).' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        if (imgStatus) imgStatus.textContent = err.message || 'Không thể lưu ảnh.';
+        showToast(err.message || 'Không thể lưu ảnh.');
+      } finally {
+        if (imgSubmitBtn) imgSubmitBtn.disabled = false;
+      }
+    });
+
+    if (imgResetBtn) {
+      imgResetBtn.addEventListener('click', async function () {
+        var pid = imgProdId ? imgProdId.value.trim() : '';
+        if (!pid) {
+          showToast('Hãy chọn sản phẩm trước.');
+          return;
+        }
+        if (!window.confirm('Khôi phục ảnh gốc cho sản phẩm ' + pid + '?')) return;
+        imgResetBtn.disabled = true;
+        try {
+          await window.HDSClient.apiRequest('/api/v1/admin/products/' + encodeURIComponent(pid) + '/image', {
+            method: 'DELETE',
+          });
+          try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã khôi phục ảnh gốc cho ' + pid + '.' })); } catch (_) {}
+          window.location.reload();
+        } catch (err) {
+          showToast(err.message || 'Không thể khôi phục ảnh.');
+          imgResetBtn.disabled = false;
+        }
+      });
+    }
+  }
+
+  // 20. Admin Combo FULL CRUD (Create, Edit, Delete with dynamic SKU item rows)
+  var comboForm = document.getElementById('admin-combo-form');
+  if (comboForm && window.HDSClient && window.HDSClient.apiRequest) {
+    var comboContainer = document.getElementById('combo-items-container');
+    var comboOptTpl = document.getElementById('combo-product-options-template');
+    var comboAddBtn = document.getElementById('combo-add-item-btn');
+    var comboCancelBtn = document.getElementById('combo-cancel-edit');
+    var comboDrawer = document.getElementById('admin-combo-drawer');
+    var comboMode = document.getElementById('combo-edit-mode');
+    var comboIdEl = document.getElementById('combo-id');
+    var comboTitleEl = document.getElementById('admin-combo-form-title');
+    var comboSubmitEl = document.getElementById('combo-submit-btn');
+
+    function appendComboItemRow(productId, quantity) {
+      if (!comboContainer || !comboOptTpl) return;
+      var row = document.createElement('div');
+      row.className = 'admin-combo-item-row';
+      var sel = document.createElement('select');
+      sel.className = 'select combo-item-product';
+      Array.prototype.forEach.call(comboOptTpl.options, function (opt) {
+        var o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.textContent;
+        if (productId && opt.value === productId) o.selected = true;
+        sel.appendChild(o);
+      });
+      var qty = document.createElement('input');
+      qty.type = 'number';
+      qty.min = '1';
+      qty.max = '50';
+      qty.value = String(quantity || 1);
+      qty.className = 'input combo-item-qty';
+      qty.setAttribute('aria-label', 'Số lượng sản phẩm trong combo');
+      var rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'btn btn-danger btn-xs';
+      rm.textContent = 'Bỏ';
+      rm.addEventListener('click', function () {
+        if (comboContainer.children.length > 1) row.remove();
+        else showToast('Combo phải có ít nhất 1 sản phẩm.');
+      });
+      row.appendChild(sel);
+      row.appendChild(qty);
+      row.appendChild(rm);
+      comboContainer.appendChild(row);
+    }
+
+    function resetComboForm() {
+      comboForm.reset();
+      if (comboMode) comboMode.value = 'create';
+      if (comboIdEl) comboIdEl.readOnly = false;
+      if (comboTitleEl) comboTitleEl.textContent = 'Tạo bộ sưu tập Combo mới';
+      if (comboSubmitEl) comboSubmitEl.textContent = 'Tạo Combo';
+      if (comboCancelBtn) comboCancelBtn.classList.add('hidden');
+      if (comboContainer) {
+        comboContainer.textContent = '';
+        appendComboItemRow('', 1);
+      }
+    }
+
+    if (comboContainer && comboContainer.children.length === 0) appendComboItemRow('', 1);
+    if (comboAddBtn) comboAddBtn.addEventListener('click', function () { appendComboItemRow('', 1); });
+    if (comboCancelBtn) comboCancelBtn.addEventListener('click', resetComboForm);
+
+    document.addEventListener('click', async function (ev) {
+      var editBtn = ev.target.closest('[data-action="admin-edit-combo"]');
+      if (editBtn) {
+        try {
+          var cb = JSON.parse(editBtn.getAttribute('data-combo-json') || '{}');
+          if (comboMode) comboMode.value = 'update';
+          if (comboIdEl) { comboIdEl.value = cb.id || ''; comboIdEl.readOnly = true; }
+          document.getElementById('combo-name').value = cb.name || '';
+          document.getElementById('combo-cat').value = cb.categoryId || '';
+          document.getElementById('combo-style').value = cb.style || 'SCANDINAVIAN';
+          document.getElementById('combo-discount').value = cb.discountVnd || '0';
+          document.getElementById('combo-active').value = cb.isActive === false ? 'false' : 'true';
+          document.getElementById('combo-desc').value = cb.description || '';
+          if (comboContainer) {
+            comboContainer.textContent = '';
+            (cb.items && cb.items.length ? cb.items : [{ productId: '', quantity: 1 }]).forEach(function (it) {
+              appendComboItemRow(it.productId, it.quantity);
+            });
+          }
+          if (comboTitleEl) comboTitleEl.textContent = 'Cập nhật Combo: ' + cb.id;
+          if (comboSubmitEl) comboSubmitEl.textContent = 'Lưu cập nhật Combo';
+          if (comboCancelBtn) comboCancelBtn.classList.remove('hidden');
+          if (comboDrawer) {
+            comboDrawer.open = true;
+            comboDrawer.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        } catch (_) {}
+        return;
+      }
+
+      var delBtn = ev.target.closest('[data-action="admin-delete-combo"]');
+      if (delBtn) {
+        var cid = delBtn.getAttribute('data-combo-id');
+        var cname = delBtn.getAttribute('data-combo-name') || cid;
+        if (!window.confirm('Xác nhận xóa bộ sưu tập "' + cname + '"? Thao tác sẽ được ghi vào Nhật ký kiểm toán.')) return;
+        delBtn.disabled = true;
+        try {
+          await window.HDSClient.apiRequest('/api/v1/admin/combos/' + encodeURIComponent(cid), { method: 'DELETE' });
+          try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã xóa Combo ' + cid + ' (đã ghi Audit Log).' })); } catch (_) {}
+          window.location.reload();
+        } catch (err) {
+          showToast(err.message || 'Không thể xóa Combo.');
+          delBtn.disabled = false;
+        }
+      }
+    });
+
+    comboForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var isUpdate = comboMode && comboMode.value === 'update';
+      var cid = comboIdEl ? comboIdEl.value.trim().toUpperCase() : '';
+      var items = [];
+      if (comboContainer) {
+        comboContainer.querySelectorAll('.admin-combo-item-row').forEach(function (r) {
+          var pid = r.querySelector('.combo-item-product').value;
+          var qty = Number(r.querySelector('.combo-item-qty').value || 1);
+          if (pid) items.push({ productId: pid, quantity: qty });
+        });
+      }
+      var payload = {
+        name: document.getElementById('combo-name').value.trim(),
+        categoryId: document.getElementById('combo-cat').value,
+        style: document.getElementById('combo-style').value,
+        discountVnd: document.getElementById('combo-discount').value.trim(),
+        isActive: document.getElementById('combo-active').value === 'true',
+        description: document.getElementById('combo-desc').value.trim(),
+        items: items,
+      };
+      if (!isUpdate && cid) payload.id = cid;
+      if (comboSubmitEl) comboSubmitEl.disabled = true;
+      try {
+        if (isUpdate) {
+          await window.HDSClient.apiRequest('/api/v1/admin/combos/' + encodeURIComponent(cid), {
+            method: 'PUT',
+            body: payload,
+          });
+          try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã cập nhật Combo ' + cid + ' (đã ghi Audit Log).' })); } catch (_) {}
+        } else {
+          await window.HDSClient.apiRequest('/api/v1/admin/combos', {
+            method: 'POST',
+            body: payload,
+          });
+          try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã tạo Combo mới (đã ghi Audit Log).' })); } catch (_) {}
+        }
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể lưu Combo.');
+      } finally {
+        if (comboSubmitEl) comboSubmitEl.disabled = false;
+      }
+    });
+  }
 })();

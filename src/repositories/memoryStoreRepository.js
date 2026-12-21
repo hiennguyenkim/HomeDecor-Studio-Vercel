@@ -553,6 +553,68 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
         const c = targetState.combos.get(id);
         return c ? cloneDeep(c) : null;
       },
+      async createCombo({ id, categoryId, style, name, description, discountVnd, isActive = true, items = [] }) {
+        if (targetState.combos.has(id)) {
+          const dup = new Error('Combo ID already exists');
+          dup.code = 'COMBO_DUPLICATE_KEY';
+          throw dup;
+        }
+        if (!targetState.categories.has(categoryId)) {
+          const fk = new Error('Referenced category does not exist');
+          fk.code = 'CATEGORY_NOT_FOUND';
+          throw fk;
+        }
+        for (const it of items) {
+          if (!targetState.products.has(it.productId)) {
+            const fk = new Error(`Referenced product not found: ${it.productId}`);
+            fk.code = 'PRODUCT_NOT_FOUND';
+            throw fk;
+          }
+        }
+        const saved = {
+          id,
+          categoryId,
+          style,
+          name: String(name).trim(),
+          description: String(description).trim(),
+          discountVnd: String(discountVnd || '0'),
+          isActive: Boolean(isActive),
+          items: items.map((it) => ({ productId: it.productId, quantity: Number(it.quantity) })),
+          createdAt: formatUtcPlus7Iso(new Date()),
+        };
+        targetState.combos.set(id, saved);
+        return cloneDeep(saved);
+      },
+      async updateCombo(comboId, { categoryId, style, name, description, discountVnd, isActive = true, items = [] }) {
+        const existing = targetState.combos.get(comboId);
+        if (!existing) return null;
+        if (!targetState.categories.has(categoryId)) {
+          const fk = new Error('Referenced category does not exist');
+          fk.code = 'CATEGORY_NOT_FOUND';
+          throw fk;
+        }
+        for (const it of items) {
+          if (!targetState.products.has(it.productId)) {
+            const fk = new Error(`Referenced product not found: ${it.productId}`);
+            fk.code = 'PRODUCT_NOT_FOUND';
+            throw fk;
+          }
+        }
+        existing.categoryId = categoryId;
+        existing.style = style;
+        existing.name = String(name).trim();
+        existing.description = String(description).trim();
+        existing.discountVnd = String(discountVnd || '0');
+        existing.isActive = Boolean(isActive);
+        existing.items = items.map((it) => ({ productId: it.productId, quantity: Number(it.quantity) }));
+        return cloneDeep(existing);
+      },
+      async deleteCombo(comboId) {
+        const existing = targetState.combos.get(comboId);
+        if (!existing) return null;
+        targetState.combos.delete(comboId);
+        return cloneDeep(existing);
+      },
 
       // --- Carts (Authenticated & Feature-Flagged Guest Cart) ---
       async listCartItemsByUser(userId) {

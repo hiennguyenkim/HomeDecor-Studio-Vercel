@@ -2236,6 +2236,68 @@ td .media-row { align-items: flex-start; }
   min-width: 0;
 }
 
+/* Independent vertical + horizontal scrollbars for every Admin dashboard table */
+.admin-content .table-wrap {
+  max-height: 430px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #C7BEB1 transparent;
+}
+
+.admin-content .table-wrap.admin-mini-table {
+  max-height: 240px;
+}
+
+.admin-content .table-wrap thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #FAF7F2;
+  box-shadow: inset 0 -1px 0 var(--line, #E5E0D8);
+}
+
+.admin-content .table-wrap::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.admin-content .table-wrap::-webkit-scrollbar-thumb {
+  background: #C7BEB1;
+  border-radius: 999px;
+}
+
+.admin-content .table-wrap::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.admin-img-thumb {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--line, #E5E0D8);
+  background: #F4EFE8;
+}
+
+.admin-combo-items-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.admin-combo-item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.admin-modal-card {
+  margin-top: 12px;
+  border: 1px solid #B87333;
+  background: #FFFDF9;
+}
+
 .admin-kpi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

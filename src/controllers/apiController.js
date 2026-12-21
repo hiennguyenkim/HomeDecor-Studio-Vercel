@@ -624,6 +624,90 @@ function createApiController({
       }
     },
 
+    async adminListCombos(_req, res, next) {
+      try {
+        const combos = await adminService.listCombosAdmin();
+        return res.status(200).json({ combos });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminCreateCombo(req, res, next) {
+      try {
+        const combo = await adminService.createCombo(req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(201).json({ combo });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminUpdateCombo(req, res, next) {
+      try {
+        const combo = await adminService.updateCombo(req.params.comboId, req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ combo });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminDeleteCombo(req, res, next) {
+      try {
+        const result = await adminService.deleteCombo(req.params.comboId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminSetProductImage(req, res, next) {
+      try {
+        const result = await adminService.setProductImage(req.params.productId, req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminResetProductImage(req, res, next) {
+      try {
+        const result = await adminService.resetProductImage(req.params.productId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async serveProductImageMedia(req, res, next) {
+      try {
+        const bin = await adminService.getProductImageBinary(req.params.productId);
+        if (!bin) {
+          return res.status(404).end();
+        }
+        res.setHeader('Content-Type', bin.mime);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.status(200).send(bin.buffer);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
     async adminListCustomers(req, res, next) {
       try {
         const customers = await adminService.listCustomers({

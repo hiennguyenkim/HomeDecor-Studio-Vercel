@@ -124,6 +124,7 @@ function createApp({
   // Route-scoped JSON body parser: 8MB strictly for room image upload validation/storage (decoded image still capped at 5,000,000B),
   // 256KB default for all other routes. Preserves exact raw JSON body for PayOS HMAC-SHA256 webhook verification.
   const uploadJsonParser = express.json({ limit: config.server.uploadRequestBodyLimit });
+  const productImgJsonParser = express.json({ limit: '512kb' });
   const defaultJsonParser = express.json({
     limit: config.server.requestBodyLimit,
     verify: (req, _res, buf) => {
@@ -136,6 +137,9 @@ function createApp({
     const p = req.path || '';
     if (p === '/api/v1/studio/upload-validate' || p === '/api/v1/studio/rooms/upload') {
       return uploadJsonParser(req, res, next);
+    }
+    if (/^\/api\/v1\/admin\/products\/[^/]+\/image$/.test(p)) {
+      return productImgJsonParser(req, res, next);
     }
     return defaultJsonParser(req, res, next);
   });
@@ -152,6 +156,23 @@ function createApp({
     res.locals.shippingProviderLabel =
       (services.shippingCarrierAdapter && services.shippingCarrierAdapter.providerLabel) || 'DEMO_ZONE';
     res.locals.getProductImage = getProductImage;
+    next();
+  });
+
+  app.use(async (req, res, next) => {
+    if (
+      req.method === 'GET' &&
+      !req.path.startsWith('/api/') &&
+      services.adminService &&
+      typeof services.adminService.getProductImageOverridesMap === 'function'
+    ) {
+      try {
+        const overridesMap = await services.adminService.getProductImageOverridesMap();
+        res.locals.productImageOverrides = overridesMap;
+        res.locals.getProductImage = (productOrKey, opts = {}) =>
+          getProductImage(productOrKey, { ...opts, overridesMap });
+      } catch (_) {}
+    }
     next();
   });
 

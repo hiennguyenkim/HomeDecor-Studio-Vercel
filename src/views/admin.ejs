@@ -49,12 +49,17 @@
     ADMIN_COUPON_DELETED: 'Xóa voucher',
     ADMIN_PRODUCT_CREATED: 'Tạo sản phẩm',
     ADMIN_PRODUCT_UPDATED: 'Sửa sản phẩm / giá',
+    ADMIN_PRODUCT_IMAGE_UPDATED: 'Cập nhật ảnh SP',
+    ADMIN_PRODUCT_IMAGE_RESET: 'Khôi phục ảnh gốc SP',
     ADMIN_PRODUCT_SOFT_DELETED: 'Ẩn sản phẩm',
     ADMIN_PRODUCT_RESTORED: 'Khôi phục sản phẩm',
     ADMIN_INVENTORY_ADJUSTED: 'Điều chỉnh tồn kho',
     ADMIN_CATEGORY_CREATED: 'Tạo danh mục',
     ADMIN_CATEGORY_UPDATED: 'Sửa danh mục',
     ADMIN_CATEGORY_DELETED: 'Xóa danh mục',
+    ADMIN_COMBO_CREATED: 'Tạo combo',
+    ADMIN_COMBO_UPDATED: 'Sửa combo',
+    ADMIN_COMBO_DELETED: 'Xóa combo',
     ADMIN_REVIEW_DELETED: 'Xóa đánh giá',
     ADMIN_MANUAL_PAYMENT_RECONCILE: 'Đối soát thủ công',
     ADMIN_GMAIL_SYNC_TRIGGERED: 'Đồng bộ Gmail',
@@ -79,7 +84,7 @@
     const a = String(action || '');
     if (/COUPON|RECON|GMAIL|PAYMENT|REFUND|CSV|PAYOS/.test(a)) return 'finance';
     if (/ORDER/.test(a)) return 'order';
-    if (/PRODUCT|CATEGORY|INVENTORY/.test(a)) return 'catalog';
+    if (/PRODUCT|CATEGORY|COMBO|INVENTORY/.test(a)) return 'catalog';
     if (/PASSWORD|OTP|LOGIN|USER|CONSENT/.test(a)) return 'security';
     return 'system';
   }
@@ -103,6 +108,9 @@
     if (meta.deletedSnapshot && meta.deletedSnapshot.discountValue !== undefined) parts.push('Đã xóa: ' + meta.deletedSnapshot.discountType + ' ' + meta.deletedSnapshot.discountValue);
     if (meta.beforeActive !== undefined && meta.afterActive !== undefined) parts.push((meta.beforeActive ? 'Mở' : 'Tắt') + ' → ' + (meta.afterActive ? 'Mở' : 'Tắt'));
     if (meta.deletedName) parts.push('Xóa: ' + meta.deletedName);
+    if (meta.discountVnd !== undefined && meta.itemCount !== undefined) parts.push('Giảm ' + meta.discountVnd + ' ₫ · ' + meta.itemCount + ' SP');
+    if (meta.source === 'upload' && meta.byteLength) parts.push('Tải ảnh ' + meta.mime + ' (' + Math.round(meta.byteLength / 1024) + ' KB)');
+    if (meta.source === 'path' && meta.imagePath) parts.push('Ảnh: ' + meta.imagePath);
     if (meta.authorName && meta.rating) parts.push(meta.authorName + ' · ' + meta.rating + '★');
     if (meta.otpVerified === true) parts.push('Đã xác thực OTP');
     if (meta.attempt !== undefined) parts.push('Lần sai thứ ' + meta.attempt);
@@ -233,7 +241,7 @@
           <% if ((dashboard.lowStockProducts || []).length === 0) { %>
             <p class="muted">Tồn kho ổn định — không có sản phẩm nào dưới ngưỡng cảnh báo.</p>
           <% } else { %>
-            <div class="table-wrap">
+            <div class="table-wrap admin-mini-table">
               <table>
                 <thead><tr><th>Sản phẩm</th><th>Còn lại</th></tr></thead>
                 <tbody>
@@ -259,7 +267,7 @@
           <% if (dashboard.orders.length === 0) { %>
             <p class="muted">Chưa có đơn hàng nào.</p>
           <% } else { %>
-            <div class="table-wrap">
+            <div class="table-wrap admin-mini-table">
               <table>
                 <thead><tr><th>Mã đơn</th><th>Trạng thái</th><th>Tổng tiền</th></tr></thead>
                 <tbody>
@@ -458,22 +466,53 @@
         </label>
       </div>
 
+      <details id="admin-product-image-drawer" class="filter-details admin-modal-card">
+        <summary id="admin-product-image-title">Quản lý ảnh sản phẩm (Chọn nút "Ảnh SP" ở bảng bên dưới)</summary>
+        <form id="admin-product-image-form">
+          <input type="hidden" id="img-prod-id" value="">
+          <div class="form-grid">
+            <div class="field">
+              <label for="img-file-input">Tải ảnh mới (PNG / JPEG / WebP, tự nén &le; 200 KB)</label>
+              <input id="img-file-input" type="file" accept="image/png,image/jpeg,image/webp" class="input">
+            </div>
+            <div class="field">
+              <label for="img-path-input">Hoặc chọn đường dẫn nội bộ</label>
+              <input id="img-path-input" name="imagePath" type="text" class="input mono" placeholder="/images/products/ten-file.jpg">
+            </div>
+            <div class="field">
+              <label for="img-alt-input">Mô tả ảnh (Alt SEO)</label>
+              <input id="img-alt-input" name="alt" type="text" class="input" maxlength="160" placeholder="Mô tả ngắn hình ảnh sản phẩm">
+            </div>
+            <div class="field header-actions">
+              <button type="submit" id="img-submit-btn" class="btn btn-primary btn-sm">Lưu ảnh sản phẩm</button>
+              <button type="button" id="img-reset-btn" class="btn btn-secondary btn-sm">Khôi phục ảnh gốc</button>
+            </div>
+          </div>
+          <small id="img-upload-status" class="muted"></small>
+        </form>
+      </details>
+
       <div class="table-wrap">
         <table>
           <thead><tr><th>Sản phẩm</th><th>Giá bán</th><th>Tồn</th><th>Cập nhật kho / Thao tác</th></tr></thead>
           <tbody>
             <% dashboard.products.forEach(function(p) { %>
               <% const pSym = adminSymMap[p.productType] || adminSymMap.sofa; %>
+              <% const pImg = typeof getProductImage === 'function' ? getProductImage(p) : null; %>
               <% const _isLow = p.stockQuantity <= (dashboard.kpis.lowStockThreshold || 3); %>
               <tr data-product-row="1" data-low-stock="<%= _isLow ? '1' : '0' %>" data-product-search="<%= (p.name + ' ' + p.sku).toLowerCase() %>">
                 <td>
                   <div class="media-row">
-                    <span class="thumb-mini" aria-hidden="true">
-                      <svg viewBox="<%= pSym.vb %>"><use href="#<%= pSym.id %>"/></svg>
-                    </span>
+                    <% if (pImg) { %>
+                      <img class="admin-img-thumb" src="<%= pImg.imageUrl %>" alt="<%= pImg.alt || p.name %>" loading="lazy">
+                    <% } else { %>
+                      <span class="thumb-mini" aria-hidden="true">
+                        <svg viewBox="<%= pSym.vb %>"><use href="#<%= pSym.id %>"/></svg>
+                      </span>
+                    <% } %>
                     <div>
                       <strong><%= p.name %></strong>
-                      <div class="muted mono"><%= p.sku %> · <%= p.lengthCm %>×<%= p.depthCm %>×<%= p.heightCm %>cm <% if (p.isDeleted) { %><span class="badge badge-danger nowrap">ĐÃ ẨN</span><% } %></div>
+                      <div class="muted mono"><%= p.sku %> · <%= p.lengthCm %>×<%= p.depthCm %>×<%= p.heightCm %>cm <% if (p.isDeleted) { %><span class="badge badge-danger nowrap">ĐÃ ẨN</span><% } %> <% if (pImg && pImg.isAdminOverride) { %><span class="badge badge-sage nowrap">Ảnh tùy chỉnh</span><% } %></div>
                     </div>
                   </div>
                 </td>
@@ -493,6 +532,14 @@
                         data-action="admin-edit-product"
                         data-product-json="<%= JSON.stringify({ id: p.id, sku: p.sku, categoryId: p.categoryId, productType: p.productType, style: p.style, name: p.name, slug: p.slug, description: p.description, priceVnd: p.priceVnd, stockQuantity: p.stockQuantity, lengthCm: p.lengthCm, depthCm: p.depthCm, heightCm: p.heightCm, colorHex: p.colorHex, material: p.material }) %>"
                       >Sửa</button>
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-xs nowrap"
+                        data-action="admin-edit-product-image"
+                        data-product-id="<%= p.id %>"
+                        data-product-name="<%= p.name %>"
+                        data-product-img="<%= pImg ? pImg.imageUrl : '' %>"
+                      >Ảnh SP</button>
                       <button type="button" class="btn <%= p.isDeleted ? 'btn-sage' : 'btn-danger' %> btn-xs nowrap" data-action="admin-toggle-product-delete" data-product-id="<%= p.id %>" data-next-deleted="<%= p.isDeleted ? 'false' : 'true' %>">
                         <%= p.isDeleted ? 'Khôi phục' : 'Ẩn sản phẩm' %>
                       </button>
@@ -561,19 +608,91 @@
 
       <section class="section">
         <h2>Bộ sưu tập Combo (<%= _combos.length %>)</h2>
+        <details id="admin-combo-drawer" class="filter-details">
+          <summary id="admin-combo-form-title">Tạo bộ sưu tập Combo mới</summary>
+          <form id="admin-combo-form">
+            <input type="hidden" id="combo-edit-mode" value="create">
+            <div class="form-grid">
+              <div class="field"><label for="combo-id">Mã Combo (in hoa)</label><input id="combo-id" name="id" type="text" class="input mono" maxlength="30" placeholder="vd: COMBO-07"></div>
+              <div class="field"><label for="combo-name">Tên bộ sưu tập</label><input id="combo-name" name="name" type="text" class="input" required minlength="2" maxlength="200"></div>
+              <div class="field">
+                <label for="combo-cat">Danh mục</label>
+                <select id="combo-cat" name="categoryId" class="select" required>
+                  <% (dashboard.categories || []).forEach(function(cat) { %>
+                    <option value="<%= cat.id %>"><%= cat.name %></option>
+                  <% }) %>
+                </select>
+              </div>
+              <div class="field">
+                <label for="combo-style">Phong cách</label>
+                <select id="combo-style" name="style" class="select" required>
+                  <% (catalogStyles || []).forEach(function(st) { %><option value="<%= st %>"><%= st %></option><% }) %>
+                </select>
+              </div>
+              <div class="field"><label for="combo-discount">Giảm giá trọn bộ (VND)</label><input id="combo-discount" name="discountVnd" type="number" min="0" step="1" class="input" required value="500000"></div>
+              <div class="field">
+                <label for="combo-active">Trạng thái hiển thị</label>
+                <select id="combo-active" name="isActive" class="select">
+                  <option value="true">Đang mở bán</option>
+                  <option value="false">Tạm ẩn</option>
+                </select>
+              </div>
+              <div class="field field-full"><label for="combo-desc">Mô tả bộ sưu tập</label><input id="combo-desc" name="description" type="text" class="input" required maxlength="1000"></div>
+            </div>
+            <div class="field">
+              <div class="section-head compact-head">
+                <label>Sản phẩm trong Combo</label>
+                <button type="button" class="btn btn-secondary btn-xs" id="combo-add-item-btn">+ Thêm sản phẩm</button>
+              </div>
+              <div id="combo-items-container" class="admin-combo-items-list"></div>
+              <select id="combo-product-options-template" class="hidden" aria-hidden="true">
+                <% dashboard.products.filter(function(p) { return !p.isDeleted; }).forEach(function(p) { %>
+                  <option value="<%= p.id %>"><%= p.name %> (<%= p.sku %> · <%= p.priceFormatted %>)</option>
+                <% }) %>
+              </select>
+            </div>
+            <div class="header-actions">
+              <button type="submit" id="combo-submit-btn" class="btn btn-primary btn-sm">Tạo Combo</button>
+              <button type="button" id="combo-cancel-edit" class="btn btn-secondary btn-sm hidden">Hủy sửa</button>
+            </div>
+          </form>
+        </details>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Mã</th><th>Tên bộ sưu tập</th><th>Phong cách</th><th>Giá trọn bộ</th></tr></thead>
+            <thead><tr><th>Mã</th><th>Tên bộ sưu tập</th><th>Sản phẩm trong bộ</th><th>Giảm giá</th><th>Giá trọn bộ</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
             <tbody>
               <% if (_combos.length === 0) { %>
-                <tr><td colspan="4" class="muted">Chưa có bộ sưu tập combo nào.</td></tr>
+                <tr><td colspan="7" class="muted">Chưa có bộ sưu tập combo nào.</td></tr>
               <% } else { %>
                 <% _combos.forEach(function(cb) { %>
                   <tr>
-                    <td class="mono"><strong><%= cb.id %></strong></td>
-                    <td><strong><%= cb.name %></strong></td>
-                    <td><span class="badge"><%= cb.style %></span></td>
-                    <td class="price-nowrap"><strong><%= cb.bundlePriceFormatted %></strong></td>
+                    <td class="mono nowrap"><strong><%= cb.id %></strong><div class="muted"><%= cb.style %></div></td>
+                    <td><strong><%= cb.name %></strong><div class="muted"><%= cb.description %></div></td>
+                    <td>
+                      <% (cb.itemsDetailed || []).forEach(function(it) { %>
+                        <div><%= it.quantity %>× <%= it.productName %></div>
+                      <% }) %>
+                    </td>
+                    <td class="price-nowrap">-<%= cb.discountFormatted %></td>
+                    <td class="price-nowrap"><strong><%= cb.bundlePriceFormatted %></strong><div class="muted"><%= cb.retailTotalFormatted %></div></td>
+                    <td><span class="badge <%= cb.isActive ? 'badge-sage' : 'badge-danger' %>"><%= cb.isActive ? 'Đang mở' : 'Tạm ẩn' %></span></td>
+                    <td>
+                      <div class="admin-cat-actions">
+                        <button
+                          type="button"
+                          class="btn btn-secondary btn-xs nowrap"
+                          data-action="admin-edit-combo"
+                          data-combo-json="<%= JSON.stringify({ id: cb.id, categoryId: cb.categoryId, style: cb.style, name: cb.name, description: cb.description, discountVnd: cb.discountVnd, isActive: cb.isActive, items: cb.items }) %>"
+                        >Sửa</button>
+                        <button
+                          type="button"
+                          class="btn btn-danger btn-xs nowrap"
+                          data-action="admin-delete-combo"
+                          data-combo-id="<%= cb.id %>"
+                          data-combo-name="<%= cb.name %>"
+                        >Xóa</button>
+                      </div>
+                    </td>
                   </tr>
                 <% }) %>
               <% } %>

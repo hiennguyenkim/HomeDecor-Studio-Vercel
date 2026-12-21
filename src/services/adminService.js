@@ -6,15 +6,63 @@ const { INVENTORY_LOG_REASONS } = require('../domain/inventoryDecision');
 const { CATALOG_STYLES, CATALOG_PRODUCT_TYPES } = require('../domain/catalogReferenceConstants');
 const { normalizeSearchText, isValidProductType } = require('../domain/validationAndSearch');
 const { formatBigIntStr } = require('../domain/money');
+const { detectImageMagicMime } = require('../infra/cryptoSecurity');
 const { formatVndDisplay } = require('./catalogService');
 const { AppError } = require('../middlewares/errorHandler');
 
 const LOW_STOCK_THRESHOLD = 3; // Frozen SRS V2.1 FR-C7.1 (stock_quantity <= 3)
 
 const SAFE_ID_RE = /^[a-z0-9][a-z0-9_-]{1,30}$/;
+const SAFE_COMBO_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{1,30}$/;
 const SAFE_SKU_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,62}$/;
 const SAFE_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
+const SAFE_LOCAL_IMG_PATH_RE = /^\/images\/products\/[a-zA-Z0-9][a-zA-Z0-9._-]*\.(?:jpe?g|png|webp)$/;
+const PRODUCT_IMG_UPDATED_ACTION = 'ADMIN_PRODUCT_IMAGE_UPDATED';
+const PRODUCT_IMG_RESET_ACTION = 'ADMIN_PRODUCT_IMAGE_RESET';
+const MAX_PRODUCT_IMAGE_BYTES = 200 * 1024; // 200 KB decoded (Zero-DDL JSON-safe across Vercel + TiDB)
+const ALLOWED_PRODUCT_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const STRIPPED_AUDIT_KEYS = new Set(['dataBase64', 'otpHash', 'tokenHash']);
+
+function sanitizeAuditMetadata(meta) {
+  if (!meta || typeof meta !== 'object') return {};
+  const clean = {};
+  for (const [k, v] of Object.entries(meta)) {
+    if (STRIPPED_AUDIT_KEYS.has(k)) continue;
+    clean[k] = v;
+  }
+  return clean;
+}
+
+function sanitizeAuditRow(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    metadata: sanitizeAuditMetadata(row.metadata),
+  };
+}
+
+const comboItemInputSchema = z.object({
+  productId: z.string().trim().min(1).max(32),
+  quantity: z.coerce.number().int().min(1).max(50),
+});
+
+const comboBaseSchema = z.object({
+  categoryId: z.string().trim().min(1).max(32),
+  style: z.string().trim().transform((v) => v.toUpperCase()).refine((v) => CATALOG_STYLES.includes(v), 'Invalid style'),
+  name: z.string().trim().min(2).max(200),
+  description: z.string().trim().min(1).max(1000),
+  discountVnd: z.preprocess(
+    (v) => (typeof v === 'number' && Number.isInteger(v) ? String(v) : typeof v === 'string' && v.trim() !== '' ? v.trim() : '0'),
+    z.string().regex(/^\d{1,12}$/)
+  ),
+  isActive: z.boolean().optional().default(true),
+  items: z.array(comboItemInputSchema).min(1).max(20),
+});
+
+const createComboSchema = comboBaseSchema.extend({
+  id: z.string().trim().toUpperCase().regex(SAFE_COMBO_ID_RE).optional(),
+});
 
 function slugifyAscii(text) {
   const normalized = normalizeSearchText(String(text || ''))
@@ -59,6 +107,429 @@ function buildProductSearchText({ name, sku, material, productType, style }) {
 }
 
 function createAdminService({ repository, catalogService, checkoutAndOrderService, outboxWorkerService }) {
+  let imageOverrideCache = { loadedAtMs: 0, map: new Map() };
+  const IMAGE_CACHE_TTL_MS = 10000;
+
+  async function computeProductImageOverrides({ forceRefresh = false } = {}) {
+    if (!forceRefresh && Date.now() - imageOverrideCache.loadedAtMs < IMAGE_CACHE_TTL_MS) {
+      return imageOverrideCache.map;
+    }
+    const nextMap = new Map();
+    if (typeof repository.listAuditLogsFiltered === 'function') {
+      const [updatedLogs, resetLogs] = await Promise.all([
+        repository.listAuditLogsFiltered({ action: PRODUCT_IMG_UPDATED_ACTION, entityType: 'PRODUCT', limit: 100 }),
+        repository.listAuditLogsFiltered({ action: PRODUCT_IMG_RESET_ACTION, entityType: 'PRODUCT', limit: 100 }),
+      ]);
+      const combined = [];
+      for (const lg of updatedLogs || []) combined.push({ type: 'SET', lg });
+      for (const lg of resetLogs || []) combined.push({ type: 'RESET', lg });
+      combined.sort((a, b) => new Date(a.lg.createdAt || 0).getTime() - new Date(b.lg.createdAt || 0).getTime());
+      for (const entry of combined) {
+        const pid = String(entry.lg.entityId || '');
+        if (!pid) continue;
+        if (entry.type === 'RESET') {
+          nextMap.delete(pid);
+        } else {
+          const meta = entry.lg.metadata || {};
+          if (meta.source === 'upload' && meta.sha256 && meta.mime) {
+            nextMap.set(pid, {
+              source: 'upload',
+              imageUrl: `/api/v1/media/products/${encodeURIComponent(pid)}?v=${String(meta.sha256).slice(0, 8)}`,
+              mime: meta.mime,
+              sha256: meta.sha256,
+              alt: meta.alt || '',
+              disclosureLabel: 'Ảnh sản phẩm cập nhật bởi quản trị viên',
+            });
+          } else if (meta.source === 'path' && SAFE_LOCAL_IMG_PATH_RE.test(String(meta.imagePath || ''))) {
+            nextMap.set(pid, {
+              source: 'path',
+              imageUrl: String(meta.imagePath),
+              mime: null,
+              sha256: null,
+              alt: meta.alt || '',
+              disclosureLabel: 'Ảnh sản phẩm nội bộ cửa hàng',
+            });
+          }
+        }
+      }
+    }
+    imageOverrideCache = { loadedAtMs: Date.now(), map: nextMap };
+    return nextMap;
+  }
+
+  async function getProductImageOverridesMap() {
+    return computeProductImageOverrides({ forceRefresh: false });
+  }
+
+  async function getProductImageBinary(productId) {
+    if (typeof repository.listAuditLogsFiltered !== 'function') return null;
+    const pid = String(productId || '').trim();
+    if (!SAFE_ID_RE.test(pid)) return null;
+    const [updatedLogs, resetLogs] = await Promise.all([
+      repository.listAuditLogsFiltered({ action: PRODUCT_IMG_UPDATED_ACTION, entityType: 'PRODUCT', entityId: pid, limit: 1 }),
+      repository.listAuditLogsFiltered({ action: PRODUCT_IMG_RESET_ACTION, entityType: 'PRODUCT', entityId: pid, limit: 1 }),
+    ]);
+    const latestSet = Array.isArray(updatedLogs) && updatedLogs[0] ? updatedLogs[0] : null;
+    if (!latestSet) return null;
+    const latestReset = Array.isArray(resetLogs) && resetLogs[0] ? resetLogs[0] : null;
+    if (latestReset && new Date(latestReset.createdAt || 0).getTime() >= new Date(latestSet.createdAt || 0).getTime()) {
+      return null;
+    }
+    const meta = latestSet.metadata || {};
+    if (meta.source !== 'upload' || !meta.dataBase64 || !ALLOWED_PRODUCT_IMAGE_MIMES.has(meta.mime)) {
+      return null;
+    }
+    const buffer = Buffer.from(String(meta.dataBase64), 'base64');
+    return { buffer, mime: meta.mime, sha256: meta.sha256 || null };
+  }
+
+  async function setProductImage(productId, payload, { actor, correlationId = null }) {
+    const pid = String(productId || '').trim();
+    const product = typeof repository.findProductById === 'function' ? await repository.findProductById(pid) : null;
+    if (!product) {
+      throw new AppError('Product not found', {
+        statusCode: 404,
+        code: 'PRODUCT_NOT_FOUND',
+        publicMessage: 'Không tìm thấy sản phẩm.',
+      });
+    }
+    const rawPath = payload && typeof payload.imagePath === 'string' ? payload.imagePath.trim() : '';
+    const rawBase64 = payload && typeof payload.imageBase64 === 'string' ? payload.imageBase64.trim() : '';
+    const alt = payload && typeof payload.alt === 'string' ? payload.alt.trim().slice(0, 160) : product.name;
+
+    if (rawBase64) {
+      const stripped = rawBase64.replace(/^data:image\/(?:png|jpeg|jpg|webp);base64,/i, '').replace(/\s+/g, '');
+      if (!/^[A-Za-z0-9+/=]+$/.test(stripped)) {
+        throw new AppError('Invalid base64 image payload', {
+          statusCode: 400,
+          code: 'INVALID_IMAGE_DATA',
+          publicMessage: 'Dữ liệu ảnh tải lên không hợp lệ.',
+        });
+      }
+      const buffer = Buffer.from(stripped, 'base64');
+      if (buffer.length === 0 || buffer.length > MAX_PRODUCT_IMAGE_BYTES) {
+        throw new AppError('Image size out of bounds', {
+          statusCode: 400,
+          code: 'INVALID_IMAGE_SIZE',
+          publicMessage: 'Ảnh tải lên phải lớn hơn 0 byte và không vượt quá 200 KB (hệ thống tự nén trước khi gửi).',
+        });
+      }
+      const detectedMime = detectImageMagicMime(buffer);
+      if (!detectedMime || !ALLOWED_PRODUCT_IMAGE_MIMES.has(detectedMime)) {
+        throw new AppError('Disallowed or spoofed image MIME type', {
+          statusCode: 400,
+          code: 'INVALID_IMAGE_MIME',
+          publicMessage: 'Chỉ chấp nhận tệp ảnh thật PNG, JPEG hoặc WebP (đã chặn SVG/script giả mạo).',
+        });
+      }
+      const sha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+      await repository.appendAuditLog({
+        actorUserId: actor.id,
+        actorRole: actor.role,
+        action: PRODUCT_IMG_UPDATED_ACTION,
+        entityType: 'PRODUCT',
+        entityId: pid,
+        correlationId,
+        metadata: {
+          source: 'upload',
+          mime: detectedMime,
+          byteLength: buffer.length,
+          sha256,
+          alt,
+          dataBase64: buffer.toString('base64'),
+        },
+      });
+      imageOverrideCache = { loadedAtMs: 0, map: new Map() };
+      return {
+        productId: pid,
+        source: 'upload',
+        mime: detectedMime,
+        byteLength: buffer.length,
+        sha256,
+        imageUrl: `/api/v1/media/products/${encodeURIComponent(pid)}?v=${sha256.slice(0, 8)}`,
+      };
+    }
+
+    if (rawPath) {
+      if (rawPath.includes('..') || !SAFE_LOCAL_IMG_PATH_RE.test(rawPath)) {
+        throw new AppError('Unsafe or unsupported image path', {
+          statusCode: 400,
+          code: 'INVALID_IMAGE_PATH',
+          publicMessage: 'Đường dẫn ảnh chỉ được dùng tệp nội bộ /images/products/*.jpg|png|webp (chặn URL ngoài, SVG, javascript: và path traversal).',
+        });
+      }
+      await repository.appendAuditLog({
+        actorUserId: actor.id,
+        actorRole: actor.role,
+        action: PRODUCT_IMG_UPDATED_ACTION,
+        entityType: 'PRODUCT',
+        entityId: pid,
+        correlationId,
+        metadata: { source: 'path', imagePath: rawPath, alt },
+      });
+      imageOverrideCache = { loadedAtMs: 0, map: new Map() };
+      return { productId: pid, source: 'path', imageUrl: rawPath };
+    }
+
+    throw new AppError('Missing image upload or path', {
+      statusCode: 400,
+      code: 'IMAGE_PAYLOAD_REQUIRED',
+      publicMessage: 'Vui lòng chọn tệp ảnh PNG/JPEG/WebP hoặc nhập đường dẫn /images/products/...',
+    });
+  }
+
+  async function resetProductImage(productId, { actor, correlationId = null }) {
+    const pid = String(productId || '').trim();
+    const product = typeof repository.findProductById === 'function' ? await repository.findProductById(pid) : null;
+    if (!product) {
+      throw new AppError('Product not found', {
+        statusCode: 404,
+        code: 'PRODUCT_NOT_FOUND',
+        publicMessage: 'Không tìm thấy sản phẩm.',
+      });
+    }
+    await repository.appendAuditLog({
+      actorUserId: actor.id,
+      actorRole: actor.role,
+      action: PRODUCT_IMG_RESET_ACTION,
+      entityType: 'PRODUCT',
+      entityId: pid,
+      correlationId,
+      metadata: { sku: product.sku },
+    });
+    imageOverrideCache = { loadedAtMs: 0, map: new Map() };
+    return { productId: pid, reset: true };
+  }
+
+  async function decorateCombosWithTotals(rawCombos, allProducts) {
+    const prodMap = new Map((allProducts || []).map((p) => [p.id, p]));
+    return (rawCombos || []).map((cb) => {
+      let retailVnd = 0n;
+      const itemsDetailed = (cb.items || []).map((it) => {
+        const p = prodMap.get(it.productId);
+        const unit = p ? BigInt(p.priceVnd) : 0n;
+        retailVnd += unit * BigInt(it.quantity || 0);
+        return {
+          productId: it.productId,
+          productName: p ? p.name : it.productId,
+          sku: p ? p.sku : '',
+          quantity: Number(it.quantity || 1),
+        };
+      });
+      const discVnd = BigInt(cb.discountVnd || '0');
+      const bundleVnd = retailVnd > discVnd ? retailVnd - discVnd : 0n;
+      return {
+        ...cb,
+        itemsDetailed,
+        retailTotalVnd: formatBigIntStr(retailVnd),
+        retailTotalFormatted: formatVndDisplay(retailVnd),
+        discountFormatted: formatVndDisplay(discVnd),
+        bundlePriceVnd: formatBigIntStr(bundleVnd),
+        bundlePriceFormatted: formatVndDisplay(bundleVnd),
+      };
+    });
+  }
+
+  async function listCombosAdmin() {
+    const [combos, products] = await Promise.all([
+      typeof repository.listCombos === 'function' ? repository.listCombos() : Promise.resolve([]),
+      repository.listProducts({ includeDeleted: true }),
+    ]);
+    return decorateCombosWithTotals(combos, products);
+  }
+
+  function dedupeAndValidateComboItems(items) {
+    const seen = new Set();
+    const out = [];
+    for (const it of items) {
+      if (seen.has(it.productId)) {
+        throw new AppError('Duplicate productId in combo items', {
+          statusCode: 400,
+          code: 'COMBO_DUPLICATE_ITEM',
+          publicMessage: `Sản phẩm ${it.productId} bị lặp trong cùng một Combo.`,
+        });
+      }
+      seen.add(it.productId);
+      out.push({ productId: it.productId, quantity: Number(it.quantity) });
+    }
+    return out;
+  }
+
+  async function createCombo(payload, { actor, correlationId = null }) {
+    const parsed = createComboSchema.safeParse(payload || {});
+    if (!parsed.success) {
+      throw new AppError('Invalid combo payload', {
+        statusCode: 400,
+        code: 'INVALID_COMBO_INPUT',
+        publicMessage: 'Dữ liệu Combo không hợp lệ (cần tên, danh mục, phong cách, giảm giá >= 0 và tối thiểu 1 sản phẩm).',
+      });
+    }
+    const data = parsed.data;
+    const cleanItems = dedupeAndValidateComboItems(data.items);
+    const comboId = data.id || `COMBO-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    return repository.withTransaction(async (tx) => {
+      const cat = await tx.findCategoryById(data.categoryId);
+      if (!cat) {
+        throw new AppError('Category not found', {
+          statusCode: 400,
+          code: 'CATEGORY_NOT_FOUND',
+          publicMessage: 'Danh mục được chọn không tồn tại.',
+        });
+      }
+      let retailVnd = 0n;
+      for (const it of cleanItems) {
+        const p = await tx.findProductById(it.productId);
+        if (!p) {
+          throw new AppError('Product not found for combo item', {
+            statusCode: 400,
+            code: 'PRODUCT_NOT_FOUND',
+            publicMessage: `Sản phẩm ${it.productId} không tồn tại.`,
+          });
+        }
+        retailVnd += BigInt(p.priceVnd) * BigInt(it.quantity);
+      }
+      if (BigInt(data.discountVnd) >= retailVnd) {
+        throw new AppError('Combo discount exceeds retail total', {
+          statusCode: 400,
+          code: 'COMBO_DISCOUNT_TOO_HIGH',
+          publicMessage: 'Mức giảm giá Combo phải nhỏ hơn tổng giá bán lẻ các sản phẩm trong bộ.',
+        });
+      }
+      let created;
+      try {
+        created = await tx.createCombo({
+          id: comboId,
+          categoryId: data.categoryId,
+          style: data.style,
+          name: data.name,
+          description: data.description,
+          discountVnd: data.discountVnd,
+          isActive: data.isActive,
+          items: cleanItems,
+        });
+      } catch (err) {
+        if (err && err.code === 'COMBO_DUPLICATE_KEY') {
+          throw new AppError('Duplicate combo ID', {
+            statusCode: 409,
+            code: 'COMBO_DUPLICATE_KEY',
+            publicMessage: `Mã Combo ${comboId} đã tồn tại.`,
+          });
+        }
+        throw err;
+      }
+      await tx.appendAuditLog({
+        actorUserId: actor.id,
+        actorRole: actor.role,
+        action: 'ADMIN_COMBO_CREATED',
+        entityType: 'COMBO',
+        entityId: created.id,
+        correlationId,
+        metadata: {
+          name: created.name,
+          discountVnd: created.discountVnd,
+          itemCount: created.items.length,
+          items: created.items,
+        },
+      });
+      return created;
+    });
+  }
+
+  async function updateCombo(comboId, payload, { actor, correlationId = null }) {
+    const parsed = comboBaseSchema.safeParse(payload || {});
+    if (!parsed.success) {
+      throw new AppError('Invalid combo update payload', {
+        statusCode: 400,
+        code: 'INVALID_COMBO_INPUT',
+        publicMessage: 'Dữ liệu cập nhật Combo không hợp lệ.',
+      });
+    }
+    const data = parsed.data;
+    const cleanItems = dedupeAndValidateComboItems(data.items);
+    return repository.withTransaction(async (tx) => {
+      const before = await tx.findComboById(comboId);
+      if (!before) {
+        throw new AppError('Combo not found', {
+          statusCode: 404,
+          code: 'COMBO_NOT_FOUND',
+          publicMessage: `Không tìm thấy Combo ${comboId}.`,
+        });
+      }
+      const cat = await tx.findCategoryById(data.categoryId);
+      if (!cat) {
+        throw new AppError('Category not found', {
+          statusCode: 400,
+          code: 'CATEGORY_NOT_FOUND',
+          publicMessage: 'Danh mục được chọn không tồn tại.',
+        });
+      }
+      let retailVnd = 0n;
+      for (const it of cleanItems) {
+        const p = await tx.findProductById(it.productId);
+        if (!p) {
+          throw new AppError('Product not found for combo item', {
+            statusCode: 400,
+            code: 'PRODUCT_NOT_FOUND',
+            publicMessage: `Sản phẩm ${it.productId} không tồn tại.`,
+          });
+        }
+        retailVnd += BigInt(p.priceVnd) * BigInt(it.quantity);
+      }
+      if (BigInt(data.discountVnd) >= retailVnd) {
+        throw new AppError('Combo discount exceeds retail total', {
+          statusCode: 400,
+          code: 'COMBO_DISCOUNT_TOO_HIGH',
+          publicMessage: 'Mức giảm giá Combo phải nhỏ hơn tổng giá bán lẻ các sản phẩm trong bộ.',
+        });
+      }
+      const updated = await tx.updateCombo(comboId, {
+        categoryId: data.categoryId,
+        style: data.style,
+        name: data.name,
+        description: data.description,
+        discountVnd: data.discountVnd,
+        isActive: data.isActive,
+        items: cleanItems,
+      });
+      await tx.appendAuditLog({
+        actorUserId: actor.id,
+        actorRole: actor.role,
+        action: 'ADMIN_COMBO_UPDATED',
+        entityType: 'COMBO',
+        entityId: updated.id,
+        correlationId,
+        metadata: {
+          before: { name: before.name, discountVnd: before.discountVnd, isActive: before.isActive, itemCount: before.items.length },
+          after: { name: updated.name, discountVnd: updated.discountVnd, isActive: updated.isActive, itemCount: updated.items.length },
+        },
+      });
+      return updated;
+    });
+  }
+
+  async function deleteCombo(comboId, { actor, correlationId = null }) {
+    return repository.withTransaction(async (tx) => {
+      const deleted = await tx.deleteCombo(comboId);
+      if (!deleted) {
+        throw new AppError('Combo not found', {
+          statusCode: 404,
+          code: 'COMBO_NOT_FOUND',
+          publicMessage: `Không tìm thấy Combo ${comboId}.`,
+        });
+      }
+      await tx.appendAuditLog({
+        actorUserId: actor.id,
+        actorRole: actor.role,
+        action: 'ADMIN_COMBO_DELETED',
+        entityType: 'COMBO',
+        entityId: comboId,
+        correlationId,
+        metadata: { deletedName: deleted.name, discountVnd: deleted.discountVnd, itemCount: (deleted.items || []).length },
+      });
+      return { deleted: true, comboId };
+    });
+  }
+
   async function listCategoriesWithCounts() {
     const [categories, products, combos] = await Promise.all([
       repository.listCategories(),
@@ -171,7 +642,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
         manualReconciliationCount: manualReconciliationWebhooks.length,
       },
       categories,
-      combos: (combos || []).map((cb) => ({ ...cb, bundlePriceFormatted: formatVndDisplay(cb.bundlePriceVnd || '0') })),
+      combos: await decorateCombosWithTotals(combos, products),
       products: products.map((p) => ({ ...p, priceFormatted: formatVndDisplay(p.priceVnd) })),
       lowStockProducts,
       orders: orderBundles.map((b) => ({
@@ -183,7 +654,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
         payment: b.payment,
       })),
       inventoryLogs,
-      auditLogs,
+      auditLogs: (auditLogs || []).map(sanitizeAuditRow),
       outboxEvents: outboxEvents.slice(0, 40),
       webhookEvents: webhookEvents.slice(0, 40),
       bankNotificationsAvailable: bankNotifState.available,
@@ -291,10 +762,10 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
   }
 
   async function listAuditLogsFiltered(filters = {}) {
-    if (typeof repository.listAuditLogsFiltered === 'function') {
-      return repository.listAuditLogsFiltered(filters);
-    }
-    return repository.listAuditLogs({ limit: filters.limit || 60 });
+    const raw = typeof repository.listAuditLogsFiltered === 'function'
+      ? await repository.listAuditLogsFiltered(filters)
+      : await repository.listAuditLogs({ limit: filters.limit || 60 });
+    return (raw || []).map(sanitizeAuditRow);
   }
 
   async function createProduct(payload, { actor, correlationId = null }) {
@@ -732,6 +1203,14 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
     createCategory,
     updateCategory,
     deleteCategory,
+    listCombosAdmin,
+    createCombo,
+    updateCombo,
+    deleteCombo,
+    getProductImageOverridesMap,
+    getProductImageBinary,
+    setProductImage,
+    resetProductImage,
     createProduct,
     updateProduct,
     listCustomers,

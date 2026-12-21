@@ -36,7 +36,32 @@ function resolveExistingLocalImage(item, baseDir = PRODUCTS_IMG_DIR) {
  * src/public/images/products/ (zero external CDN, strict CSP `img-src 'self' data:`),
  * or null so templates fall back seamlessly to the Fusion inline SVG symbol.
  */
-function getProductImage(productOrKey, { baseDir = PRODUCTS_IMG_DIR } = {}) {
+function getProductImage(productOrKey, { baseDir = PRODUCTS_IMG_DIR, overridesMap = null } = {}) {
+  const pidKey =
+    typeof productOrKey === 'string'
+      ? productOrKey
+      : productOrKey && typeof productOrKey === 'object'
+        ? productOrKey.id || productOrKey.productId || ''
+        : '';
+
+  if (overridesMap && pidKey && overridesMap.has(pidKey)) {
+    const ov = overridesMap.get(pidKey);
+    if (ov && ov.imageUrl) {
+      return {
+        productId: pidKey,
+        slug: (productOrKey && productOrKey.slug) || pidKey,
+        imageUrl: ov.imageUrl,
+        webpUrl: null,
+        alt: ov.alt || (productOrKey && productOrKey.name) || pidKey,
+        sourceType: ov.source === 'upload' ? 'ADMIN_UPLOADED' : 'ADMIN_OVERRIDE_PATH',
+        disclosureLabel: ov.disclosureLabel || 'Ảnh sản phẩm cập nhật bởi quản trị viên',
+        commercialOdg06Verified: false,
+        sha256: ov.sha256 || null,
+        isAdminOverride: true,
+      };
+    }
+  }
+
   let item = null;
   if (typeof productOrKey === 'string') {
     item = byKey.get(productOrKey) || null;

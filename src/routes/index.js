@@ -142,6 +142,7 @@ function createRouter({ healthController, apiController, webController, config, 
 
   // Catalog, Combos & ODG-06 Asset Readiness
   router.get('/api/v1/categories', apiController.listCategories);
+  router.get('/api/v1/media/products/:productId', apiController.serveProductImageMedia);
   router.get('/api/v1/products', apiController.searchProducts);
   router.get('/api/v1/products/:id', apiController.getProduct);
   router.get('/api/v1/products/:id/reviews', apiController.listProductReviews);
@@ -199,6 +200,12 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/admin/categories', requireAdmin, apiController.adminCreateCategory);
   router.put('/api/v1/admin/categories/:categoryId', requireAdmin, apiController.adminUpdateCategory);
   router.delete('/api/v1/admin/categories/:categoryId', requireAdmin, apiController.adminDeleteCategory);
+  router.get('/api/v1/admin/combos', requireAdmin, apiController.adminListCombos);
+  router.post('/api/v1/admin/combos', requireAdmin, apiController.adminCreateCombo);
+  router.put('/api/v1/admin/combos/:comboId', requireAdmin, apiController.adminUpdateCombo);
+  router.delete('/api/v1/admin/combos/:comboId', requireAdmin, apiController.adminDeleteCombo);
+  router.put('/api/v1/admin/products/:productId/image', requireAdmin, apiController.adminSetProductImage);
+  router.delete('/api/v1/admin/products/:productId/image', requireAdmin, apiController.adminResetProductImage);
   router.get('/api/v1/admin/customers', requireAdmin, apiController.adminListCustomers);
   router.get('/api/v1/admin/customers/:customerId', requireAdmin, apiController.adminGetCustomer);
   router.post('/api/v1/admin/products', requireAdmin, apiController.adminCreateProduct);

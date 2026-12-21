@@ -772,7 +772,7 @@ function createMysqlStoreRepository({
         const existing = await dao.findCategoryById(categoryId);
         if (!existing) return null;
         const prodRows = await exec('SELECT COUNT(*) AS cnt FROM products WHERE category_id = ?', [categoryId]);
-        const comboRows = await exec('SELECT COUNT(*) AS cnt FROM curated_combos WHERE category_id = ?', [categoryId]);
+        const comboRows = await exec('SELECT COUNT(*) AS cnt FROM combos WHERE category_id = ?', [categoryId]);
         const prodCnt = Number((prodRows && prodRows[0] && prodRows[0].cnt) || 0);
         const comboCnt = Number((comboRows && comboRows[0] && comboRows[0].cnt) || 0);
         if (prodCnt > 0 || comboCnt > 0) {
@@ -1092,6 +1092,86 @@ function createMysqlStoreRepository({
           })),
           createdAt: fromMysqlDatetime3(c.created_at),
         };
+      },
+
+      async createCombo({ id, categoryId, style, name, description, discountVnd, isActive = true, items = [] }) {
+        try {
+          await exec(
+            'INSERT INTO combos (id, category_id, style, name, description, discount_vnd, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [id, categoryId, style, name, description, String(discountVnd || '0'), isActive ? 1 : 0]
+          );
+        } catch (err) {
+          if (err && err.code === 'ER_DUP_ENTRY') {
+            const dup = new Error('Combo ID already exists');
+            dup.code = 'COMBO_DUPLICATE_KEY';
+            throw dup;
+          }
+          if (err && err.code === 'ER_NO_REFERENCED_ROW_2') {
+            const fk = new Error('Referenced category does not exist');
+            fk.code = 'CATEGORY_NOT_FOUND';
+            throw fk;
+          }
+          throw err;
+        }
+        for (const it of items) {
+          try {
+            await exec(
+              'INSERT INTO combo_items (combo_id, product_id, quantity) VALUES (?, ?, ?)',
+              [id, it.productId, Number(it.quantity)]
+            );
+          } catch (err) {
+            if (err && err.code === 'ER_NO_REFERENCED_ROW_2') {
+              const fk = new Error(`Referenced product not found: ${it.productId}`);
+              fk.code = 'PRODUCT_NOT_FOUND';
+              throw fk;
+            }
+            throw err;
+          }
+        }
+        return dao.findComboById(id);
+      },
+
+      async updateCombo(comboId, { categoryId, style, name, description, discountVnd, isActive = true, items = [] }) {
+        const existing = await dao.findComboById(comboId);
+        if (!existing) return null;
+        try {
+          await exec(
+            'UPDATE combos SET category_id = ?, style = ?, name = ?, description = ?, discount_vnd = ?, is_active = ? WHERE id = ?',
+            [categoryId, style, name, description, String(discountVnd || '0'), isActive ? 1 : 0, comboId]
+          );
+        } catch (err) {
+          if (err && err.code === 'ER_NO_REFERENCED_ROW_2') {
+            const fk = new Error('Referenced category does not exist');
+            fk.code = 'CATEGORY_NOT_FOUND';
+            throw fk;
+          }
+          throw err;
+        }
+        await exec('DELETE FROM combo_items WHERE combo_id = ?', [comboId]);
+        for (const it of items) {
+          try {
+            await exec(
+              'INSERT INTO combo_items (combo_id, product_id, quantity) VALUES (?, ?, ?)',
+              [comboId, it.productId, Number(it.quantity)]
+            );
+          } catch (err) {
+            if (err && err.code === 'ER_NO_REFERENCED_ROW_2') {
+              const fk = new Error(`Referenced product not found: ${it.productId}`);
+              fk.code = 'PRODUCT_NOT_FOUND';
+              throw fk;
+            }
+            throw err;
+          }
+        }
+        return dao.findComboById(comboId);
+      },
+
+      async deleteCombo(comboId) {
+        const existing = await dao.findComboById(comboId);
+        if (!existing) return null;
+        await exec('DELETE FROM combo_items WHERE combo_id = ?', [comboId]);
+        await exec('DELETE FROM combos WHERE id = ?', [comboId]);
+        return existing;
       },
 
       async searchProductsByEscapedLike(escapedPattern, limit = 20, offset = 0) {
