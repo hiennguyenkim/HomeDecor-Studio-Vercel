@@ -332,7 +332,11 @@ test('DEF-04, DEF-05 & DEF-06: Customer timeline hides internal metadata, passwo
     const oldCookieA = custSessionA.getCookieHeader();
     const chg = await custSessionA.request('/api/v1/auth/password', {
       method: 'POST',
-      body: { currentPassword: 'CustomerRC#2026!', newPassword: 'NewStrongPass#2026!' },
+      body: {
+        currentPassword: 'CustomerRC#2026!',
+        newPassword: 'NewStrongPass#2026!',
+        confirmPassword: 'NewStrongPass#2026!',
+      },
     });
     assert.equal(chg.status, 200);
     assert.ok(chg.data.csrfToken);

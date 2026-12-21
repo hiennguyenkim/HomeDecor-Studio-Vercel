@@ -133,7 +133,8 @@ function createRouter({ healthController, apiController, webController, config, 
   router.patch('/api/v1/auth/profile', requireAuth, apiController.updateProfile);
   router.get('/api/v1/auth/address', requireAuth, apiController.getDefaultAddress);
   router.put('/api/v1/auth/address', requireAuth, apiController.saveDefaultAddress);
-  router.post('/api/v1/auth/password', requireAuth, apiController.changePassword);
+  router.post('/api/v1/auth/password/send-otp', requireAuth, authRateLimit, apiController.sendPasswordChangeOtp);
+  router.post('/api/v1/auth/password', requireAuth, authRateLimit, apiController.changePassword);
   router.post('/api/v1/auth/forgot-password', authRateLimit, apiController.forgotPassword);
   router.post('/api/v1/auth/reset-password', authRateLimit, apiController.resetPassword);
   router.get('/api/v1/auth/privacy-export', requireAuth, apiController.exportPrivacyData);
@@ -197,6 +198,7 @@ function createRouter({ healthController, apiController, webController, config, 
   router.get('/api/v1/admin/categories', requireAdmin, apiController.adminListCategories);
   router.post('/api/v1/admin/categories', requireAdmin, apiController.adminCreateCategory);
   router.put('/api/v1/admin/categories/:categoryId', requireAdmin, apiController.adminUpdateCategory);
+  router.delete('/api/v1/admin/categories/:categoryId', requireAdmin, apiController.adminDeleteCategory);
   router.get('/api/v1/admin/customers', requireAdmin, apiController.adminListCustomers);
   router.get('/api/v1/admin/customers/:customerId', requireAdmin, apiController.adminGetCustomer);
   router.post('/api/v1/admin/products', requireAdmin, apiController.adminCreateProduct);
@@ -234,7 +236,11 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/admin/studio/purge-expired-uploads', requireAdmin, apiController.adminPurgeExpiredRoomUploads);
   router.get('/api/v1/admin/coupons', requireAdmin, apiController.adminListCoupons);
   router.post('/api/v1/admin/coupons', requireAdmin, apiController.adminCreateCoupon);
+  router.put('/api/v1/admin/coupons/:code', requireAdmin, apiController.adminUpdateCoupon);
   router.patch('/api/v1/admin/coupons/:code', requireAdmin, apiController.adminToggleCoupon);
+  router.delete('/api/v1/admin/coupons/:code', requireAdmin, apiController.adminDeleteCoupon);
+  router.get('/api/v1/admin/reviews', requireAdmin, apiController.adminListReviews);
+  router.delete('/api/v1/admin/reviews/:reviewId', requireAdmin, apiController.adminDeleteReview);
   router.get('/api/v1/admin/payments/live-readiness', requireAdmin, apiController.adminGetPayOsLiveReadiness);
 
   return router;

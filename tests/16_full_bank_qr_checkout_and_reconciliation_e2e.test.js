@@ -152,6 +152,7 @@ describe('16 — HDS-VERCEL-FREE-02 (End-to-End Bank Transfer QR Checkout, Gmail
     process.env.DB_ENABLED = 'false';
     process.env.RATE_LIMIT_ENABLED = 'false';
     process.env.FEATURE_BANK_TRANSFER_QR = 'true';
+    process.env.BANK_QR_SIMULATION_ENABLED = 'true';
     process.env.BANK_WEBHOOK_SECRET = webhookSecret;
     process.env.BANK_QR_BIN = FIXTURES.expectedBankBin;
     process.env.BANK_QR_ACCOUNT_NUMBER = FIXTURES.expectedAccountNumber;

@@ -19,494 +19,675 @@
     mirror: { id: 'hds-sym-mirror', vb: '0 0 140 220' },
   };
   const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
+  const _coupons = (typeof coupons !== 'undefined' && Array.isArray(coupons)) ? coupons : [];
+  const _reviews = (typeof reviews !== 'undefined' && Array.isArray(reviews)) ? reviews : [];
+  const _combos = Array.isArray(dashboard.combos) ? dashboard.combos : [];
+  const _statusCounts = (dashboard.kpis && dashboard.kpis.statusCounts) || {};
+  const _totalOrd = Math.max(1, Number(dashboard.kpis.totalOrders || 0));
+  const _prodNameMap = {};
+  (dashboard.products || []).forEach(function (pr) { _prodNameMap[pr.id] = pr.name; });
+
+  const STATUS_VI = {
+    PENDING: 'Chờ xử lý',
+    PAID: 'Đã thanh toán',
+    SHIPPING: 'Đang giao',
+    COMPLETED: 'Hoàn tất',
+    CANCELLED: 'Đã hủy',
+    REFUNDED: 'Đã hoàn tiền',
+  };
+  const PM_VI = {
+    COD: 'COD',
+    PAYOS: 'PayOS',
+    BANK_TRANSFER_QR: 'VietQR',
+  };
+
+  const AUDIT_ACTION_VI = {
+    ADMIN_COUPON_CREATED: 'Tạo voucher',
+    ADMIN_COUPON_UPDATED: 'Sửa voucher',
+    ADMIN_COUPON_ACTIVATED: 'Kích hoạt voucher',
+    ADMIN_COUPON_DEACTIVATED: 'Tạm ngưng voucher',
+    ADMIN_COUPON_DELETED: 'Xóa voucher',
+    ADMIN_PRODUCT_CREATED: 'Tạo sản phẩm',
+    ADMIN_PRODUCT_UPDATED: 'Sửa sản phẩm / giá',
+    ADMIN_PRODUCT_SOFT_DELETED: 'Ẩn sản phẩm',
+    ADMIN_PRODUCT_RESTORED: 'Khôi phục sản phẩm',
+    ADMIN_INVENTORY_ADJUSTED: 'Điều chỉnh tồn kho',
+    ADMIN_CATEGORY_CREATED: 'Tạo danh mục',
+    ADMIN_CATEGORY_UPDATED: 'Sửa danh mục',
+    ADMIN_CATEGORY_DELETED: 'Xóa danh mục',
+    ADMIN_REVIEW_DELETED: 'Xóa đánh giá',
+    ADMIN_MANUAL_PAYMENT_RECONCILE: 'Đối soát thủ công',
+    ADMIN_GMAIL_SYNC_TRIGGERED: 'Đồng bộ Gmail',
+    ADMIN_RECON_CSV_EXPORTED: 'Xuất CSV tài chính',
+    ADMIN_PAYOS_EXPIRY_SWEEP: 'Quét hạn PayOS',
+    ADMIN_OUTBOX_DRAIN_TRIGGERED: 'Xử lý hàng đợi',
+    ADMIN_ROOM_UPLOADS_PURGED: 'Dọn ảnh hết hạn',
+    PASSWORD_CHANGED: 'Đổi mật khẩu',
+    PASSWORD_CHANGE_OTP_ISSUED: 'Gửi OTP đổi mật khẩu',
+    PASSWORD_CHANGE_OTP_USED: 'Xác thực OTP thành công',
+    PASSWORD_CHANGE_OTP_FAILED: 'Nhập sai OTP',
+    PASSWORD_RESET_TOKEN_ISSUED: 'Gửi liên kết đặt lại MK',
+    PASSWORD_RESET_TOKEN_USED: 'Đặt lại MK qua email',
+    ORDER_CREATED: 'Tạo đơn hàng',
+    ORDER_CANCELLED: 'Hủy đơn hàng',
+    ORDER_SHIPPING: 'Chuyển đang giao',
+    ORDER_COMPLETED: 'Hoàn tất đơn hàng',
+    ORDER_REFUNDED: 'Hoàn tiền đơn hàng',
+  };
+
+  function auditCategory(action) {
+    const a = String(action || '');
+    if (/COUPON|RECON|GMAIL|PAYMENT|REFUND|CSV|PAYOS/.test(a)) return 'finance';
+    if (/ORDER/.test(a)) return 'order';
+    if (/PRODUCT|CATEGORY|INVENTORY/.test(a)) return 'catalog';
+    if (/PASSWORD|OTP|LOGIN|USER|CONSENT/.test(a)) return 'security';
+    return 'system';
+  }
+
+  function auditBadgeClass(action) {
+    const a = String(action || '');
+    if (/DELETE|FAILED|CANCEL|REFUND/.test(a)) return 'badge-danger';
+    if (/COUPON|RECON|UPDATED|ADJUSTED|CSV|OTP/.test(a)) return 'badge-amber';
+    if (/CREATED|RESTORED|PAID|COMPLETED|USED/.test(a)) return 'badge-sage';
+    return '';
+  }
+
+  function formatAuditMeta(meta) {
+    if (!meta || typeof meta !== 'object') return '—';
+    const parts = [];
+    if (meta.priceChanged) parts.push('Giá: ' + meta.priceBeforeVnd + ' → ' + meta.priceAfterVnd + ' ₫');
+    if (meta.sku) parts.push('SKU: ' + meta.sku);
+    if (meta.deltaQuantity !== undefined) parts.push('Biến động: ' + (meta.deltaQuantity > 0 ? '+' : '') + meta.deltaQuantity + ' (còn ' + meta.stockAfter + ')');
+    if (meta.discountValue !== undefined) parts.push('Giảm: ' + meta.discountType + ' ' + meta.discountValue);
+    if (meta.after && meta.after.discountValue !== undefined) parts.push('Sau sửa: ' + meta.after.discountType + ' ' + meta.after.discountValue + ' · giới hạn ' + meta.after.usageLimit);
+    if (meta.deletedSnapshot && meta.deletedSnapshot.discountValue !== undefined) parts.push('Đã xóa: ' + meta.deletedSnapshot.discountType + ' ' + meta.deletedSnapshot.discountValue);
+    if (meta.beforeActive !== undefined && meta.afterActive !== undefined) parts.push((meta.beforeActive ? 'Mở' : 'Tắt') + ' → ' + (meta.afterActive ? 'Mở' : 'Tắt'));
+    if (meta.deletedName) parts.push('Xóa: ' + meta.deletedName);
+    if (meta.authorName && meta.rating) parts.push(meta.authorName + ' · ' + meta.rating + '★');
+    if (meta.otpVerified === true) parts.push('Đã xác thực OTP');
+    if (meta.attempt !== undefined) parts.push('Lần sai thứ ' + meta.attempt);
+    if (meta.matchedCount !== undefined) parts.push('Khớp: ' + meta.matchedCount + ' đơn');
+    if (meta.orderCount !== undefined) parts.push('Số đơn: ' + meta.orderCount);
+    if (parts.length > 0) return parts.join(' · ');
+    return '—';
+  }
 %>
 
-<div class="section-head">
+<div class="section-head compact-head">
   <div>
-    <small class="eyebrow">Vận hành cửa hàng</small>
-    <h1>Bảng điều khiển quản trị</h1>
-    <p class="muted">Storage: <span class="mono"><%= storageDriver %></span> · PayOS: <span class="mono"><%= payosMode %></span> · Múi giờ: <span class="mono">+07:00</span></p>
+    <small class="eyebrow">Quản trị cửa hàng</small>
+    <h1>Bảng điều khiển</h1>
   </div>
   <div class="header-actions">
-    <a class="btn btn-primary btn-sm" href="/admin/customers">Khách hàng (<%= dashboard.kpis.totalCustomers || 0 %>)</a>
-    <button type="button" class="btn btn-secondary btn-sm" data-action="admin-drain-outbox">Xử lý Outbox</button>
-    <button type="button" class="btn btn-secondary btn-sm" data-action="admin-expire-payos">Quét hạn PayOS</button>
-    <button type="button" class="btn btn-secondary btn-sm" data-action="admin-purge-uploads">Dọn ảnh TTL</button>
+    <a class="btn btn-secondary btn-sm" href="/admin/customers">Khách hàng (<%= dashboard.kpis.totalCustomers || 0 %>)</a>
+    <a class="btn btn-secondary btn-sm" href="/">Xem cửa hàng</a>
   </div>
 </div>
 
-<div class="alert <%= dashboard.assetReadiness.commercialGatePassed ? 'alert-success' : 'alert-warning' %>">
-  <strong>Cổng tài nguyên <%= dashboard.assetReadiness.gate %>:</strong>
-  <%= dashboard.assetReadiness.commercialReadyCount %>/<%= dashboard.assetReadiness.mandatoryCoreSlots %> thương mại
-  (<%= dashboard.assetReadiness.unqualifiedPlaceholderCount %> Placeholder) — <%= dashboard.assetReadiness.qualificationNotice %>
-</div>
+<div class="admin-shell">
+  <aside class="admin-sidebar" role="tablist" aria-label="Điều hướng quản trị" data-tab-group="admin" data-tab-initial="admin-tab-overview">
+    <div class="admin-sidebar-label">Điều hành</div>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="true" data-tab-target="admin-tab-overview">
+      <span>Tổng quan</span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-orders">
+      <span>Đơn hàng</span>
+      <span class="admin-nav-count"><%= dashboard.kpis.totalOrders || 0 %></span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-products">
+      <span>Sản phẩm &amp; Kho</span>
+      <span class="admin-nav-count"><%= dashboard.products.length %></span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-categories">
+      <span>Danh mục &amp; Combo</span>
+      <span class="admin-nav-count"><%= (dashboard.categories || []).length %></span>
+    </button>
+    <div class="admin-sidebar-label">Kinh doanh</div>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-coupons">
+      <span>Voucher</span>
+      <span class="admin-nav-count"><%= _coupons.length %></span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-reviews">
+      <span>Đánh giá</span>
+      <span class="admin-nav-count"><%= _reviews.length %></span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-recon">
+      <span>Tài chính &amp; Đối soát</span>
+    </button>
+    <div class="admin-sidebar-label">Kiểm soát</div>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-security">
+      <span>Nhật ký &amp; Bảo mật</span>
+    </button>
+  </aside>
 
-<div class="tab-bar" role="tablist" aria-label="Phân khu quản trị" data-tab-group="admin" data-tab-initial="__all__">
-  <button type="button" class="tab-btn" role="tab" aria-selected="true" data-tab-target="__all__">Tất cả</button>
-  <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-overview">Tổng quan</button>
-  <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-orders">Đơn hàng</button>
-  <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-catalog">Sản phẩm &amp; Danh mục</button>
-  <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-coupons">Voucher</button>
-  <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-recon">Đối soát &amp; Bank QR</button>
-  <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-system">Kho &amp; Hệ thống</button>
-</div>
+  <div class="admin-content">
+    <!-- TAB 1: TỔNG QUAN -->
+    <section id="admin-tab-overview" data-tab-panel="admin">
+      <div class="admin-kpi-grid" aria-label="Chỉ số kinh doanh chính">
+        <div class="kpi-card">
+          <div class="kpi-label">Doanh thu xác nhận</div>
+          <div class="kpi-value"><%= dashboard.kpis.confirmedRevenueFormatted %></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Tổng đơn hàng</div>
+          <div class="kpi-value"><%= dashboard.kpis.totalOrders %></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Đơn chờ xử lý</div>
+          <div class="kpi-value"><%= _statusCounts.PENDING || 0 %></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Sản phẩm đang bán</div>
+          <div class="kpi-value"><%= dashboard.kpis.totalProducts %></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Sắp hết hàng (&le;<%= dashboard.kpis.lowStockThreshold || 3 %>)</div>
+          <div class="kpi-value"><%= dashboard.kpis.lowStockCount %></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Khách hàng</div>
+          <div class="kpi-value"><%= dashboard.kpis.totalCustomers || 0 %></div>
+        </div>
+      </div>
 
-<section id="admin-tab-overview" class="kpi-strip" aria-label="Chỉ số vận hành" data-tab-panel="admin">
-  <div class="kpi-card"><div class="kpi-label">Tổng sản phẩm</div><div class="kpi-value"><%= dashboard.kpis.totalProducts %></div></div>
-  <div class="kpi-card"><div class="kpi-label">Danh mục</div><div class="kpi-value"><%= dashboard.kpis.totalCategories || (dashboard.categories ? dashboard.categories.length : 0) %></div></div>
-  <div class="kpi-card"><div class="kpi-label">Khách hàng</div><div class="kpi-value"><%= dashboard.kpis.totalCustomers || 0 %></div></div>
-  <div class="kpi-card"><div class="kpi-label">Sắp hết hàng (&le;<%= dashboard.kpis.lowStockThreshold || 3 %>)</div><div class="kpi-value"><%= dashboard.kpis.lowStockCount %></div></div>
-  <div class="kpi-card"><div class="kpi-label">Tổng đơn hàng</div><div class="kpi-value"><%= dashboard.kpis.totalOrders %></div></div>
-  <div class="kpi-card"><div class="kpi-label">Doanh thu xác nhận</div><div class="kpi-value"><%= dashboard.kpis.confirmedRevenueFormatted %></div></div>
-  <div class="kpi-card"><div class="kpi-label">Outbox / DLQ</div><div class="kpi-value"><%= dashboard.kpis.outboxPendingCount %> / <%= dashboard.kpis.outboxDeadLetterCount %></div></div>
-  <div class="kpi-card"><div class="kpi-label">Chờ đối soát</div><div class="kpi-value"><%= dashboard.kpis.manualReconciliationCount %></div></div>
-</section>
-
-<section id="admin-tab-orders" class="section" data-tab-panel="admin">
-  <div class="section-head compact-head">
-    <h2>Quản lý Đơn hàng &amp; Trạng thái</h2>
-    <div class="header-actions">
-      <span class="badge badge-sage nowrap" id="admin-orders-autopoll-badge">Tự làm mới: 15s</span>
-      <button type="button" class="btn btn-secondary btn-xs nowrap" id="admin-orders-autopoll-toggle" data-autopoll="on">Tạm dừng</button>
-    </div>
-  </div>
-  <% if (dashboard.orders.length === 0) { %>
-    <div class="alert alert-info">Chưa có đơn hàng nào trong hệ thống.</div>
-  <% } else { %>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Mã đơn</th>
-            <th>TT / PTTT</th>
-            <th>Tổng tiền</th>
-            <th>Vận đơn</th>
-            <th>Chuyển trạng thái hợp lệ</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% dashboard.orders.forEach(function(b) {
-            const ordSt = b.order.status;
-            const ordPm = b.order.paymentMethod;
-            const allowedNext = [];
-            if (ordSt === 'PENDING') {
-              if (ordPm === 'COD') allowedNext.push({ v: 'SHIPPING', l: 'Đang giao hàng (SHIPPING)' });
-              allowedNext.push({ v: 'CANCELLED', l: 'Hủy đơn (CANCELLED)' });
-            } else if (ordSt === 'PAID') {
-              allowedNext.push({ v: 'SHIPPING', l: 'Đang giao hàng (SHIPPING)' });
-              allowedNext.push({ v: 'REFUNDED', l: 'Hoàn tiền (REFUNDED)' });
-            } else if (ordSt === 'SHIPPING') {
-              allowedNext.push({ v: 'COMPLETED', l: 'Hoàn tất (COMPLETED)' });
-              allowedNext.push({ v: 'REFUNDED', l: 'Hoàn hàng & Hoàn tiền (T7)' });
-            }
-            const firstNext = allowedNext.length > 0 ? allowedNext[0].v : '';
-          %>
-            <tr>
-              <td>
-                <a class="mono" href="/orders/<%= encodeURIComponent(b.order.id) %>"><strong><%= b.order.orderCode %></strong></a>
-                <div class="muted"><%= b.order.shippingRecipientName %></div>
-              </td>
-              <td>
-                <span class="badge <%= ordSt === 'COMPLETED' || ordSt === 'PAID' ? 'badge-sage' : ordSt === 'CANCELLED' || ordSt === 'REFUNDED' ? 'badge-danger' : 'badge-amber' %>"><%= ordSt %></span>
-                <div class="muted"><%= ordPm %> (<%= b.payment ? b.payment.status : 'N/A' %>)</div>
-              </td>
-              <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
-              <td class="mono nowrap"><%= b.order.trackingCode || '—' %></td>
-              <td>
-                <% if (allowedNext.length === 0) { %>
-                  <span class="muted">Đã kết thúc</span>
-                <% } else { %>
-                  <form class="admin-transition-form form-grid" data-order-id="<%= b.order.id %>" data-order-code="<%= b.order.orderCode %>">
-                    <select name="toStatus" class="select" aria-label="Trạng thái mới cho <%= b.order.orderCode %>">
-                      <% allowedNext.forEach(function(opt) { %>
-                        <option value="<%= opt.v %>"><%= opt.l %></option>
-                      <% }) %>
-                    </select>
-                    <div class="coupon-apply-row <%= firstNext === 'SHIPPING' ? '' : 'hidden' %>" data-field-tracking="1">
-                      <input type="text" name="trackingCode" class="input mono" placeholder="Để trống để tự tạo HDS-VN-..." value="<%= b.order.trackingCode || '' %>">
-                      <button type="button" class="btn btn-secondary btn-xs nowrap" data-action="admin-gen-tracking">Tự tạo mã</button>
-                    </div>
-                    <label class="checkbox-row <%= firstNext === 'REFUNDED' ? '' : 'hidden' %>" data-field-phys-return="1">
-                      <input type="checkbox" name="physicalReturnVerified" value="1">
-                      <span>Đã nhận hàng hoàn vật lý (T7)</span>
-                    </label>
-                    <button type="submit" class="btn btn-primary btn-sm">Cập nhật</button>
-                  </form>
-                <% } %>
-                <% if (ordPm === 'PAYOS' && ordSt === 'PENDING') { %>
-                  <form class="admin-manual-reconcile-form form-grid" data-order-id="<%= b.order.id %>" data-order-code="<%= b.order.orderCode %>" data-amount-vnd="<%= b.order.finalAmountVnd %>">
-                    <input type="text" name="providerEvidenceRef" class="input mono" required minlength="6" placeholder="Mã sao kê / PayOS ref">
-                    <input type="text" name="reason" class="input" required minlength="10" placeholder="Lý do đối soát thủ công (>=10 ký tự)">
-                    <button type="submit" class="btn btn-secondary btn-sm">Đối soát thủ công PAID (ADR-06)</button>
-                  </form>
-                <% } %>
-              </td>
-            </tr>
-          <% }) %>
-        </tbody>
-      </table>
-    </div>
-  <% } %>
-</section>
-
-<div id="admin-tab-catalog" data-tab-panel="admin">
-  <section class="section">
-    <h2>Quản lý Danh mục không gian</h2>
-    <details id="admin-category-drawer" class="filter-details">
-      <summary id="admin-category-form-title">Thêm danh mục mới</summary>
-      <form id="admin-category-form">
-        <input type="hidden" id="cat-edit-mode" value="create">
-        <div class="form-grid">
-          <div class="field">
-            <label for="cat-id">Mã danh mục (ID)</label>
-            <input id="cat-id" name="id" type="text" class="input mono" placeholder="vd: cat-outdoor" maxlength="32">
+      <div class="section grid-2">
+        <div class="card">
+          <div class="section-head compact-head">
+            <h2>Phân bổ trạng thái đơn hàng</h2>
+            <button type="button" class="btn btn-secondary btn-xs" data-admin-jump-tab="admin-tab-orders">Xem tất cả</button>
           </div>
-          <div class="field">
-            <label for="cat-slug">Slug URL</label>
-            <input id="cat-slug" name="slug" type="text" class="input mono" placeholder="vd: ngoai-troi" maxlength="64">
-          </div>
-          <div class="field">
-            <label for="cat-name">Tên danh mục</label>
-            <input id="cat-name" name="name" type="text" class="input" required minlength="2" maxlength="120" autocomplete="off" placeholder="Ví dụ: Ngoại Trời">
-          </div>
-          <div class="field">
-            <label for="cat-desc">Mô tả</label>
-            <input id="cat-desc" name="description" type="text" class="input" required maxlength="1000" placeholder="Mô tả ngắn về không gian">
-          </div>
-          <div class="field header-actions">
-            <button type="submit" id="cat-submit-btn" class="btn btn-primary btn-sm">Tạo danh mục</button>
-            <button type="button" id="cat-cancel-edit" class="btn btn-secondary btn-sm hidden">Hủy sửa</button>
+          <div class="admin-status-bars">
+            <div class="admin-status-bar-row">
+              <span>Chờ xử lý</span>
+              <progress class="admin-status-progress is-amber" max="<%= _totalOrd %>" value="<%= _statusCounts.PENDING || 0 %>"></progress>
+              <strong class="mono"><%= _statusCounts.PENDING || 0 %></strong>
+            </div>
+            <div class="admin-status-bar-row">
+              <span>Đã thanh toán</span>
+              <progress class="admin-status-progress" max="<%= _totalOrd %>" value="<%= _statusCounts.PAID || 0 %>"></progress>
+              <strong class="mono"><%= _statusCounts.PAID || 0 %></strong>
+            </div>
+            <div class="admin-status-bar-row">
+              <span>Đang giao</span>
+              <progress class="admin-status-progress is-amber" max="<%= _totalOrd %>" value="<%= _statusCounts.SHIPPING || 0 %>"></progress>
+              <strong class="mono"><%= _statusCounts.SHIPPING || 0 %></strong>
+            </div>
+            <div class="admin-status-bar-row">
+              <span>Hoàn tất</span>
+              <progress class="admin-status-progress" max="<%= _totalOrd %>" value="<%= _statusCounts.COMPLETED || 0 %>"></progress>
+              <strong class="mono"><%= _statusCounts.COMPLETED || 0 %></strong>
+            </div>
+            <div class="admin-status-bar-row">
+              <span>Đã hủy / Hoàn tiền</span>
+              <progress class="admin-status-progress is-danger" max="<%= _totalOrd %>" value="<%= (_statusCounts.CANCELLED || 0) + (_statusCounts.REFUNDED || 0) %>"></progress>
+              <strong class="mono"><%= (_statusCounts.CANCELLED || 0) + (_statusCounts.REFUNDED || 0) %></strong>
+            </div>
           </div>
         </div>
-      </form>
-    </details>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th>ID / Slug</th><th>Tên &amp; Mô tả</th><th>Tham chiếu</th><th>Thao tác</th></tr>
-        </thead>
-        <tbody>
-          <% (dashboard.categories || []).forEach(function(cat) { %>
-            <tr>
-              <td class="mono"><strong><%= cat.id %></strong><div class="muted"><%= cat.slug %></div></td>
-              <td><strong><%= cat.name %></strong><div class="muted"><%= cat.description %></div></td>
-              <td class="mono"><%= cat.productCount %> SP (<%= cat.activeProductCount %> hiện) · <%= cat.comboCount %> Combo</td>
-              <td>
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  data-action="admin-edit-category"
-                  data-category-json="<%= JSON.stringify({ id: cat.id, slug: cat.slug, name: cat.name, description: cat.description }) %>"
-                >Sửa</button>
-              </td>
-            </tr>
-          <% }) %>
-        </tbody>
-      </table>
-    </div>
-  </section>
 
-  <section class="section">
-    <h2>Sản phẩm SKU &amp; Tồn kho (<%= dashboard.products.length %> SKU)</h2>
-    <details id="admin-product-drawer" class="filter-details">
-      <summary id="admin-product-form-title">Thêm sản phẩm SKU mới</summary>
-      <form id="admin-product-form">
-        <input type="hidden" id="prod-edit-mode" value="create">
-        <div class="form-grid">
-          <div class="field"><label for="prod-id">Mã SP (ID)</label><input id="prod-id" name="id" type="text" class="input mono" placeholder="vd: p-21" maxlength="32"></div>
-          <div class="field"><label for="prod-sku">SKU (duy nhất)</label><input id="prod-sku" name="sku" type="text" class="input mono" required maxlength="63" placeholder="vd: HDS-DEC-021"></div>
-          <div class="field"><label for="prod-name">Tên sản phẩm</label><input id="prod-name" name="name" type="text" class="input" required minlength="2" maxlength="200" autocomplete="off"></div>
-          <div class="field"><label for="prod-slug">Slug URL</label><input id="prod-slug" name="slug" type="text" class="input mono" maxlength="200" placeholder="tự sinh nếu trống"></div>
-          <div class="field">
-            <label for="prod-cat">Danh mục</label>
-            <select id="prod-cat" name="categoryId" class="select" required>
-              <% (dashboard.categories || []).forEach(function(cat) { %>
-                <option value="<%= cat.id %>"><%= cat.name %> (<%= cat.id %>)</option>
+        <div class="card card-stone">
+          <div class="section-head compact-head">
+            <h2>Cảnh báo cần xử lý</h2>
+            <button type="button" class="btn btn-secondary btn-xs" data-admin-jump-tab="admin-tab-products">Quản lý kho</button>
+          </div>
+          <% if ((dashboard.lowStockProducts || []).length === 0) { %>
+            <p class="muted">Tồn kho ổn định — không có sản phẩm nào dưới ngưỡng cảnh báo.</p>
+          <% } else { %>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Sản phẩm</th><th>Còn lại</th></tr></thead>
+                <tbody>
+                  <% dashboard.lowStockProducts.slice(0, 5).forEach(function(lp) { %>
+                    <tr>
+                      <td><strong><%= lp.name %></strong><div class="muted mono"><%= lp.sku %></div></td>
+                      <td><span class="badge badge-danger"><%= lp.stockQuantity %></span></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </div>
+      </div>
+
+      <div class="section grid-2">
+        <div class="card">
+          <div class="section-head compact-head">
+            <h2>Đơn hàng gần nhất</h2>
+            <button type="button" class="btn btn-secondary btn-xs" data-admin-jump-tab="admin-tab-orders">Xử lý đơn</button>
+          </div>
+          <% if (dashboard.orders.length === 0) { %>
+            <p class="muted">Chưa có đơn hàng nào.</p>
+          <% } else { %>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Mã đơn</th><th>Trạng thái</th><th>Tổng tiền</th></tr></thead>
+                <tbody>
+                  <% dashboard.orders.slice(0, 5).forEach(function(b) { %>
+                    <tr>
+                      <td><a class="mono" href="/orders/<%= encodeURIComponent(b.order.id) %>"><strong><%= b.order.orderCode %></strong></a><div class="muted"><%= b.order.shippingRecipientName %></div></td>
+                      <td><span class="badge <%= b.order.status === 'COMPLETED' || b.order.status === 'PAID' ? 'badge-sage' : b.order.status === 'CANCELLED' || b.order.status === 'REFUNDED' ? 'badge-danger' : 'badge-amber' %>"><%= STATUS_VI[b.order.status] || b.order.status %></span></td>
+                      <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </div>
+
+        <div class="card">
+          <div class="section-head compact-head">
+            <h2>Nhật ký hoạt động gần nhất</h2>
+            <button type="button" class="btn btn-secondary btn-xs" data-admin-jump-tab="admin-tab-security">Xem đầy đủ</button>
+          </div>
+          <% if (dashboard.auditLogs.length === 0) { %>
+            <p class="muted">Chưa có bản ghi kiểm toán.</p>
+          <% } else { %>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Thời gian</th><th>Hành động</th></tr></thead>
+                <tbody>
+                  <% dashboard.auditLogs.slice(0, 6).forEach(function(lg) { %>
+                    <tr>
+                      <td class="nowrap muted"><%= _fmtDate(lg.createdAt) %></td>
+                      <td><span class="badge <%= auditBadgeClass(lg.action) %>"><%= AUDIT_ACTION_VI[lg.action] || lg.action %></span></td>
+                    </tr>
+                  <% }) %>
+                </tbody>
+              </table>
+            </div>
+          <% } %>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: ĐƠN HÀNG -->
+    <section id="admin-tab-orders" class="hidden" data-tab-panel="admin">
+      <div class="section-head compact-head">
+        <h2>Quản lý Đơn hàng</h2>
+        <div class="header-actions">
+          <span class="badge badge-sage nowrap" id="admin-orders-autopoll-badge">Tự làm mới: 15s</span>
+          <button type="button" class="btn btn-secondary btn-xs nowrap" id="admin-orders-autopoll-toggle" data-autopoll="on">Tạm dừng</button>
+        </div>
+      </div>
+      <div class="admin-filter-row">
+        <input type="search" id="admin-orders-search" class="input" placeholder="Tìm mã đơn hoặc tên người nhận...">
+        <select id="admin-orders-status-filter" class="select" aria-label="Lọc trạng thái đơn hàng">
+          <option value="">Tất cả trạng thái</option>
+          <option value="PENDING">Chờ xử lý</option>
+          <option value="PAID">Đã thanh toán</option>
+          <option value="SHIPPING">Đang giao</option>
+          <option value="COMPLETED">Hoàn tất</option>
+          <option value="CANCELLED">Đã hủy</option>
+          <option value="REFUNDED">Đã hoàn tiền</option>
+        </select>
+      </div>
+      <% if (dashboard.orders.length === 0) { %>
+        <div class="alert alert-info">Chưa có đơn hàng nào trong hệ thống.</div>
+      <% } else { %>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã đơn</th>
+                <th>Trạng thái</th>
+                <th>Tổng tiền</th>
+                <th>Vận đơn</th>
+                <th>Cập nhật trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="admin-orders-tbody">
+              <% dashboard.orders.forEach(function(b) {
+                const ordSt = b.order.status;
+                const ordPm = b.order.paymentMethod;
+                const allowedNext = [];
+                if (ordSt === 'PENDING') {
+                  if (ordPm === 'COD') allowedNext.push({ v: 'SHIPPING', l: 'Đang giao hàng' });
+                  allowedNext.push({ v: 'CANCELLED', l: 'Hủy đơn' });
+                } else if (ordSt === 'PAID') {
+                  allowedNext.push({ v: 'SHIPPING', l: 'Đang giao hàng' });
+                  allowedNext.push({ v: 'REFUNDED', l: 'Hoàn tiền' });
+                } else if (ordSt === 'SHIPPING') {
+                  allowedNext.push({ v: 'COMPLETED', l: 'Hoàn tất' });
+                  allowedNext.push({ v: 'REFUNDED', l: 'Hoàn hàng & Hoàn tiền' });
+                }
+                const firstNext = allowedNext.length > 0 ? allowedNext[0].v : '';
+              %>
+                <tr data-order-row="1" data-order-status="<%= ordSt %>" data-order-search="<%= (b.order.orderCode + ' ' + b.order.shippingRecipientName).toLowerCase() %>">
+                  <td>
+                    <a class="mono" href="/orders/<%= encodeURIComponent(b.order.id) %>"><strong><%= b.order.orderCode %></strong></a>
+                    <div class="muted"><%= b.order.shippingRecipientName %></div>
+                  </td>
+                  <td>
+                    <span class="badge <%= ordSt === 'COMPLETED' || ordSt === 'PAID' ? 'badge-sage' : ordSt === 'CANCELLED' || ordSt === 'REFUNDED' ? 'badge-danger' : 'badge-amber' %>"><%= STATUS_VI[ordSt] || ordSt %></span>
+                    <div class="muted"><%= PM_VI[ordPm] || ordPm %> (<%= b.payment ? (STATUS_VI[b.payment.status] || b.payment.status) : 'N/A' %>)</div>
+                  </td>
+                  <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
+                  <td class="mono nowrap"><%= b.order.trackingCode || '—' %></td>
+                  <td>
+                    <% if (allowedNext.length === 0) { %>
+                      <span class="muted">Đã kết thúc</span>
+                    <% } else { %>
+                      <form class="admin-transition-form form-grid" data-order-id="<%= b.order.id %>" data-order-code="<%= b.order.orderCode %>">
+                        <select name="toStatus" class="select" aria-label="Trạng thái mới cho <%= b.order.orderCode %>">
+                          <% allowedNext.forEach(function(opt) { %>
+                            <option value="<%= opt.v %>"><%= opt.l %></option>
+                          <% }) %>
+                        </select>
+                        <div class="coupon-apply-row <%= firstNext === 'SHIPPING' ? '' : 'hidden' %>" data-field-tracking="1">
+                          <input type="text" name="trackingCode" class="input mono" placeholder="Để trống tự tạo HDS-VN-..." value="<%= b.order.trackingCode || '' %>">
+                          <button type="button" class="btn btn-secondary btn-xs nowrap" data-action="admin-gen-tracking">Tự tạo mã</button>
+                        </div>
+                        <label class="checkbox-row <%= firstNext === 'REFUNDED' ? '' : 'hidden' %>" data-field-phys-return="1">
+                          <input type="checkbox" name="physicalReturnVerified" value="1">
+                          <span>Đã nhận lại hàng hoàn</span>
+                        </label>
+                        <button type="submit" class="btn btn-primary btn-sm">Cập nhật</button>
+                      </form>
+                    <% } %>
+                    <% if (ordPm === 'PAYOS' && ordSt === 'PENDING') { %>
+                      <form class="admin-manual-reconcile-form form-grid" data-order-id="<%= b.order.id %>" data-order-code="<%= b.order.orderCode %>" data-amount-vnd="<%= b.order.finalAmountVnd %>">
+                        <input type="text" name="providerEvidenceRef" class="input mono" required minlength="6" placeholder="Mã sao kê / PayOS ref">
+                        <input type="text" name="reason" class="input" required minlength="10" placeholder="Lý do đối soát thủ công (>=10 ký tự)">
+                        <button type="submit" class="btn btn-secondary btn-sm">Xác nhận đã thu tiền</button>
+                      </form>
+                    <% } %>
+                  </td>
+                </tr>
               <% }) %>
-            </select>
-          </div>
-          <div class="field">
-            <label for="prod-type">Loại sản phẩm</label>
-            <select id="prod-type" name="productType" class="select" required>
-              <% (catalogProductTypes || []).forEach(function(pt) { %><option value="<%= pt %>"><%= pt %></option><% }) %>
-            </select>
-          </div>
-          <div class="field">
-            <label for="prod-style">Phong cách</label>
-            <select id="prod-style" name="style" class="select" required>
-              <% (catalogStyles || []).forEach(function(st) { %><option value="<%= st %>"><%= st %></option><% }) %>
-            </select>
-          </div>
-          <div class="field"><label for="prod-price">Giá bán (VND)</label><input id="prod-price" name="priceVnd" type="number" min="1" step="1" class="input" required placeholder="1990000"></div>
-          <div class="field" id="prod-stock-field"><label for="prod-stock" id="prod-stock-label">Tồn kho ban đầu</label><input id="prod-stock" name="stockQuantity" type="number" min="0" max="100000" step="1" class="input" value="0"></div>
-          <div class="field"><label for="prod-len">Dài (cm)</label><input id="prod-len" name="lengthCm" type="number" min="1" max="2000" class="input" required value="100"></div>
-          <div class="field"><label for="prod-depth">Sâu (cm)</label><input id="prod-depth" name="depthCm" type="number" min="1" max="2000" class="input" required value="50"></div>
-          <div class="field"><label for="prod-height">Cao (cm)</label><input id="prod-height" name="heightCm" type="number" min="1" max="2000" class="input" required value="75"></div>
-          <div class="field"><label for="prod-color">Màu (Hex)</label><input id="prod-color" name="colorHex" type="text" class="input mono" required value="#7C5128" pattern="^#[0-9A-Fa-f]{6}$"></div>
-          <div class="field"><label for="prod-material">Chất liệu</label><input id="prod-material" name="material" type="text" class="input" required minlength="2" maxlength="160"></div>
-          <div class="field"><label for="prod-desc">Mô tả</label><input id="prod-desc" name="description" type="text" class="input" required maxlength="2000"></div>
-          <div class="field header-actions">
-            <button type="submit" id="prod-submit-btn" class="btn btn-primary btn-sm">Tạo sản phẩm</button>
-            <button type="button" id="prod-cancel-edit" class="btn btn-secondary btn-sm hidden">Hủy sửa</button>
-          </div>
+            </tbody>
+          </table>
         </div>
-      </form>
-    </details>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>SKU &amp; Sản phẩm</th><th>Giá bán</th><th>Tồn</th><th>Điều chỉnh / Sửa</th></tr></thead>
-        <tbody>
-          <% dashboard.products.forEach(function(p) { %>
-            <% const pSym = adminSymMap[p.productType] || adminSymMap.sofa; %>
-            <tr>
-              <td>
-                <div class="media-row">
-                  <span class="thumb-mini" aria-hidden="true">
-                    <svg viewBox="<%= pSym.vb %>"><use href="#<%= pSym.id %>"/></svg>
-                  </span>
-                  <div>
-                    <strong><%= p.name %></strong>
-                    <div class="muted mono"><%= p.sku %> · <%= p.lengthCm %>×<%= p.depthCm %>×<%= p.heightCm %>cm <% if (p.isDeleted) { %><span class="badge badge-danger nowrap">ĐÃ ẨN</span><% } %></div>
+      <% } %>
+    </section>
+
+    <!-- TAB 3: SẢN PHẨM & KHO -->
+    <section id="admin-tab-products" class="hidden" data-tab-panel="admin">
+      <h2>Sản phẩm &amp; Tồn kho (<%= dashboard.products.length %> SKU)</h2>
+      <details id="admin-product-drawer" class="filter-details">
+        <summary id="admin-product-form-title">Thêm sản phẩm mới</summary>
+        <form id="admin-product-form">
+          <input type="hidden" id="prod-edit-mode" value="create">
+          <div class="form-grid">
+            <div class="field"><label for="prod-id">Mã SP (ID)</label><input id="prod-id" name="id" type="text" class="input mono" placeholder="vd: p-21" maxlength="32"></div>
+            <div class="field"><label for="prod-sku">SKU (duy nhất)</label><input id="prod-sku" name="sku" type="text" class="input mono" required maxlength="63" placeholder="vd: HDS-DEC-021"></div>
+            <div class="field"><label for="prod-name">Tên sản phẩm</label><input id="prod-name" name="name" type="text" class="input" required minlength="2" maxlength="200" autocomplete="off"></div>
+            <div class="field"><label for="prod-slug">Slug URL</label><input id="prod-slug" name="slug" type="text" class="input mono" maxlength="200" placeholder="tự sinh nếu trống"></div>
+            <div class="field">
+              <label for="prod-cat">Danh mục</label>
+              <select id="prod-cat" name="categoryId" class="select" required>
+                <% (dashboard.categories || []).forEach(function(cat) { %>
+                  <option value="<%= cat.id %>"><%= cat.name %></option>
+                <% }) %>
+              </select>
+            </div>
+            <div class="field">
+              <label for="prod-type">Loại sản phẩm</label>
+              <select id="prod-type" name="productType" class="select" required>
+                <% (catalogProductTypes || []).forEach(function(pt) { %><option value="<%= pt %>"><%= pt %></option><% }) %>
+              </select>
+            </div>
+            <div class="field">
+              <label for="prod-style">Phong cách</label>
+              <select id="prod-style" name="style" class="select" required>
+                <% (catalogStyles || []).forEach(function(st) { %><option value="<%= st %>"><%= st %></option><% }) %>
+              </select>
+            </div>
+            <div class="field"><label for="prod-price">Giá bán (VND)</label><input id="prod-price" name="priceVnd" type="number" min="1" step="1" class="input" required placeholder="1990000"></div>
+            <div class="field" id="prod-stock-field"><label for="prod-stock" id="prod-stock-label">Tồn kho ban đầu</label><input id="prod-stock" name="stockQuantity" type="number" min="0" max="100000" step="1" class="input" value="0"></div>
+            <div class="field"><label for="prod-len">Dài (cm)</label><input id="prod-len" name="lengthCm" type="number" min="1" max="2000" class="input" required value="100"></div>
+            <div class="field"><label for="prod-depth">Sâu (cm)</label><input id="prod-depth" name="depthCm" type="number" min="1" max="2000" class="input" required value="50"></div>
+            <div class="field"><label for="prod-height">Cao (cm)</label><input id="prod-height" name="heightCm" type="number" min="1" max="2000" class="input" required value="75"></div>
+            <div class="field"><label for="prod-color">Màu (Hex)</label><input id="prod-color" name="colorHex" type="text" class="input mono" required value="#7C5128" pattern="^#[0-9A-Fa-f]{6}$"></div>
+            <div class="field"><label for="prod-material">Chất liệu</label><input id="prod-material" name="material" type="text" class="input" required minlength="2" maxlength="160"></div>
+            <div class="field"><label for="prod-desc">Mô tả</label><input id="prod-desc" name="description" type="text" class="input" required maxlength="2000"></div>
+            <div class="field header-actions">
+              <button type="submit" id="prod-submit-btn" class="btn btn-primary btn-sm">Tạo sản phẩm</button>
+              <button type="button" id="prod-cancel-edit" class="btn btn-secondary btn-sm hidden">Hủy sửa</button>
+            </div>
+          </div>
+        </form>
+      </details>
+
+      <div class="admin-filter-row">
+        <input type="search" id="admin-products-search" class="input" placeholder="Tìm tên sản phẩm hoặc SKU...">
+        <label class="checkbox-row">
+          <input type="checkbox" id="admin-products-lowstock-only">
+          <span>Chỉ hiện sắp hết hàng (&le;<%= dashboard.kpis.lowStockThreshold || 3 %>)</span>
+        </label>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Sản phẩm</th><th>Giá bán</th><th>Tồn</th><th>Cập nhật kho / Thao tác</th></tr></thead>
+          <tbody>
+            <% dashboard.products.forEach(function(p) { %>
+              <% const pSym = adminSymMap[p.productType] || adminSymMap.sofa; %>
+              <% const _isLow = p.stockQuantity <= (dashboard.kpis.lowStockThreshold || 3); %>
+              <tr data-product-row="1" data-low-stock="<%= _isLow ? '1' : '0' %>" data-product-search="<%= (p.name + ' ' + p.sku).toLowerCase() %>">
+                <td>
+                  <div class="media-row">
+                    <span class="thumb-mini" aria-hidden="true">
+                      <svg viewBox="<%= pSym.vb %>"><use href="#<%= pSym.id %>"/></svg>
+                    </span>
+                    <div>
+                      <strong><%= p.name %></strong>
+                      <div class="muted mono"><%= p.sku %> · <%= p.lengthCm %>×<%= p.depthCm %>×<%= p.heightCm %>cm <% if (p.isDeleted) { %><span class="badge badge-danger nowrap">ĐÃ ẨN</span><% } %></div>
+                    </div>
                   </div>
-                </div>
-              </td>
-              <td class="price-nowrap"><%= p.priceFormatted %></td>
-              <td><span class="badge <%= p.stockQuantity <= (dashboard.kpis.lowStockThreshold || 3) ? 'badge-danger' : 'badge-sage' %>"><%= p.stockQuantity %></span></td>
-              <td>
-                <form class="admin-stock-form" data-product-id="<%= p.id %>">
-                  <div class="admin-stock-row">
-                    <input type="number" name="deltaQuantity" class="input admin-delta-input" value="5" required aria-label="Số lượng điều chỉnh <%= p.sku %>">
-                    <input type="text" name="note" class="input admin-note-input" placeholder="Lý do" value="Nhập bổ sung kho">
-                    <button type="submit" class="btn btn-secondary btn-sm nowrap">Áp dụng</button>
-                  </div>
-                  <div class="admin-sku-actions">
+                </td>
+                <td class="price-nowrap"><%= p.priceFormatted %></td>
+                <td><span class="badge <%= _isLow ? 'badge-danger' : 'badge-sage' %>"><%= p.stockQuantity %></span></td>
+                <td>
+                  <form class="admin-stock-form" data-product-id="<%= p.id %>">
+                    <div class="admin-stock-row">
+                      <input type="number" name="deltaQuantity" class="input admin-delta-input" value="5" required aria-label="Số lượng điều chỉnh <%= p.sku %>">
+                      <input type="text" name="note" class="input admin-note-input" placeholder="Lý do" value="Nhập bổ sung kho">
+                      <button type="submit" class="btn btn-secondary btn-sm nowrap">Cập nhật kho</button>
+                    </div>
+                    <div class="admin-sku-actions">
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-xs nowrap"
+                        data-action="admin-edit-product"
+                        data-product-json="<%= JSON.stringify({ id: p.id, sku: p.sku, categoryId: p.categoryId, productType: p.productType, style: p.style, name: p.name, slug: p.slug, description: p.description, priceVnd: p.priceVnd, stockQuantity: p.stockQuantity, lengthCm: p.lengthCm, depthCm: p.depthCm, heightCm: p.heightCm, colorHex: p.colorHex, material: p.material }) %>"
+                      >Sửa</button>
+                      <button type="button" class="btn <%= p.isDeleted ? 'btn-sage' : 'btn-danger' %> btn-xs nowrap" data-action="admin-toggle-product-delete" data-product-id="<%= p.id %>" data-next-deleted="<%= p.isDeleted ? 'false' : 'true' %>">
+                        <%= p.isDeleted ? 'Khôi phục' : 'Ẩn sản phẩm' %>
+                      </button>
+                    </div>
+                  </form>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: DANH MỤC & COMBO -->
+    <section id="admin-tab-categories" class="hidden" data-tab-panel="admin">
+      <h2>Quản lý Danh mục</h2>
+      <details id="admin-category-drawer" class="filter-details">
+        <summary id="admin-category-form-title">Thêm danh mục mới</summary>
+        <form id="admin-category-form">
+          <input type="hidden" id="cat-edit-mode" value="create">
+          <div class="form-grid">
+            <div class="field"><label for="cat-id">Mã danh mục (ID)</label><input id="cat-id" name="id" type="text" class="input mono" placeholder="vd: cat-outdoor" maxlength="32"></div>
+            <div class="field"><label for="cat-slug">Slug URL</label><input id="cat-slug" name="slug" type="text" class="input mono" placeholder="vd: ngoai-troi" maxlength="64"></div>
+            <div class="field"><label for="cat-name">Tên danh mục</label><input id="cat-name" name="name" type="text" class="input" required minlength="2" maxlength="120" autocomplete="off"></div>
+            <div class="field"><label for="cat-desc">Mô tả</label><input id="cat-desc" name="description" type="text" class="input" required maxlength="1000"></div>
+            <div class="field header-actions">
+              <button type="submit" id="cat-submit-btn" class="btn btn-primary btn-sm">Tạo danh mục</button>
+              <button type="button" id="cat-cancel-edit" class="btn btn-secondary btn-sm hidden">Hủy sửa</button>
+            </div>
+          </div>
+        </form>
+      </details>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID / Slug</th><th>Tên &amp; Mô tả</th><th>Liên kết</th><th>Thao tác</th></tr></thead>
+          <tbody>
+            <% (dashboard.categories || []).forEach(function(cat) { %>
+              <tr>
+                <td class="mono"><strong><%= cat.id %></strong><div class="muted"><%= cat.slug %></div></td>
+                <td><strong><%= cat.name %></strong><div class="muted"><%= cat.description %></div></td>
+                <td class="mono"><%= cat.productCount %> SP · <%= cat.comboCount %> Combo</td>
+                <td>
+                  <div class="admin-cat-actions">
                     <button
                       type="button"
                       class="btn btn-secondary btn-xs nowrap"
-                      data-action="admin-edit-product"
-                      data-product-json="<%= JSON.stringify({ id: p.id, sku: p.sku, categoryId: p.categoryId, productType: p.productType, style: p.style, name: p.name, slug: p.slug, description: p.description, priceVnd: p.priceVnd, stockQuantity: p.stockQuantity, lengthCm: p.lengthCm, depthCm: p.depthCm, heightCm: p.heightCm, colorHex: p.colorHex, material: p.material }) %>"
-                    >Sửa SKU</button>
-                    <button type="button" class="btn <%= p.isDeleted ? 'btn-sage' : 'btn-danger' %> btn-xs nowrap" data-action="admin-toggle-product-delete" data-product-id="<%= p.id %>" data-next-deleted="<%= p.isDeleted ? 'false' : 'true' %>">
-                      <%= p.isDeleted ? 'Khôi phục SKU' : 'Ẩn mềm SKU' %>
-                    </button>
+                      data-action="admin-edit-category"
+                      data-category-json="<%= JSON.stringify({ id: cat.id, slug: cat.slug, name: cat.name, description: cat.description }) %>"
+                    >Sửa</button>
+                    <% if (cat.productCount === 0 && cat.comboCount === 0) { %>
+                      <button
+                        type="button"
+                        class="btn btn-danger btn-xs nowrap"
+                        data-action="admin-delete-category"
+                        data-category-id="<%= cat.id %>"
+                        data-category-name="<%= cat.name %>"
+                      >Xóa</button>
+                    <% } %>
                   </div>
-                </form>
-              </td>
-            </tr>
-          <% }) %>
-        </tbody>
-      </table>
-    </div>
-  </section>
-</div>
-
-<div id="admin-tab-coupons" data-tab-panel="admin">
-  <section class="section">
-    <div class="section-head compact-head">
-      <h2>Quản lý Mã giảm giá / Voucher (Demo)</h2>
-      <span class="badge"><%= (typeof coupons !== 'undefined' && coupons) ? coupons.length : 0 %> mã</span>
-    </div>
-    <details id="admin-coupon-drawer" class="filter-details">
-      <summary>Tạo mã giảm giá mới</summary>
-      <form id="admin-coupon-form">
-        <div class="form-grid">
-          <div class="field"><label for="cp-code">Mã (in hoa)</label><input id="cp-code" name="code" type="text" class="input mono" required minlength="3" maxlength="32" placeholder="TET2027"></div>
-          <div class="field"><label for="cp-title">Mô tả</label><input id="cp-title" name="title" type="text" class="input" required minlength="3" maxlength="140" placeholder="Giảm 10% đón năm mới"></div>
-          <div class="field">
-            <label for="cp-type">Loại ưu đãi</label>
-            <select id="cp-type" name="discountType" class="select">
-              <option value="FIXED_VND">Số tiền cố định (VND)</option>
-              <option value="PERCENT">Phần trăm (%)</option>
-              <option value="FREE_SHIPPING">Miễn phí vận chuyển</option>
-            </select>
-          </div>
-          <div class="field"><label for="cp-val">Giá trị</label><input id="cp-val" name="discountValue" type="number" min="1" class="input" required placeholder="500000"></div>
-          <div class="field"><label for="cp-max">Giảm tối đa (VND)</label><input id="cp-max" name="maxDiscountVnd" type="number" min="1" class="input" placeholder="1000000"></div>
-          <div class="field"><label for="cp-min">Đơn tối thiểu (VND)</label><input id="cp-min" name="minOrderVnd" type="number" min="0" class="input" value="0"></div>
-          <div class="field"><label for="cp-limit">Giới hạn lượt</label><input id="cp-limit" name="usageLimit" type="number" min="1" class="input" value="200"></div>
-          <div class="field"><button type="submit" class="btn btn-primary btn-sm">Tạo Voucher</button></div>
-        </div>
-      </form>
-    </details>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Mã / Mô tả</th><th>Loại &amp; Giá trị</th><th>Đơn tối thiểu</th><th>Đã dùng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-        <tbody>
-          <% (typeof coupons !== 'undefined' && coupons ? coupons : []).forEach(function(cp) { %>
-            <tr>
-              <td><strong class="mono"><%= cp.code %></strong><div class="muted"><%= cp.title %></div></td>
-              <td class="price-nowrap"><%= cp.discountType %> · <%= cp.discountValueFormatted %></td>
-              <td class="price-nowrap"><%= cp.minOrderFormatted %></td>
-              <td class="mono"><%= cp.usedCount %> / <%= cp.usageLimit %></td>
-              <td><span class="badge <%= cp.isActive ? 'badge-sage' : 'badge-danger' %>"><%= cp.isActive ? 'Đang mở' : 'Tạm ngưng' %></span></td>
-              <td>
-                <button
-                  type="button"
-                  class="btn <%= cp.isActive ? 'btn-danger' : 'btn-sage' %> btn-xs nowrap"
-                  data-action="admin-toggle-coupon"
-                  data-coupon-code="<%= cp.code %>"
-                  data-next-active="<%= cp.isActive ? 'false' : 'true' %>"
-                ><%= cp.isActive ? 'Tạm ngưng' : 'Kích hoạt' %></button>
-              </td>
-            </tr>
-          <% }) %>
-        </tbody>
-      </table>
-    </div>
-  </section>
-</div>
-
-<div id="admin-tab-recon" data-tab-panel="admin">
-  <section class="section">
-    <div class="section-head">
-      <h2>Đối soát Tài chính (Finance Reconciliation)</h2>
-      <div class="header-actions">
-        <input type="date" id="recon-filter-from" class="input" aria-label="Từ ngày đối soát">
-        <input type="date" id="recon-filter-to" class="input" aria-label="Đến ngày đối soát">
-        <button type="button" class="btn btn-secondary btn-sm" data-action="admin-load-reconciliation">Tải báo cáo</button>
-        <a id="recon-csv-link" class="btn btn-secondary btn-sm" href="/api/v1/admin/reconciliation/report?format=csv">Tải CSV</a>
-      </div>
-    </div>
-    <div id="admin-reconciliation-panel" class="card card-stone">
-      <p class="muted">Nhấn "Tải báo cáo" để xem tổng hợp COD/PayOS/Bank QR và xử lý ngoại lệ.</p>
-    </div>
-  </section>
-
-  <section class="section">
-    <div class="section-head">
-      <h2>Nhật ký Bank QR &amp; Gmail (<span class="mono">bank_payment_notifications</span>)</h2>
-      <div class="header-actions">
-        <% if (typeof gmailApiSyncEnabled !== 'undefined' && gmailApiSyncEnabled) { %>
-          <button type="button" class="btn btn-primary btn-sm" data-action="admin-sync-gmail">Đồng bộ Gmail ngay</button>
-        <% } %>
-        <% if (typeof bankQrSimulationEnabled !== 'undefined' && bankQrSimulationEnabled) { %>
-          <span class="badge badge-amber">TEST / SIMULATED — KHÔNG PHẢI GIAO DỊCH THẬT</span>
-        <% } else { %>
-          <span class="badge badge-sage">LIVE GMAIL READ-ONLY</span>
-        <% } %>
-      </div>
-    </div>
-    <p id="admin-gmail-sync-status" class="muted"></p>
-    <% if (!dashboard.bankNotificationsAvailable) { %>
-      <div class="alert alert-info">Bảng <span class="mono">bank_payment_notifications</span> chưa được áp dụng.</div>
-    <% } else { %>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Nguồn / Event ID</th><th>Mã GD NH</th><th>Chiều</th><th>Số tiền</th><th>Ref</th><th>Kết quả</th><th>Order ID</th><th>Thời điểm</th></tr></thead>
-          <tbody>
-            <% if (!dashboard.bankNotifications || dashboard.bankNotifications.length === 0) { %>
-              <tr><td colspan="8" class="muted">Chưa có thông báo Bank QR / Gmail nào.</td></tr>
-            <% } else { %>
-              <% dashboard.bankNotifications.slice(0, 50).forEach(function(n) { %>
-                <tr>
-                  <td class="mono"><span class="badge"><%= n.source %></span><div class="muted"><%= n.sourceEventId %></div></td>
-                  <td class="mono"><%= n.bankTransactionId || '—' %></td>
-                  <td class="mono"><%= n.direction %></td>
-                  <td class="mono"><%= n.amountVnd || '—' %></td>
-                  <td class="mono"><%= n.paymentReference || '—' %></td>
-                  <td><span class="badge"><%= n.outcome %></span></td>
-                  <td class="mono"><%= n.orderId || '—' %></td>
-                  <td class="nowrap"><%= _fmtDate(n.receivedAt) %></td>
-                </tr>
-              <% }) %>
-            <% } %>
+                </td>
+              </tr>
+            <% }) %>
           </tbody>
         </table>
       </div>
-    <% } %>
-  </section>
-</div>
 
-<div id="admin-tab-system" data-tab-panel="admin">
-  <% if (typeof payosLiveReadiness !== 'undefined' && payosLiveReadiness) { %>
-    <section class="section card card-stone">
+      <section class="section">
+        <h2>Bộ sưu tập Combo (<%= _combos.length %>)</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Mã</th><th>Tên bộ sưu tập</th><th>Phong cách</th><th>Giá trọn bộ</th></tr></thead>
+            <tbody>
+              <% if (_combos.length === 0) { %>
+                <tr><td colspan="4" class="muted">Chưa có bộ sưu tập combo nào.</td></tr>
+              <% } else { %>
+                <% _combos.forEach(function(cb) { %>
+                  <tr>
+                    <td class="mono"><strong><%= cb.id %></strong></td>
+                    <td><strong><%= cb.name %></strong></td>
+                    <td><span class="badge"><%= cb.style %></span></td>
+                    <td class="price-nowrap"><strong><%= cb.bundlePriceFormatted %></strong></td>
+                  </tr>
+                <% }) %>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <!-- TAB 5: VOUCHER & KHUYẾN MÃI (FULL CRUD + AUDIT LOG) -->
+    <section id="admin-tab-coupons" class="hidden" data-tab-panel="admin">
       <div class="section-head compact-head">
         <div>
-          <small class="eyebrow">Cổng an toàn thanh toán thực</small>
-          <h2>Trạng thái sẵn sàng PayOS Live &amp; Vận chuyển</h2>
+          <h2>Quản lý Voucher &amp; Khuyến mãi</h2>
+          <p class="muted">Mọi thao tác tạo, sửa, bật/tắt và xóa voucher đều được ghi vào Nhật ký kiểm toán tài chính.</p>
         </div>
-        <span class="badge <%= payosLiveReadiness.liveActive ? 'badge-sage' : 'badge-amber' %>">
-          <%= payosLiveReadiness.liveActive ? 'LIVE READY' : 'SIMULATED (FAIL-CLOSED)' %>
-        </span>
+        <span class="badge"><%= _coupons.length %> mã</span>
       </div>
-      <div class="f-spec">
-        <div><span>PAYOS_MODE = live</span><strong><%= payosLiveReadiness.gates.payosModeIsLive ? 'Đạt' : 'Chưa bật' %></strong></div>
-        <div><span>PAYOS_LIVE_ENABLED</span><strong><%= payosLiveReadiness.gates.payosLiveEnabledFlag ? 'Đạt' : 'Chưa bật (an toàn)' %></strong></div>
-        <div><span>Key thương gia PayOS</span><strong><%= payosLiveReadiness.gates.credentialsConfigured ? 'Đã cấu hình' : 'Chưa cung cấp' %></strong></div>
-        <div><span>Ký duyệt tài chính</span><strong><%= payosLiveReadiness.gates.financeSignoffConfigured ? 'Đã có mã' : 'Chưa có' %></strong></div>
-        <div><span>Xác minh Schema 004</span><strong><%= payosLiveReadiness.gates.schema004VerifiedFlag ? 'Đã xác minh' : 'Chưa xác minh' %></strong></div>
-        <div><span>Đơn vị vận chuyển</span><strong class="mono"><%= typeof shippingProviderLabel !== 'undefined' ? shippingProviderLabel : 'DEMO_ZONE' %></strong></div>
-      </div>
-      <p class="muted"><small><%= payosLiveReadiness.note %></small></p>
-    </section>
-  <% } %>
-  <section class="section grid-2">
-    <div>
-      <h2>Nhật ký Tồn kho</h2>
+      <details id="admin-coupon-drawer" class="filter-details">
+        <summary id="admin-coupon-form-title">Tạo mã giảm giá mới</summary>
+        <form id="admin-coupon-form">
+          <input type="hidden" id="cp-edit-mode" value="create">
+          <div class="form-grid">
+            <div class="field"><label for="cp-code">Mã (in hoa)</label><input id="cp-code" name="code" type="text" class="input mono" required minlength="3" maxlength="32" placeholder="TET2027"></div>
+            <div class="field"><label for="cp-title">Mô tả</label><input id="cp-title" name="title" type="text" class="input" required minlength="3" maxlength="140" placeholder="Giảm 10% đón năm mới"></div>
+            <div class="field">
+              <label for="cp-type">Loại ưu đãi</label>
+              <select id="cp-type" name="discountType" class="select">
+                <option value="FIXED_VND">Số tiền cố định (VND)</option>
+                <option value="PERCENT">Phần trăm (%)</option>
+                <option value="FREE_SHIPPING">Miễn phí vận chuyển</option>
+              </select>
+            </div>
+            <div class="field"><label for="cp-val">Giá trị</label><input id="cp-val" name="discountValue" type="number" min="1" class="input" required placeholder="500000"></div>
+            <div class="field"><label for="cp-max">Giảm tối đa (VND)</label><input id="cp-max" name="maxDiscountVnd" type="number" min="1" class="input" placeholder="1000000"></div>
+            <div class="field"><label for="cp-min">Đơn tối thiểu (VND)</label><input id="cp-min" name="minOrderVnd" type="number" min="0" class="input" value="0"></div>
+            <div class="field"><label for="cp-limit">Giới hạn lượt</label><input id="cp-limit" name="usageLimit" type="number" min="1" class="input" value="200"></div>
+            <div class="field header-actions">
+              <button type="submit" id="cp-submit-btn" class="btn btn-primary btn-sm">Tạo Voucher</button>
+              <button type="button" id="cp-cancel-edit" class="btn btn-secondary btn-sm hidden">Hủy sửa</button>
+            </div>
+          </div>
+        </form>
+      </details>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Thời gian</th><th>SKU</th><th>Biến động</th><th>Lý do</th></tr></thead>
+          <thead><tr><th>Mã / Mô tả</th><th>Ưu đãi</th><th>Đơn tối thiểu</th><th>Đã dùng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
           <tbody>
-            <% if (dashboard.inventoryLogs.length === 0) { %>
-              <tr><td colspan="4" class="muted">Chưa có biến động tồn kho.</td></tr>
-            <% } else { %>
-              <% dashboard.inventoryLogs.slice(0, 20).forEach(function(inv) { %>
-                <tr>
-                  <td class="nowrap"><%= _fmtDate(inv.createdAt) %></td>
-                  <td class="mono"><%= inv.productId %></td>
-                  <td class="mono"><strong><%= inv.deltaQuantity > 0 ? '+' + inv.deltaQuantity : inv.deltaQuantity %></strong> → <%= inv.stockAfter %></td>
-                  <td><span class="badge"><%= inv.reason %></span></td>
-                </tr>
-              <% }) %>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    <div>
-      <h2>Nhật ký Webhook PayOS</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Event ID</th><th>Loại / Kết quả</th><th>Số tiền</th></tr></thead>
-          <tbody>
-            <% if (dashboard.webhookEvents.length === 0) { %>
-              <tr><td colspan="3" class="muted">Chưa có sự kiện webhook nào.</td></tr>
-            <% } else { %>
-              <% dashboard.webhookEvents.slice(0, 20).forEach(function(wh) { %>
-                <tr>
-                  <td class="mono"><%= wh.webhookEventId %></td>
-                  <td><span class="badge"><%= wh.outcome %></span><div class="muted mono"><%= wh.eventType %></div></td>
-                  <td class="mono"><%= wh.amountVnd %></td>
-                </tr>
-              <% }) %>
-            <% } %>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <section class="section grid-2">
-    <div>
-      <h2>Transactional Outbox</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>ID / Event</th><th>Status</th><th>Thao tác</th></tr></thead>
-          <tbody>
-            <% if (dashboard.outboxEvents.length === 0) { %>
-              <tr><td colspan="3" class="muted">Chưa có sự kiện Outbox.</td></tr>
-            <% } else { %>
-              <% dashboard.outboxEvents.slice(0, 12).forEach(function(ev) { %>
-                <tr>
-                  <td class="mono">#<%= ev.id %> · <%= ev.eventType %></td>
-                  <td><span class="badge"><%= ev.status %></span> (f=<%= ev.fencingToken %>, r=<%= ev.retryCount %>)</td>
-                  <td>
-                    <% if (ev.status === 'DEAD_LETTER') { %>
-                      <button type="button" class="btn btn-secondary btn-sm" data-action="admin-replay-dlq" data-outbox-id="<%= ev.id %>">Replay DLQ</button>
-                    <% } else { %>
-                      <span class="muted">—</span>
+            <% _coupons.forEach(function(cp) { %>
+              <tr>
+                <td><strong class="mono"><%= cp.code %></strong><div class="muted"><%= cp.title %></div></td>
+                <td class="price-nowrap"><%= cp.discountType %> · <%= cp.discountValueFormatted %></td>
+                <td class="price-nowrap"><%= cp.minOrderFormatted %></td>
+                <td class="mono"><%= cp.usedCount %> / <%= cp.usageLimit %></td>
+                <td><span class="badge <%= cp.isActive ? 'badge-sage' : 'badge-danger' %>"><%= cp.isActive ? 'Đang mở' : 'Tạm ngưng' %></span></td>
+                <td>
+                  <div class="admin-coupon-actions">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-xs nowrap"
+                      data-action="admin-edit-coupon"
+                      data-coupon-json="<%= JSON.stringify({ code: cp.code, title: cp.title, discountType: cp.discountType, discountValue: cp.discountValue, maxDiscountVnd: cp.maxDiscountVnd || '', minOrderVnd: cp.minOrderVnd || '0', usageLimit: cp.usageLimit }) %>"
+                    >Sửa</button>
+                    <button
+                      type="button"
+                      class="btn <%= cp.isActive ? 'btn-danger' : 'btn-sage' %> btn-xs nowrap"
+                      data-action="admin-toggle-coupon"
+                      data-coupon-code="<%= cp.code %>"
+                      data-next-active="<%= cp.isActive ? 'false' : 'true' %>"
+                    ><%= cp.isActive ? 'Tạm ngưng' : 'Kích hoạt' %></button>
+                    <% if (Number(cp.usedCount || 0) === 0) { %>
+                      <button
+                        type="button"
+                        class="btn btn-danger btn-xs nowrap"
+                        data-action="admin-delete-coupon"
+                        data-coupon-code="<%= cp.code %>"
+                      >Xóa</button>
                     <% } %>
+                  </div>
+                </td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 6: ĐÁNH GIÁ & KHÁCH HÀNG -->
+    <section id="admin-tab-reviews" class="hidden" data-tab-panel="admin">
+      <div class="section-head compact-head">
+        <h2>Kiểm duyệt đánh giá sản phẩm</h2>
+        <a class="btn btn-secondary btn-sm" href="/admin/customers">Mở danh sách khách hàng (<%= dashboard.kpis.totalCustomers || 0 %>)</a>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Sản phẩm</th><th>Người đánh giá</th><th>Điểm</th><th>Nội dung</th><th>Ngày</th><th>Thao tác</th></tr></thead>
+          <tbody>
+            <% if (_reviews.length === 0) { %>
+              <tr><td colspan="6" class="muted">Chưa có đánh giá sản phẩm nào.</td></tr>
+            <% } else { %>
+              <% _reviews.forEach(function(rv) { %>
+                <tr>
+                  <td><strong><%= _prodNameMap[rv.productId] || rv.productId %></strong></td>
+                  <td><%= rv.authorName %></td>
+                  <td><span class="badge badge-sage"><%= rv.rating %> ★</span></td>
+                  <td><%= rv.comment %></td>
+                  <td class="nowrap muted"><%= _fmtDate(rv.createdAt) %></td>
+                  <td>
+                    <button
+                      type="button"
+                      class="btn btn-danger btn-xs nowrap"
+                      data-action="admin-delete-review"
+                      data-review-id="<%= rv.id %>"
+                    >Xóa</button>
                   </td>
                 </tr>
               <% }) %>
@@ -514,36 +695,194 @@
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
 
-    <div>
-      <h2>Nhật ký Kiểm toán</h2>
-      <form method="get" action="/admin" class="form-grid">
-        <input type="text" name="auditAction" class="input" placeholder="Action (vd: ORDER_CREATED)" value="<%= (typeof auditFilters !== 'undefined' && auditFilters.auditAction) || '' %>">
-        <input type="text" name="auditRole" class="input" placeholder="Role (ADMIN/CUSTOMER)" value="<%= (typeof auditFilters !== 'undefined' && auditFilters.auditRole) || '' %>">
-        <input type="text" name="auditEntityType" class="input" placeholder="Entity (ORDER/PRODUCT)" value="<%= (typeof auditFilters !== 'undefined' && auditFilters.auditEntityType) || '' %>">
-        <button type="submit" class="btn btn-secondary btn-sm">Lọc Audit</button>
-      </form>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Thời gian</th><th>Hành động</th><th>Vai trò / Thực thể</th></tr></thead>
-          <tbody>
-            <% if (dashboard.auditLogs.length === 0) { %>
-              <tr><td colspan="3" class="muted">Chưa có bản ghi kiểm toán.</td></tr>
-            <% } else { %>
-              <% dashboard.auditLogs.slice(0, 25).forEach(function(lg) { %>
-                <tr>
-                  <td class="nowrap"><%= _fmtDate(lg.createdAt) %></td>
-                  <td class="mono"><strong><%= lg.action %></strong></td>
-                  <td><%= lg.actorRole %> · <%= lg.entityType %></td>
-                </tr>
-              <% }) %>
-            <% } %>
-          </tbody>
-        </table>
+    <!-- TAB 7: TÀI CHÍNH & ĐỐI SOÁT -->
+    <section id="admin-tab-recon" class="hidden" data-tab-panel="admin">
+      <div class="card">
+        <div class="section-head compact-head">
+          <h2>Báo cáo đối soát tài chính</h2>
+          <div class="header-actions">
+            <input type="date" id="recon-filter-from" class="input" aria-label="Từ ngày đối soát">
+            <input type="date" id="recon-filter-to" class="input" aria-label="Đến ngày đối soát">
+            <button type="button" class="btn btn-primary btn-sm" data-action="admin-load-reconciliation">Tải báo cáo</button>
+            <a id="recon-csv-link" class="btn btn-secondary btn-sm" href="/api/v1/admin/reconciliation/report?format=csv">Tải CSV</a>
+          </div>
+        </div>
+        <div id="admin-reconciliation-panel" class="muted">
+          Chọn khoảng ngày và nhấn "Tải báo cáo" để xem tổng hợp COD / PayOS / Chuyển khoản VietQR và xử lý ngoại lệ.
+        </div>
       </div>
-    </div>
-  </section>
+
+      <section class="section">
+        <div class="section-head compact-head">
+          <h2>Giao dịch chuyển khoản &amp; Đồng bộ Gmail</h2>
+          <div class="header-actions">
+            <% if (typeof gmailApiSyncEnabled !== 'undefined' && gmailApiSyncEnabled) { %>
+              <button type="button" class="btn btn-primary btn-sm" data-action="admin-sync-gmail">Đồng bộ Gmail ngay</button>
+            <% } %>
+            <% if (typeof bankQrSimulationEnabled !== 'undefined' && bankQrSimulationEnabled) { %>
+              <span class="badge badge-amber">TEST / SIMULATED</span>
+            <% } else { %>
+              <span class="badge badge-sage">GMAIL READ-ONLY</span>
+            <% } %>
+          </div>
+        </div>
+        <p id="admin-gmail-sync-status" class="muted"></p>
+        <% if (!dashboard.bankNotificationsAvailable) { %>
+          <div class="alert alert-info">Chưa kích hoạt sổ giao dịch ngân hàng trên cơ sở dữ liệu hiện tại.</div>
+        <% } else { %>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Nguồn</th><th>Mã GD ngân hàng</th><th>Số tiền</th><th>Mã tham chiếu</th><th>Kết quả</th><th>Thời điểm</th></tr></thead>
+              <tbody>
+                <% if (!dashboard.bankNotifications || dashboard.bankNotifications.length === 0) { %>
+                  <tr><td colspan="6" class="muted">Chưa có thông báo giao dịch nào.</td></tr>
+                <% } else { %>
+                  <% dashboard.bankNotifications.slice(0, 50).forEach(function(n) { %>
+                    <tr>
+                      <td><span class="badge"><%= n.source %></span></td>
+                      <td class="mono"><%= n.bankTransactionId || '—' %></td>
+                      <td class="mono"><%= n.amountVnd || '—' %></td>
+                      <td class="mono"><%= n.paymentReference || '—' %></td>
+                      <td><span class="badge"><%= n.outcome %></span></td>
+                      <td class="nowrap"><%= _fmtDate(n.receivedAt) %></td>
+                    </tr>
+                  <% }) %>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        <% } %>
+      </section>
+    </section>
+
+    <!-- TAB 8: NHẬT KÝ & BẢO MẬT -->
+    <section id="admin-tab-security" class="hidden" data-tab-panel="admin">
+      <div class="card">
+        <h2>Đổi mật khẩu quản trị viên</h2>
+        <p class="muted">
+          Bắt buộc nhập lại mật khẩu mới lần 2<% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %> và xác thực mã OTP 6 số gửi tới <strong><%= maskedEmail %></strong><% } %>. Mọi phiên đăng nhập khác sẽ bị thu hồi sau khi đổi thành công.
+        </p>
+        <form id="account-password-form" class="form-grid" data-password-mode="change">
+          <div class="field">
+            <label for="adm-cur-pass">Mật khẩu hiện tại</label>
+            <input id="adm-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password">
+          </div>
+          <div class="field">
+            <label for="adm-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label>
+            <input id="adm-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label for="adm-confirm-pass">Nhập lại mật khẩu mới</label>
+            <input id="adm-confirm-pass" class="input" type="password" name="confirmPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+            <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
+          </div>
+          <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
+            <div class="field">
+              <label for="adm-otp-code">Mã OTP email (6 chữ số)</label>
+              <div class="otp-action-row">
+                <input id="adm-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
+                <button type="button" class="btn btn-secondary btn-sm nowrap" id="btn-send-pwd-otp" data-action="send-password-otp">Gửi mã OTP</button>
+              </div>
+              <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
+            </div>
+          <% } %>
+          <div class="field field-full">
+            <button type="submit" class="btn btn-primary btn-sm">Xác nhận đổi mật khẩu</button>
+          </div>
+        </form>
+        <div id="account-password-status" class="muted"></div>
+      </div>
+
+      <section class="section">
+        <div class="section-head compact-head">
+          <h2>Nhật ký Kiểm toán (Audit Log)</h2>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary btn-xs" data-action="admin-drain-outbox">Xử lý hàng đợi</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-action="admin-expire-payos">Quét hạn PayOS</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-action="admin-purge-uploads">Dọn tệp hết hạn</button>
+          </div>
+        </div>
+        <div class="f-chips admin-filter-row" role="group" aria-label="Lọc nhanh nhật ký kiểm toán">
+          <button type="button" class="f-chip f-chip-xs is-active" data-audit-cat="all">Tất cả</button>
+          <button type="button" class="f-chip f-chip-xs" data-audit-cat="finance">Tài chính &amp; Voucher</button>
+          <button type="button" class="f-chip f-chip-xs" data-audit-cat="order">Đơn hàng</button>
+          <button type="button" class="f-chip f-chip-xs" data-audit-cat="catalog">Sản phẩm &amp; Kho</button>
+          <button type="button" class="f-chip f-chip-xs" data-audit-cat="security">Bảo mật &amp; OTP</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Thời gian</th><th>Người thao tác</th><th>Hành động</th><th>Đối tượng</th><th>Chi tiết thay đổi</th></tr></thead>
+            <tbody>
+              <% if (dashboard.auditLogs.length === 0) { %>
+                <tr><td colspan="5" class="muted">Chưa có bản ghi kiểm toán.</td></tr>
+              <% } else { %>
+                <% dashboard.auditLogs.slice(0, 60).forEach(function(lg) { %>
+                  <tr data-audit-row="1" data-audit-cat="<%= auditCategory(lg.action) %>">
+                    <td class="nowrap muted"><%= _fmtDate(lg.createdAt) %></td>
+                    <td class="mono"><%= lg.actorRole %></td>
+                    <td><span class="badge <%= auditBadgeClass(lg.action) %>"><%= AUDIT_ACTION_VI[lg.action] || lg.action %></span></td>
+                    <td class="mono"><%= lg.entityType %> · <%= String(lg.entityId || '').slice(0, 14) %></td>
+                    <td class="audit-meta-snippet"><%= formatAuditMeta(lg.metadata) %></td>
+                  </tr>
+                <% }) %>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <details class="filter-details section">
+        <summary>Nhật ký tồn kho, Webhook &amp; Trạng thái kỹ thuật</summary>
+        <div class="grid-2 section">
+          <div>
+            <h3>Biến động tồn kho</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Thời gian</th><th>SP</th><th>Biến động</th><th>Lý do</th></tr></thead>
+                <tbody>
+                  <% if (dashboard.inventoryLogs.length === 0) { %>
+                    <tr><td colspan="4" class="muted">Chưa có biến động tồn kho.</td></tr>
+                  <% } else { %>
+                    <% dashboard.inventoryLogs.slice(0, 20).forEach(function(inv) { %>
+                      <tr>
+                        <td class="nowrap"><%= _fmtDate(inv.createdAt) %></td>
+                        <td class="mono"><%= inv.productId %></td>
+                        <td class="mono"><strong><%= inv.deltaQuantity > 0 ? '+' + inv.deltaQuantity : inv.deltaQuantity %></strong> → <%= inv.stockAfter %></td>
+                        <td><span class="badge"><%= inv.reason %></span></td>
+                      </tr>
+                    <% }) %>
+                  <% } %>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <h3>Sự kiện Webhook thanh toán</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Event ID</th><th>Kết quả</th><th>Số tiền</th></tr></thead>
+                <tbody>
+                  <% if (dashboard.webhookEvents.length === 0) { %>
+                    <tr><td colspan="3" class="muted">Chưa có sự kiện webhook nào.</td></tr>
+                  <% } else { %>
+                    <% dashboard.webhookEvents.slice(0, 20).forEach(function(wh) { %>
+                      <tr>
+                        <td class="mono"><%= wh.webhookEventId %></td>
+                        <td><span class="badge"><%= wh.outcome %></span></td>
+                        <td class="mono"><%= wh.amountVnd %></td>
+                      </tr>
+                    <% }) %>
+                  <% } %>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </details>
+    </section>
+  </div>
 </div>
 
 <%- include('partials/footer') %>

@@ -111,10 +111,11 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
       }
     };
 
-    const [products, categories, customersSafe, orderBundles, inventoryLogs, auditLogs, outboxEvents, webhookEvents, bankNotifState, assetReadiness] =
+    const [products, categories, combos, customersSafe, orderBundles, inventoryLogs, auditLogs, outboxEvents, webhookEvents, bankNotifState, assetReadiness] =
       await Promise.all([
         repository.listProducts({ includeDeleted: true }),
         listCategoriesWithCounts(),
+        typeof repository.listCombos === 'function' ? repository.listCombos() : Promise.resolve([]),
         typeof repository.listUsersSafe === 'function' ? repository.listUsersSafe({ limit: 200 }) : Promise.resolve([]),
         repository.listAllOrders(),
         repository.listInventoryLogs({ limit: 40 }),
@@ -170,6 +171,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
         manualReconciliationCount: manualReconciliationWebhooks.length,
       },
       categories,
+      combos: (combos || []).map((cb) => ({ ...cb, bundlePriceFormatted: formatVndDisplay(cb.bundlePriceVnd || '0') })),
       products: products.map((p) => ({ ...p, priceFormatted: formatVndDisplay(p.priceVnd) })),
       lowStockProducts,
       orders: orderBundles.map((b) => ({
@@ -417,6 +419,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
           publicMessage: 'Danh mục được chọn không tồn tại.',
         });
       }
+      const before = typeof tx.findProductById === 'function' ? await tx.findProductById(productId) : null;
 
       let updated;
       try {
@@ -469,7 +472,14 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
         entityType: 'PRODUCT',
         entityId: updated.id,
         correlationId,
-        metadata: { sku: updated.sku, slug: updated.slug, categoryId: updated.categoryId },
+        metadata: {
+          sku: updated.sku,
+          slug: updated.slug,
+          categoryId: updated.categoryId,
+          priceBeforeVnd: before ? String(before.priceVnd) : null,
+          priceAfterVnd: String(updated.priceVnd),
+          priceChanged: Boolean(before && String(before.priceVnd) !== String(updated.priceVnd)),
+        },
       });
 
       return { ...updated, priceFormatted: formatVndDisplay(updated.priceVnd) };
@@ -590,6 +600,48 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
     });
   }
 
+  async function deleteCategory(categoryId, { actor, correlationId = null }) {
+    return repository.withTransaction(async (tx) => {
+      if (typeof tx.deleteCategory !== 'function') {
+        throw new AppError('Category deletion unavailable', {
+          statusCode: 501,
+          code: 'CATEGORY_DELETE_UNSUPPORTED',
+          publicMessage: 'Chức năng xóa danh mục chưa sẵn sàng.',
+        });
+      }
+      let deleted;
+      try {
+        deleted = await tx.deleteCategory(categoryId);
+      } catch (err) {
+        if (err && err.code === 'CATEGORY_IN_USE') {
+          throw new AppError('Category still in use', {
+            statusCode: 409,
+            code: 'CATEGORY_IN_USE',
+            publicMessage: 'Danh mục đang chứa sản phẩm hoặc combo nên không thể xóa. Hãy chuyển sản phẩm sang danh mục khác trước.',
+          });
+        }
+        throw err;
+      }
+      if (!deleted) {
+        throw new AppError('Category not found', {
+          statusCode: 404,
+          code: 'CATEGORY_NOT_FOUND',
+          publicMessage: 'Không tìm thấy danh mục cần xóa.',
+        });
+      }
+      await tx.appendAuditLog({
+        actorUserId: actor.id,
+        actorRole: actor.role,
+        action: 'ADMIN_CATEGORY_DELETED',
+        entityType: 'CATEGORY',
+        entityId: categoryId,
+        correlationId,
+        metadata: { deletedSlug: deleted.slug, deletedName: deleted.name },
+      });
+      return { deleted: true, categoryId };
+    });
+  }
+
   async function listCustomers({ q = '', role = '' } = {}) {
     const [users, orderBundles] = await Promise.all([
       repository.listUsersSafe({ q: q || null, role: role || null, limit: 200 }),
@@ -679,6 +731,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
     listCategoriesWithCounts,
     createCategory,
     updateCategory,
+    deleteCategory,
     createProduct,
     updateProduct,
     listCustomers,

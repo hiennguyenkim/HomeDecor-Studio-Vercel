@@ -686,7 +686,7 @@
             reason: reasonEl ? reasonEl.value.trim() : '',
           },
         });
-        showToast('Đã đối soát thanh toán thủ công PAID (ADR-06).', 'success');
+        showToast('Đã đối soát thanh toán thủ công thành công.', 'success');
         window.location.reload();
       } catch (err) {
         showToast(err.message, 'error');
@@ -746,35 +746,154 @@
 
   const accPasswordForm = document.getElementById('account-password-form');
   if (accPasswordForm) {
+    const newPassInput = accPasswordForm.querySelector('input[name="newPassword"]');
+    const confirmInput = accPasswordForm.querySelector('input[name="confirmPassword"]');
+    const matchHint = document.getElementById('pwd-match-hint');
+    const otpBtn = document.getElementById('btn-send-pwd-otp');
+    const otpStatus = document.getElementById('pwd-otp-status');
+    let otpCountdownTimer = null;
+
+    function updateMatchHint() {
+      if (!matchHint || !newPassInput || !confirmInput) return;
+      if (!confirmInput.value) {
+        matchHint.textContent = '';
+        matchHint.className = 'pwd-match-hint';
+        return;
+      }
+      if (newPassInput.value === confirmInput.value) {
+        matchHint.textContent = 'Mật khẩu nhập lại khớp.';
+        matchHint.className = 'pwd-match-hint is-ok';
+      } else {
+        matchHint.textContent = 'Mật khẩu nhập lại chưa khớp.';
+        matchHint.className = 'pwd-match-hint is-err';
+      }
+    }
+    if (newPassInput) newPassInput.addEventListener('input', updateMatchHint);
+    if (confirmInput) confirmInput.addEventListener('input', updateMatchHint);
+
+    if (otpBtn) {
+      otpBtn.addEventListener('click', async function onSendOtp() {
+        otpBtn.disabled = true;
+        if (otpStatus) otpStatus.textContent = 'Đang gửi mã OTP...';
+        try {
+          const res = await apiRequest('/api/v1/auth/password/send-otp', {
+            method: 'POST',
+            body: {},
+          });
+          const secStart = Number((res && res.cooldownSeconds) || 60);
+          let remaining = secStart;
+          if (otpStatus) {
+            otpStatus.textContent = 'Đã gửi OTP tới ' + ((res && res.maskedEmail) || 'email của bạn') + ' (hiệu lực ' + ((res && res.expiresMinutes) || 5) + ' phút).';
+          }
+          showToast('Đã gửi mã OTP xác nhận về email.', 'success');
+          if (otpCountdownTimer) window.clearInterval(otpCountdownTimer);
+          otpBtn.textContent = 'Gửi lại (' + remaining + 's)';
+          otpCountdownTimer = window.setInterval(function tickOtp() {
+            remaining -= 1;
+            if (remaining <= 0) {
+              window.clearInterval(otpCountdownTimer);
+              otpCountdownTimer = null;
+              otpBtn.disabled = false;
+              otpBtn.textContent = 'Gửi mã OTP';
+            } else {
+              otpBtn.textContent = 'Gửi lại (' + remaining + 's)';
+            }
+          }, 1000);
+        } catch (err) {
+          otpBtn.disabled = false;
+          otpBtn.textContent = 'Gửi mã OTP';
+          if (otpStatus) otpStatus.textContent = err.message || 'Không thể gửi mã OTP.';
+          showToast(err.message || 'Không thể gửi mã OTP.', 'error');
+        }
+      });
+    }
+
     accPasswordForm.addEventListener('submit', async function onPasswordSubmit(ev) {
       ev.preventDefault();
       const curInput = accPasswordForm.querySelector('input[name="currentPassword"]');
-      const newPassword = accPasswordForm.querySelector('input[name="newPassword"]').value;
+      const otpInput = accPasswordForm.querySelector('input[name="otpCode"]');
+      const newPassword = newPassInput ? newPassInput.value : '';
+      const confirmPassword = confirmInput ? confirmInput.value : '';
       const statusEl = document.getElementById('account-password-status');
-      const payload = curInput ? { currentPassword: curInput.value, newPassword } : { newPassword };
+      if (newPassword !== confirmPassword) {
+        updateMatchHint();
+        showToast('Mật khẩu nhập lại không khớp với mật khẩu mới.', 'error');
+        return;
+      }
+      const payload = {
+        newPassword,
+        confirmPassword,
+      };
+      if (curInput) payload.currentPassword = curInput.value;
+      if (otpInput) payload.otpCode = otpInput.value.trim();
       try {
         const res = await apiRequest('/api/v1/auth/password', {
           method: 'POST',
           body: payload,
         });
-        // DEF-05: Keep CSRF meta tag in sync after session rotation on password change
         if (res && res.csrfToken) {
           const meta = document.querySelector('meta[name="csrf-token"]');
           if (meta) meta.setAttribute('content', res.csrfToken);
         }
         accPasswordForm.reset();
+        updateMatchHint();
         if (res && res.mode === 'INITIAL_SET') {
           persistFlashToast('Đã tạo mật khẩu đăng nhập mới thành công.', 'success');
           window.location.reload();
           return;
         }
-        if (statusEl) statusEl.textContent = 'Đã đổi mật khẩu thành công (bcryptjs) và thu hồi các phiên khác.';
+        if (statusEl) {
+          statusEl.textContent = 'Đã đổi mật khẩu thành công' + (res && res.otpVerified ? ' (đã xác thực OTP)' : '') + ' và thu hồi các phiên đăng nhập khác.';
+        }
         showToast('Đã cập nhật mật khẩu mới.', 'success');
       } catch (err) {
         showToast(err.message, 'error');
       }
     });
   }
+
+  // Admin instant client-side table filters (Orders, Products, Audit Log)
+  const ordSearch = document.getElementById('admin-orders-search');
+  const ordStatus = document.getElementById('admin-orders-status-filter');
+  function filterAdminOrders() {
+    const q = ordSearch ? ordSearch.value.trim().toLowerCase() : '';
+    const st = ordStatus ? ordStatus.value : '';
+    document.querySelectorAll('[data-order-row="1"]').forEach(function (tr) {
+      const matchQ = !q || String(tr.getAttribute('data-order-search') || '').includes(q);
+      const matchS = !st || tr.getAttribute('data-order-status') === st;
+      tr.classList.toggle('hidden', !(matchQ && matchS));
+    });
+  }
+  if (ordSearch) ordSearch.addEventListener('input', filterAdminOrders);
+  if (ordStatus) ordStatus.addEventListener('change', filterAdminOrders);
+
+  const prodSearch = document.getElementById('admin-products-search');
+  const prodLowOnly = document.getElementById('admin-products-lowstock-only');
+  function filterAdminProducts() {
+    const q = prodSearch ? prodSearch.value.trim().toLowerCase() : '';
+    const lowOnly = Boolean(prodLowOnly && prodLowOnly.checked);
+    document.querySelectorAll('[data-product-row="1"]').forEach(function (tr) {
+      const matchQ = !q || String(tr.getAttribute('data-product-search') || '').includes(q);
+      const matchLow = !lowOnly || tr.getAttribute('data-low-stock') === '1';
+      tr.classList.toggle('hidden', !(matchQ && matchLow));
+    });
+  }
+  if (prodSearch) prodSearch.addEventListener('input', filterAdminProducts);
+  if (prodLowOnly) prodLowOnly.addEventListener('change', filterAdminProducts);
+
+  document.querySelectorAll('[data-audit-cat]').forEach(function (chip) {
+    if (chip.tagName !== 'BUTTON') return;
+    chip.addEventListener('click', function () {
+      const targetCat = chip.getAttribute('data-audit-cat') || 'all';
+      document.querySelectorAll('button[data-audit-cat]').forEach(function (b) {
+        b.classList.toggle('is-active', b === chip);
+      });
+      document.querySelectorAll('tr[data-audit-row="1"]').forEach(function (tr) {
+        const show = targetCat === 'all' || tr.getAttribute('data-audit-cat') === targetCat;
+        tr.classList.toggle('hidden', !show);
+      });
+    });
+  });
 
   // Customer Law 91/2025 consent withdrawal form
   const withdrawForm = document.getElementById('privacy-withdraw-form');

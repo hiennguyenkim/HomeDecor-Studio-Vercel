@@ -768,6 +768,23 @@ function createMysqlStoreRepository({
         return dao.findCategoryById(categoryId);
       },
 
+      async deleteCategory(categoryId) {
+        const existing = await dao.findCategoryById(categoryId);
+        if (!existing) return null;
+        const prodRows = await exec('SELECT COUNT(*) AS cnt FROM products WHERE category_id = ?', [categoryId]);
+        const comboRows = await exec('SELECT COUNT(*) AS cnt FROM curated_combos WHERE category_id = ?', [categoryId]);
+        const prodCnt = Number((prodRows && prodRows[0] && prodRows[0].cnt) || 0);
+        const comboCnt = Number((comboRows && comboRows[0] && comboRows[0].cnt) || 0);
+        if (prodCnt > 0 || comboCnt > 0) {
+          const err = new Error('Category still referenced by products or combos');
+          err.code = 'CATEGORY_IN_USE';
+          throw err;
+        }
+        const res = await exec('DELETE FROM categories WHERE id = ?', [categoryId]);
+        if (!res || Number(res.affectedRows) === 0) return null;
+        return existing;
+      },
+
       async createProduct(productInput) {
         try {
           await exec(
@@ -2105,6 +2122,59 @@ function createMysqlStoreRepository({
         return dao.findCouponByCode(code);
       },
 
+      async updateCoupon(rawCode, patch) {
+        const code = String(rawCode || '').trim().toUpperCase().replace(/\s+/g, '');
+        const existing = await dao.findCouponByCode(code);
+        if (!existing) return null;
+        const nextUsageLimit = patch.usageLimit !== undefined ? Number(patch.usageLimit) : Number(existing.usageLimit);
+        if (nextUsageLimit < Number(existing.usedCount || 0)) {
+          const err = new Error('usageLimit cannot be lower than usedCount');
+          err.code = 'COUPON_USAGE_LIMIT_BELOW_USED';
+          throw err;
+        }
+        const res = await exec(
+          'UPDATE coupons SET title = ?, discount_type = ?, discount_value = ?, max_discount_vnd = ?, min_order_vnd = ?, usage_limit = ?, expires_at = ?, is_active = ?, updated_at = NOW(3) WHERE code = ? AND used_count <= ?',
+          [
+            patch.title !== undefined ? String(patch.title) : existing.title,
+            patch.discountType !== undefined ? patch.discountType : existing.discountType,
+            patch.discountValue !== undefined ? String(patch.discountValue) : String(existing.discountValue),
+            patch.maxDiscountVnd !== undefined
+              ? (patch.maxDiscountVnd ? String(patch.maxDiscountVnd) : null)
+              : existing.maxDiscountVnd,
+            patch.minOrderVnd !== undefined ? String(patch.minOrderVnd || '0') : String(existing.minOrderVnd || '0'),
+            nextUsageLimit,
+            patch.expiresAt !== undefined ? toMysqlDatetime3(patch.expiresAt) : toMysqlDatetime3(existing.expiresAt),
+            (patch.isActive !== undefined ? Boolean(patch.isActive) : Boolean(existing.isActive)) ? 1 : 0,
+            code,
+            nextUsageLimit,
+          ]
+        );
+        if (!res || Number(res.affectedRows) === 0) {
+          const err = new Error('usageLimit cannot be lower than usedCount');
+          err.code = 'COUPON_USAGE_LIMIT_BELOW_USED';
+          throw err;
+        }
+        return dao.findCouponByCode(code);
+      },
+
+      async deleteCoupon(rawCode) {
+        const code = String(rawCode || '').trim().toUpperCase().replace(/\s+/g, '');
+        const existing = await dao.findCouponByCode(code);
+        if (!existing) return null;
+        if (Number(existing.usedCount || 0) > 0) {
+          const err = new Error('Cannot hard-delete a coupon that has already been used');
+          err.code = 'COUPON_IN_USE';
+          throw err;
+        }
+        const res = await exec('DELETE FROM coupons WHERE code = ? AND used_count = 0', [code]);
+        if (!res || Number(res.affectedRows) === 0) {
+          const err = new Error('Coupon became in use during delete');
+          err.code = 'COUPON_IN_USE';
+          throw err;
+        }
+        return existing;
+      },
+
       async consumeCouponUsageAtomic(rawCode) {
         const code = String(rawCode || '').trim().toUpperCase().replace(/\s+/g, '');
         if (!code) return false;
@@ -2147,6 +2217,15 @@ function createMysqlStoreRepository({
         }
         const rows = await exec('SELECT * FROM product_reviews WHERE id = ? LIMIT 1', [record.id]);
         return mapReviewRow(rows && rows[0]);
+      },
+
+      async deleteProductReview(reviewId) {
+        const rows = await exec('SELECT * FROM product_reviews WHERE id = ? LIMIT 1', [reviewId]);
+        const existing = mapReviewRow(rows && rows[0]);
+        if (!existing) return null;
+        const res = await exec('DELETE FROM product_reviews WHERE id = ?', [reviewId]);
+        if (!res || Number(res.affectedRows) === 0) return null;
+        return existing;
       },
     };
 

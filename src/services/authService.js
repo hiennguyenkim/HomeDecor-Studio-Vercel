@@ -34,6 +34,8 @@ const profileUpdateSchema = z.object({
 const passwordChangeSchema = z.object({
   currentPassword: z.string().min(1).max(128),
   newPassword: z.string().min(8).max(128),
+  confirmPassword: z.string().min(1).max(128),
+  otpCode: z.string().trim().optional().default(''),
 });
 
 const forgotPasswordSchema = z.object({
@@ -48,12 +50,32 @@ const resetPasswordSchema = z.object({
 const PASSWORD_RESET_TTL_MS = 15 * 60 * 1000;
 const RESET_ISSUED_ACTION = 'PASSWORD_RESET_TOKEN_ISSUED';
 const RESET_USED_ACTION = 'PASSWORD_RESET_TOKEN_USED';
+const PWD_OTP_ISSUED_ACTION = 'PASSWORD_CHANGE_OTP_ISSUED';
+const PWD_OTP_USED_ACTION = 'PASSWORD_CHANGE_OTP_USED';
+const PWD_OTP_FAILED_ACTION = 'PASSWORD_CHANGE_OTP_FAILED';
+const PWD_OTP_TTL_MS = 5 * 60 * 1000;
+const PWD_OTP_COOLDOWN_MS = 60 * 1000;
+const PWD_OTP_MAX_ATTEMPTS = 5;
 const OAUTH_PASSWORD_SET_ACTION = 'PASSWORD_SET_FOR_OAUTH_USER';
 const SAVED_ADDRESS_ACTION = 'USER_DEFAULT_ADDRESS_UPDATED';
 
 const initialPasswordSchema = z.object({
   newPassword: z.string().min(8).max(128),
+  confirmPassword: z.string().min(1).max(128),
+  otpCode: z.string().trim().optional().default(''),
 });
+
+function hashPasswordChangeOtp(userId, rawOtp) {
+  return crypto.createHash('sha256').update(`hds-pwd-otp:${String(userId || '')}:${String(rawOtp || '').trim()}`, 'utf8').digest('hex');
+}
+
+function maskEmailAddress(email) {
+  const parts = String(email || '').split('@');
+  if (parts.length !== 2) return '***';
+  const [local, domain] = parts;
+  const head = local.slice(0, Math.min(2, local.length));
+  return `${head}***@${domain}`;
+}
 
 const savedAddressSchema = z.object({
   province: z.string().trim().min(2).max(100),
@@ -297,7 +319,164 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     return oauthSets.length === 0 && resets.length === 0 && changes.length === 0;
   }
 
-  async function changePassword(userId, input, { correlationId = null } = {}) {
+  function isPasswordOtpRequired() {
+    return Boolean(emailAdapter && typeof emailAdapter.isConfigured === 'function' && emailAdapter.isConfigured());
+  }
+
+  async function sendPasswordChangeOtp(userId, { correlationId = null, nowMs = Date.now() } = {}) {
+    const user = await repository.findUserById(userId);
+    if (!user) {
+      throw new AppError('User not found', { statusCode: 404, code: 'USER_NOT_FOUND', publicMessage: 'Không tìm thấy tài khoản.' });
+    }
+    if (!isPasswordOtpRequired() || typeof emailAdapter.sendPasswordChangeOtpEmail !== 'function') {
+      throw new AppError('Email OTP provider not configured', {
+        statusCode: 503,
+        code: 'EMAIL_OTP_UNAVAILABLE',
+        publicMessage: 'Dịch vụ gửi email OTP chưa được cấu hình trên môi trường này.',
+      });
+    }
+    if (typeof repository.listAuditLogsFiltered === 'function') {
+      const recent = await repository.listAuditLogsFiltered({
+        action: PWD_OTP_ISSUED_ACTION,
+        entityType: 'USER',
+        entityId: userId,
+        limit: 1,
+      });
+      const lastIssuedMs = Number((recent && recent[0] && recent[0].metadata && recent[0].metadata.issuedAtEpochMs) || 0);
+      if (lastIssuedMs > 0 && nowMs - lastIssuedMs < PWD_OTP_COOLDOWN_MS) {
+        const waitSec = Math.max(1, Math.ceil((PWD_OTP_COOLDOWN_MS - (nowMs - lastIssuedMs)) / 1000));
+        throw new AppError('OTP resend cooldown active', {
+          statusCode: 429,
+          code: 'OTP_COOLDOWN_ACTIVE',
+          publicMessage: `Vui lòng chờ ${waitSec} giây trước khi gửi lại mã OTP mới.`,
+        });
+      }
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const otpHash = hashPasswordChangeOtp(userId, otpCode);
+    const otpRef = crypto.randomBytes(6).toString('hex');
+    const expiresAtEpochMs = nowMs + PWD_OTP_TTL_MS;
+
+    await repository.appendAuditLog({
+      actorUserId: userId,
+      actorRole: user.role,
+      action: PWD_OTP_ISSUED_ACTION,
+      entityType: 'USER',
+      entityId: userId,
+      correlationId,
+      metadata: {
+        otpRef,
+        otpHash,
+        issuedAtEpochMs: nowMs,
+        expiresAtEpochMs,
+        purpose: 'PASSWORD_CHANGE',
+      },
+    });
+
+    const delivery = await emailAdapter.sendPasswordChangeOtpEmail({
+      toEmail: user.email,
+      recipientName: user.fullName,
+      otpCode,
+      expiresMinutes: 5,
+      correlationId,
+    });
+    if (!delivery || !delivery.delivered) {
+      throw new AppError('OTP email delivery failed', {
+        statusCode: 502,
+        code: 'OTP_EMAIL_SEND_FAILED',
+        publicMessage: 'Không thể gửi email OTP lúc này. Vui lòng thử lại sau hoặc kiểm tra cấu hình email.',
+      });
+    }
+
+    return {
+      sent: true,
+      maskedEmail: maskEmailAddress(user.email),
+      expiresMinutes: 5,
+      cooldownSeconds: 60,
+    };
+  }
+
+  async function verifyAndConsumeOtpIfRequired(user, otpCodeRaw, { correlationId = null, nowMs = Date.now() } = {}) {
+    const cleanOtp = String(otpCodeRaw || '').trim();
+    const required = isPasswordOtpRequired();
+    if (!required && !cleanOtp) {
+      return { verified: false, otpRef: null };
+    }
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      throw new AppError('Invalid OTP format', {
+        statusCode: 400,
+        code: 'OTP_REQUIRED',
+        publicMessage: 'Vui lòng nhập mã OTP gồm đúng 6 chữ số đã gửi về email.',
+      });
+    }
+    if (typeof repository.listAuditLogsFiltered !== 'function') {
+      throw new AppError('OTP audit store unavailable', {
+        statusCode: 503,
+        code: 'OTP_STORE_UNAVAILABLE',
+        publicMessage: 'Hệ thống xác thực OTP tạm thời không khả dụng.',
+      });
+    }
+    const [issuedLogs, usedLogs, failedLogs] = await Promise.all([
+      repository.listAuditLogsFiltered({ action: PWD_OTP_ISSUED_ACTION, entityType: 'USER', entityId: user.id, limit: 5 }),
+      repository.listAuditLogsFiltered({ action: PWD_OTP_USED_ACTION, entityType: 'USER', entityId: user.id, limit: 10 }),
+      repository.listAuditLogsFiltered({ action: PWD_OTP_FAILED_ACTION, entityType: 'USER', entityId: user.id, limit: 20 }),
+    ]);
+    const latestIssued = Array.isArray(issuedLogs) && issuedLogs[0] ? issuedLogs[0] : null;
+    const meta = (latestIssued && latestIssued.metadata) || {};
+    if (!latestIssued || !meta.otpHash || !meta.otpRef) {
+      throw new AppError('No active OTP found', {
+        statusCode: 400,
+        code: 'OTP_NOT_FOUND',
+        publicMessage: 'Bạn chưa yêu cầu mã OTP. Vui lòng nhấn "Gửi mã OTP" trước.',
+      });
+    }
+    const alreadyUsed = (usedLogs || []).some((lg) => lg && lg.metadata && lg.metadata.otpRef === meta.otpRef);
+    if (alreadyUsed) {
+      throw new AppError('OTP already consumed', {
+        statusCode: 400,
+        code: 'OTP_ALREADY_USED',
+        publicMessage: 'Mã OTP này đã được sử dụng. Vui lòng gửi mã OTP mới.',
+      });
+    }
+    if (nowMs > Number(meta.expiresAtEpochMs || 0)) {
+      throw new AppError('OTP expired', {
+        statusCode: 400,
+        code: 'OTP_EXPIRED',
+        publicMessage: 'Mã OTP đã hết hạn (quá 5 phút). Vui lòng gửi mã OTP mới.',
+      });
+    }
+    const failCount = (failedLogs || []).filter((lg) => lg && lg.metadata && lg.metadata.otpRef === meta.otpRef).length;
+    if (failCount >= PWD_OTP_MAX_ATTEMPTS) {
+      throw new AppError('OTP locked due to too many failed attempts', {
+        statusCode: 429,
+        code: 'OTP_LOCKED',
+        publicMessage: 'Bạn đã nhập sai OTP quá 5 lần. Vui lòng gửi mã OTP mới.',
+      });
+    }
+
+    const candidateHash = hashPasswordChangeOtp(user.id, cleanOtp);
+    if (!constantTimeHexMatch(candidateHash, String(meta.otpHash))) {
+      await repository.appendAuditLog({
+        actorUserId: user.id,
+        actorRole: user.role,
+        action: PWD_OTP_FAILED_ACTION,
+        entityType: 'USER',
+        entityId: user.id,
+        correlationId,
+        metadata: { otpRef: meta.otpRef, attempt: failCount + 1 },
+      });
+      throw new AppError('OTP mismatch', {
+        statusCode: 400,
+        code: 'OTP_INVALID',
+        publicMessage: `Mã OTP không chính xác (còn ${Math.max(0, PWD_OTP_MAX_ATTEMPTS - failCount - 1)} lần thử).`,
+      });
+    }
+
+    return { verified: true, otpRef: meta.otpRef };
+  }
+
+  async function changePassword(userId, input, { correlationId = null, nowMs = Date.now() } = {}) {
     const user = await repository.findUserById(userId);
     if (!user) {
       throw new AppError('User not found', { statusCode: 404, code: 'USER_NOT_FOUND', publicMessage: 'Không tìm thấy tài khoản.' });
@@ -310,9 +489,17 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
         throw new AppError('Invalid initial password payload', {
           statusCode: 400,
           code: 'INVALID_PASSWORD_CHANGE',
-          publicMessage: 'Mật khẩu mới phải từ 8 ký tự trở lên.',
+          publicMessage: 'Vui lòng nhập mật khẩu mới (tối thiểu 8 ký tự) và nhập lại lần 2.',
         });
       }
+      if (parsedInit.data.newPassword !== parsedInit.data.confirmPassword) {
+        throw new AppError('Password confirmation mismatch', {
+          statusCode: 400,
+          code: 'PASSWORD_CONFIRM_MISMATCH',
+          publicMessage: 'Mật khẩu nhập lại không khớp với mật khẩu mới.',
+        });
+      }
+      const otpCheck = await verifyAndConsumeOtpIfRequired(user, parsedInit.data.otpCode, { correlationId, nowMs });
       const nextHash = hashPassword(parsedInit.data.newPassword);
       return repository.withTransaction(async (tx) => {
         await tx.updateUser(userId, {
@@ -320,6 +507,17 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
           failedLoginAttempts: 0,
           lockedUntil: null,
         });
+        if (otpCheck.verified && otpCheck.otpRef) {
+          await tx.appendAuditLog({
+            actorUserId: userId,
+            actorRole: user.role,
+            action: PWD_OTP_USED_ACTION,
+            entityType: 'USER',
+            entityId: userId,
+            correlationId,
+            metadata: { otpRef: otpCheck.otpRef, purpose: 'PASSWORD_CHANGE' },
+          });
+        }
         await tx.appendAuditLog({
           actorUserId: userId,
           actorRole: user.role,
@@ -327,9 +525,9 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
           entityType: 'USER',
           entityId: userId,
           correlationId,
-          metadata: { source: 'google_oauth_account_setup' },
+          metadata: { source: 'google_oauth_account_setup', otpVerified: otpCheck.verified },
         });
-        return { changed: true, mode: 'INITIAL_SET' };
+        return { changed: true, mode: 'INITIAL_SET', otpVerified: otpCheck.verified };
       });
     }
 
@@ -338,7 +536,21 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
       throw new AppError('Invalid password change payload', {
         statusCode: 400,
         code: 'INVALID_PASSWORD_CHANGE',
-        publicMessage: 'Mật khẩu mới phải từ 8 ký tự trở lên.',
+        publicMessage: 'Vui lòng nhập mật khẩu hiện tại, mật khẩu mới (tối thiểu 8 ký tự) và nhập lại lần 2.',
+      });
+    }
+    if (parsed.data.newPassword !== parsed.data.confirmPassword) {
+      throw new AppError('Password confirmation mismatch', {
+        statusCode: 400,
+        code: 'PASSWORD_CONFIRM_MISMATCH',
+        publicMessage: 'Mật khẩu nhập lại không khớp với mật khẩu mới.',
+      });
+    }
+    if (parsed.data.newPassword === parsed.data.currentPassword) {
+      throw new AppError('New password matches current password', {
+        statusCode: 400,
+        code: 'PASSWORD_SAME_AS_CURRENT',
+        publicMessage: 'Mật khẩu mới phải khác mật khẩu hiện tại.',
       });
     }
 
@@ -350,18 +562,33 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
       });
     }
 
+    const otpCheck = await verifyAndConsumeOtpIfRequired(user, parsed.data.otpCode, { correlationId, nowMs });
+
     const nextHash = hashPassword(parsed.data.newPassword);
-    await repository.updateUser(userId, { passwordHash: nextHash });
-    await repository.appendAuditLog({
-      actorUserId: userId,
-      actorRole: user.role,
-      action: 'PASSWORD_CHANGED',
-      entityType: 'USER',
-      entityId: userId,
-      correlationId,
-      metadata: {},
+    return repository.withTransaction(async (tx) => {
+      await tx.updateUser(userId, { passwordHash: nextHash });
+      if (otpCheck.verified && otpCheck.otpRef) {
+        await tx.appendAuditLog({
+          actorUserId: userId,
+          actorRole: user.role,
+          action: PWD_OTP_USED_ACTION,
+          entityType: 'USER',
+          entityId: userId,
+          correlationId,
+          metadata: { otpRef: otpCheck.otpRef, purpose: 'PASSWORD_CHANGE' },
+        });
+      }
+      await tx.appendAuditLog({
+        actorUserId: userId,
+        actorRole: user.role,
+        action: 'PASSWORD_CHANGED',
+        entityType: 'USER',
+        entityId: userId,
+        correlationId,
+        metadata: { otpVerified: otpCheck.verified },
+      });
+      return { changed: true, mode: 'CHANGED', otpVerified: otpCheck.verified };
     });
-    return { changed: true, mode: 'CHANGED' };
   }
 
   /**
@@ -801,7 +1028,10 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     authenticate,
     updateProfile,
     needsInitialPassword,
+    isPasswordOtpRequired,
+    sendPasswordChangeOtp,
     changePassword,
+    maskEmailAddress,
     revokeOtherSessions,
     requestPasswordReset,
     resetPasswordWithToken,

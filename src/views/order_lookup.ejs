@@ -5,7 +5,7 @@
 
 <% if (!currentUser) { %>
   <div class="alert alert-info">
-    <strong>Bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15 / LF-A04):</strong>
+    <strong>Bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15):</strong>
     Để bảo vệ số điện thoại và địa chỉ giao hàng, chức năng tra cứu chi tiết yêu cầu đăng nhập đúng chủ sở hữu đơn hàng.
     <div class="card-actions">
       <a class="btn btn-primary" href="/auth/login">Đăng nhập để tra cứu đơn hàng</a>
@@ -38,11 +38,11 @@
       };
       const LK_METHOD_VI = {
         COD: 'Thanh toán khi nhận hàng (COD)',
-        PAYOS: 'PayOS QR (Mô phỏng)',
-        BANK_TRANSFER_QR: 'Chuyển khoản VietQR (Demo)',
+        PAYOS: 'PayOS Sandbox',
+        BANK_TRANSFER_QR: 'Chuyển khoản VietQR',
       };
       const _lkFmt = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
-      const lkCode = foundBundle.order.trackingCode || (['PAID','SHIPPING','COMPLETED'].includes(foundBundle.order.status) ? 'HDS-DEMO-' + String(foundBundle.order.orderCode || '').slice(-6) : null);
+      const lkCode = foundBundle.order.trackingCode || (['PAID','SHIPPING','COMPLETED'].includes(foundBundle.order.status) ? 'HDS-VN-' + String(foundBundle.order.orderCode || '').slice(-6) : null);
     %>
     <section class="section card">
       <div class="card-meta-row">

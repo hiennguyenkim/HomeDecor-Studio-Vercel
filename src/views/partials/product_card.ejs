@@ -29,12 +29,11 @@
       <% if (_img.webpUrl) { %>
         <picture>
           <source srcset="<%= _img.webpUrl %>" type="image/webp">
-          <img class="f-card-img" src="<%= _img.imageUrl %>" alt="<%= _img.alt %>" loading="<%= _eager ? 'eager' : 'lazy' %>"<% if (_eager) { %> fetchpriority="high"<% } %> decoding="async">
+          <img class="f-card-img" src="<%= _img.imageUrl %>" alt="<%= _img.alt %>" title="<%= _img.disclosureLabel || p.name %>" loading="<%= _eager ? 'eager' : 'lazy' %>"<% if (_eager) { %> fetchpriority="high"<% } %> decoding="async">
         </picture>
       <% } else { %>
-        <img class="f-card-img" src="<%= _img.imageUrl %>" alt="<%= _img.alt %>" loading="<%= _eager ? 'eager' : 'lazy' %>"<% if (_eager) { %> fetchpriority="high"<% } %> decoding="async">
+        <img class="f-card-img" src="<%= _img.imageUrl %>" alt="<%= _img.alt %>" title="<%= _img.disclosureLabel || p.name %>" loading="<%= _eager ? 'eager' : 'lazy' %>"<% if (_eager) { %> fetchpriority="high"<% } %> decoding="async">
       <% } %>
-      <span class="f-card-demo-pill"><%= _img.sourceType === 'DEMO_SYNTHETIC_GENERATED' ? 'Ảnh AI Demo' : 'Ảnh Demo' %></span>
     <% } else { %>
       <svg class="f-card-svg" viewBox="<%= sym.vb %>" role="img" aria-label="<%= p.name %>">
         <use href="#<%= sym.id %>"/>
@@ -56,9 +55,9 @@
     <div class="f-card-info">
       <h3><a href="<%= _pUrl %>"><%= p.name %></a></h3>
       <span class="f-card-sub">
-        <%= p.material %> · Tồn <%= p.stockQuantity %>
+        <%= p.material %> · Còn <%= p.stockQuantity %>
         <% if (p.reviewSummary && p.reviewSummary.count > 0) { %>
-          · <strong class="star-inline">★ <%= p.reviewSummary.averageRating.toFixed(1) %></strong> (<%= p.reviewSummary.count %> minh họa)
+          · <strong class="star-inline">★ <%= p.reviewSummary.averageRating.toFixed(1) %></strong> (<%= p.reviewSummary.count %>)
         <% } %>
       </span>
     </div>

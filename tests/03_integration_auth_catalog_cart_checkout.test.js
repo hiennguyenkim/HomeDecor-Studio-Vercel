@@ -56,7 +56,11 @@ test('Integration 03.1: Auth Register (Law 91/2025 consent), Session Fixation ro
 
     const chg = await client.request('/api/v1/auth/password', {
       method: 'POST',
-      body: { currentPassword: 'StrongPassword#2026', newPassword: 'NewStrongPassword#2026' },
+      body: {
+        currentPassword: 'StrongPassword#2026',
+        newPassword: 'NewStrongPassword#2026',
+        confirmPassword: 'NewStrongPassword#2026',
+      },
     });
     assert.equal(chg.status, 200);
 

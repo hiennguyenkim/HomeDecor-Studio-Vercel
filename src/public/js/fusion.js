@@ -254,11 +254,15 @@
       buttons.forEach(function (b) {
         var match = b.getAttribute('data-tab-target') === targetId;
         b.setAttribute('aria-selected', match ? 'true' : 'false');
+        b.classList.toggle('is-active', match);
       });
       panels.forEach(function (p) {
         if (targetId === '__all__' || p.id === targetId) p.classList.remove('hidden');
         else p.classList.add('hidden');
       });
+      if (groupName === 'admin' && targetId && targetId !== '__all__') {
+        try { window.sessionStorage.setItem('hds_admin_active_tab', targetId); } catch (_) {}
+      }
     }
 
     bar.addEventListener('click', function (ev) {
@@ -267,21 +271,41 @@
       activate(btn.getAttribute('data-tab-target'));
     });
 
-    // Honor default active tab if specified on the bar
+    // Honor remembered Admin tab across reloads, else default tab
     var initial = bar.getAttribute('data-tab-initial');
+    if (groupName === 'admin') {
+      try {
+        var savedTab = window.sessionStorage.getItem('hds_admin_active_tab');
+        if (savedTab && document.getElementById(savedTab)) initial = savedTab;
+      } catch (_) {}
+    }
     if (initial) activate(initial);
   });
 
-  // 8. Admin collapsible product/category creation forms jump cleanly when clicking Edit
+  // Jump shortcut buttons inside Admin Overview cards
   document.addEventListener('click', function (ev) {
-    var editBtn = ev.target.closest('[data-action="admin-edit-product"], [data-action="admin-edit-category"]');
+    var jmp = ev.target.closest('[data-admin-jump-tab]');
+    if (!jmp) return;
+    var tgt = jmp.getAttribute('data-admin-jump-tab');
+    var navBtn = document.querySelector('[data-tab-target="' + tgt + '"]');
+    if (navBtn) {
+      navBtn.click();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+
+  // 8. Admin collapsible product/category/coupon creation forms jump cleanly when clicking Edit
+  document.addEventListener('click', function (ev) {
+    var editBtn = ev.target.closest('[data-action="admin-edit-product"], [data-action="admin-edit-category"], [data-action="admin-edit-coupon"]');
     if (!editBtn) return;
-    var catTab = document.querySelector('[data-tab-target="admin-tab-catalog"]');
-    if (catTab) catTab.click();
-    var targetDetails = document.getElementById(
-      editBtn.getAttribute('data-action') === 'admin-edit-product' ? 'admin-product-drawer' : 'admin-category-drawer'
+    var act = editBtn.getAttribute('data-action');
+    var targetTab = act === 'admin-edit-product' ? 'admin-tab-products' : act === 'admin-edit-category' ? 'admin-tab-categories' : 'admin-tab-coupons';
+    var navTab = document.querySelector('[data-tab-target="' + targetTab + '"]');
+    if (navTab) navTab.click();
+    var targetDrawer = document.getElementById(
+      act === 'admin-edit-product' ? 'admin-product-drawer' : act === 'admin-edit-category' ? 'admin-category-drawer' : 'admin-coupon-drawer'
     );
-    if (targetDetails) targetDetails.open = true;
+    if (targetDrawer) targetDrawer.open = true;
   });
 
   // 9. Mobile header hamburger drawer toggle (strict CSP)
@@ -456,33 +480,134 @@
     });
   }
 
-  // 16. Admin Coupon Create & Toggle handlers
+  // 16. Admin Coupon FULL CRUD (Create, Edit, Toggle, Delete) & Category/Review Delete handlers
   var adminCouponForm = document.getElementById('admin-coupon-form');
   if (adminCouponForm && window.HDSClient && window.HDSClient.apiRequest) {
+    var cpCancelBtn = document.getElementById('cp-cancel-edit');
+    function resetCouponForm() {
+      adminCouponForm.reset();
+      var modeEl = document.getElementById('cp-edit-mode');
+      var codeEl = document.getElementById('cp-code');
+      var titleEl = document.getElementById('admin-coupon-form-title');
+      var submitEl = document.getElementById('cp-submit-btn');
+      if (modeEl) modeEl.value = 'create';
+      if (codeEl) codeEl.readOnly = false;
+      if (titleEl) titleEl.textContent = 'Tạo mã giảm giá mới';
+      if (submitEl) submitEl.textContent = 'Tạo Voucher';
+      if (cpCancelBtn) cpCancelBtn.classList.add('hidden');
+    }
+    if (cpCancelBtn) cpCancelBtn.addEventListener('click', resetCouponForm);
+
     adminCouponForm.addEventListener('submit', async function (ev) {
       ev.preventDefault();
       var fd = new FormData(adminCouponForm);
+      var modeEl = document.getElementById('cp-edit-mode');
+      var isUpdate = modeEl && modeEl.value === 'update';
+      var code = String(fd.get('code') || '').trim().toUpperCase();
+      var payload = {
+        title: String(fd.get('title') || '').trim(),
+        discountType: String(fd.get('discountType') || 'FIXED_VND'),
+        discountValue: String(fd.get('discountValue') || '').trim(),
+        maxDiscountVnd: String(fd.get('maxDiscountVnd') || '').trim(),
+        minOrderVnd: String(fd.get('minOrderVnd') || '0').trim(),
+        usageLimit: Number(fd.get('usageLimit') || 200),
+      };
       try {
-        await window.HDSClient.apiRequest('/api/v1/admin/coupons', {
-          method: 'POST',
-          body: {
-            code: String(fd.get('code') || '').trim().toUpperCase(),
-            title: String(fd.get('title') || '').trim(),
-            discountType: String(fd.get('discountType') || 'FIXED_VND'),
-            discountValue: String(fd.get('discountValue') || '').trim(),
-            maxDiscountVnd: String(fd.get('maxDiscountVnd') || '').trim(),
-            minOrderVnd: String(fd.get('minOrderVnd') || '0').trim(),
-            usageLimit: Number(fd.get('usageLimit') || 200),
-          },
-        });
-        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã tạo mã giảm giá mới.' })); } catch (_) {}
+        if (isUpdate) {
+          await window.HDSClient.apiRequest('/api/v1/admin/coupons/' + encodeURIComponent(code), {
+            method: 'PUT',
+            body: payload,
+          });
+          try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã cập nhật voucher ' + code + ' và ghi nhật ký kiểm toán.' })); } catch (_) {}
+        } else {
+          payload.code = code;
+          await window.HDSClient.apiRequest('/api/v1/admin/coupons', {
+            method: 'POST',
+            body: payload,
+          });
+          try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã tạo mã giảm giá ' + code + ' và ghi nhật ký kiểm toán.' })); } catch (_) {}
+        }
         window.location.reload();
       } catch (err) {
-        showToast(err.message || 'Không thể tạo mã giảm giá.');
+        showToast(err.message || 'Không thể lưu mã giảm giá.');
       }
     });
   }
+
   document.addEventListener('click', async function (ev) {
+    var editCp = ev.target.closest('[data-action="admin-edit-coupon"]');
+    if (editCp) {
+      try {
+        var cp = JSON.parse(editCp.getAttribute('data-coupon-json') || '{}');
+        var modeEl = document.getElementById('cp-edit-mode');
+        var codeEl = document.getElementById('cp-code');
+        var titleEl = document.getElementById('admin-coupon-form-title');
+        var submitEl = document.getElementById('cp-submit-btn');
+        var cancelEl = document.getElementById('cp-cancel-edit');
+        if (modeEl) modeEl.value = 'update';
+        if (codeEl) { codeEl.value = cp.code || ''; codeEl.readOnly = true; }
+        document.getElementById('cp-title').value = cp.title || '';
+        document.getElementById('cp-type').value = cp.discountType || 'FIXED_VND';
+        document.getElementById('cp-val').value = cp.discountValue || '';
+        document.getElementById('cp-max').value = cp.maxDiscountVnd || '';
+        document.getElementById('cp-min').value = cp.minOrderVnd || '0';
+        document.getElementById('cp-limit').value = cp.usageLimit || 200;
+        if (titleEl) titleEl.textContent = 'Cập nhật voucher: ' + cp.code;
+        if (submitEl) submitEl.textContent = 'Lưu cập nhật';
+        if (cancelEl) cancelEl.classList.remove('hidden');
+      } catch (_) {}
+      return;
+    }
+
+    var delCp = ev.target.closest('[data-action="admin-delete-coupon"]');
+    if (delCp && window.HDSClient && window.HDSClient.apiRequest) {
+      var delCode = delCp.getAttribute('data-coupon-code');
+      if (!window.confirm('Xác nhận xóa vĩnh viễn voucher ' + delCode + '? Thao tác sẽ được ghi vào nhật ký kiểm toán.')) return;
+      delCp.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/coupons/' + encodeURIComponent(delCode), { method: 'DELETE' });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã xóa voucher ' + delCode + ' (đã ghi Audit Log).' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể xóa voucher.');
+        delCp.disabled = false;
+      }
+      return;
+    }
+
+    var delCat = ev.target.closest('[data-action="admin-delete-category"]');
+    if (delCat && window.HDSClient && window.HDSClient.apiRequest) {
+      var catId = delCat.getAttribute('data-category-id');
+      var catName = delCat.getAttribute('data-category-name') || catId;
+      if (!window.confirm('Xác nhận xóa danh mục "' + catName + '"?')) return;
+      delCat.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/categories/' + encodeURIComponent(catId), { method: 'DELETE' });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã xóa danh mục ' + catName + '.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể xóa danh mục.');
+        delCat.disabled = false;
+      }
+      return;
+    }
+
+    var delRev = ev.target.closest('[data-action="admin-delete-review"]');
+    if (delRev && window.HDSClient && window.HDSClient.apiRequest) {
+      var revId = delRev.getAttribute('data-review-id');
+      if (!window.confirm('Xác nhận xóa đánh giá này? Thao tác sẽ được ghi vào nhật ký kiểm toán.')) return;
+      delRev.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/reviews/' + encodeURIComponent(revId), { method: 'DELETE' });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã xóa đánh giá (đã ghi Audit Log).' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể xóa đánh giá.');
+        delRev.disabled = false;
+      }
+      return;
+    }
+
     var tog = ev.target.closest('[data-action="admin-toggle-coupon"]');
     if (!tog || !window.HDSClient || !window.HDSClient.apiRequest) return;
     var code = tog.getAttribute('data-coupon-code');

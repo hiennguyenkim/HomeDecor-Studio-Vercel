@@ -130,9 +130,10 @@ describe('09 — HDS-FINAL-03 (Catalog Filters, Admin Products/Categories/Custom
     assert.equal(updated.status, 200);
     assert.equal(updated.data.category.name, 'Ngoại Trời & Ban Công');
 
-    // No physical DELETE route allowed in scope
+    // Safe DELETE blocks categories still referenced by products/combos (409 CATEGORY_IN_USE)
     const delTry = await admin.request('/api/v1/admin/categories/cat-01', { method: 'DELETE' });
-    assert.equal(delTry.status, 404);
+    assert.equal(delTry.status, 409);
+    assert.equal(delTry.data.code, 'CATEGORY_IN_USE');
 
     // Reference counts returned accurately
     const listRes = await admin.request('/api/v1/admin/categories');

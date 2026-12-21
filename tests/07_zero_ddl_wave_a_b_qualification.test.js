@@ -265,8 +265,8 @@ test('WaveB1 07.2: ADR-02 bcryptjs hashing + legacy scrypt transparent rehash, /
     assert.equal(adminPage.status, 200);
     assert.ok(adminPage.text.includes('p-20'));
     assert.ok(adminPage.text.includes('physicalReturnVerified'));
-    assert.ok(adminPage.text.includes('Nhật ký Tồn kho'));
-    assert.ok(adminPage.text.includes('Nhật ký Webhook PayOS'));
+    assert.ok(adminPage.text.includes('Biến động tồn kho'));
+    assert.ok(adminPage.text.includes('Sự kiện Webhook thanh toán'));
   } finally {
     await srv.stop();
   }

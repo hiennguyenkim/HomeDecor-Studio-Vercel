@@ -580,6 +580,8 @@ function createWebController({
           profile,
           defaultAddress,
           needsInitialPassword: Boolean(needsInitialPassword),
+          passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
+          maskedEmail: authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(profile.email) : '',
           cartCount,
         });
       } catch (err) {
@@ -1054,11 +1056,15 @@ function createWebController({
           }),
           dashboard,
           coupons: commerceExtrasService ? await commerceExtrasService.listAllCouponsAdmin() : [],
+          reviews: commerceExtrasService && typeof commerceExtrasService.listAllReviewsAdmin === 'function' ? await commerceExtrasService.listAllReviewsAdmin() : [],
           auditFilters,
           catalogStyles: adminService.CATALOG_STYLES,
           catalogProductTypes: adminService.CATALOG_PRODUCT_TYPES,
           formatViDateTime,
           cartCount,
+          passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
+          maskedEmail: authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : '',
+          shippingProviderLabel: config.shipping && config.shipping.providerMode ? String(config.shipping.providerMode).toUpperCase() : 'DEMO_ZONE',
           storageDriver: config.storage.driver,
           payosMode: config.payments.payosMode,
           payosLiveReadiness:

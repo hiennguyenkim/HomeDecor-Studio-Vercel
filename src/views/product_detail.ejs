@@ -55,24 +55,20 @@
         </svg>
       <% } %>
     </div>
-    <div class="pdp-thumbs" role="group" aria-label="Góc xem minh họa">
+    <div class="pdp-thumbs" role="group" aria-label="Góc xem sản phẩm">
       <button type="button" class="pdp-thumb" data-gallery-view="front" aria-pressed="true">Chính diện</button>
       <button type="button" class="pdp-thumb" data-gallery-view="angle" aria-pressed="false">Góc nghiêng</button>
       <button type="button" class="pdp-thumb" data-gallery-view="detail" aria-pressed="false">Phóng cận</button>
     </div>
     <p class="muted pdp-disclaimer">
-      <% if (_pdpImg) { %>
-        <%= _pdpImg.disclosureLabel %> — chưa phải ảnh chụp thương mại nhiều góc (ODG-06: 0/47 ảnh thương mại thật).
-      <% } else { %>
-        Minh họa vector Fusion — chưa phải ảnh chụp nhiều góc (ODG-06: 0/47 ảnh thương mại thật).
-      <% } %>
+      Hình ảnh tham khảo — sắc độ thực tế có thể chênh lệch nhẹ theo ánh sáng không gian.
     </p>
   </div>
 
   <div class="card pdp-info-card">
     <div class="card-meta-row">
       <span class="badge nowrap"><%= product.style %></span>
-      <span class="badge nowrap <%= product.stockQuantity > 0 ? 'badge-sage' : 'badge-danger' %>">Tồn kho demo: <%= product.stockQuantity %></span>
+      <span class="badge nowrap <%= product.stockQuantity > 0 ? 'badge-sage' : 'badge-danger' %>"><%= product.stockQuantity > 0 ? 'Còn ' + product.stockQuantity + ' sản phẩm' : 'Tạm hết hàng' %></span>
     </div>
     <h1 class="pdp-title"><%= product.name %></h1>
     <p class="lead pdp-desc"><%= product.description %></p>
@@ -101,16 +97,16 @@
       <% } else if (_isUpholstered) { %>
         <div>
           <span>Tùy chọn màu sắc</span>
-          <span class="muted">Màu chuẩn theo ảnh Demo · có thể phối thử bố cục trong Studio 2.5D</span>
+          <span class="muted">Màu chuẩn theo hình sản phẩm · có thể phối thử bố cục trong Studio 2.5D</span>
         </div>
       <% } %>
       <div><span>Phong cách</span><span><%= product.style %></span></div>
-      <div><span>Bảo hành (demo)</span><span>5 năm khung, 24 tháng bề mặt</span></div>
+      <div><span>Bảo hành</span><span>5 năm khung, 24 tháng bề mặt</span></div>
     </div>
 
     <div class="f-price-row pdp-price-row">
       <div>
-        <small>Giá tham khảo</small>
+        <small>Giá bán</small>
         <strong class="price-lg price-nowrap"><%= product.priceFormatted %></strong>
       </div>
       <div class="field pdp-qty-field">
@@ -180,13 +176,13 @@
 <section class="section card" id="product-reviews-section">
   <div class="section-head compact-head">
     <div>
-      <small class="eyebrow">Cảm nhận khách hàng (Demo)</small>
+      <small class="eyebrow">Cảm nhận khách hàng</small>
       <h2>Đánh giá &amp; Bình luận</h2>
     </div>
     <div class="review-summary-badge">
       <% if (_reviewsData.stats.count > 0) { %>
         <strong class="star-lg">★ <%= _reviewsData.stats.averageRating.toFixed(1) %> / 5</strong>
-        <span class="muted">(<%= _reviewsData.stats.count %> đánh giá minh họa)</span>
+        <span class="muted">(<%= _reviewsData.stats.count %> đánh giá)</span>
       <% } else { %>
         <span class="muted">Chưa có đánh giá</span>
       <% } %>

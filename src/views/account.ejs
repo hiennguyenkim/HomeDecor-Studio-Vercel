@@ -40,14 +40,29 @@
           <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
         </div>
         <div class="field">
+          <label for="acc-confirm-pass">Nhập lại mật khẩu mới</label>
+          <input id="acc-confirm-pass" class="input" type="password" name="confirmPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+          <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
+        </div>
+        <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
+          <div class="field field-full">
+            <label for="acc-otp-code">Mã OTP email (6 chữ số gửi tới <%= typeof maskedEmail !== 'undefined' ? maskedEmail : 'email của bạn' %>)</label>
+            <div class="otp-action-row">
+              <input id="acc-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
+              <button type="button" class="btn btn-secondary btn-sm nowrap" id="btn-send-pwd-otp" data-action="send-password-otp">Gửi mã OTP</button>
+            </div>
+            <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
+          </div>
+        <% } %>
+        <div class="field field-full">
           <button type="submit" class="btn btn-primary">Tạo mật khẩu</button>
         </div>
       </form>
     <% } else { %>
       <h2>Đổi mật khẩu <span class="muted">(tùy chọn)</span></h2>
-      <p class="muted">Chỉ điền khi bạn muốn đổi sang mật khẩu mới (băm bằng <span class="mono">bcryptjs</span>). Nếu bạn dùng <strong>Đăng nhập Google</strong> thì không cần thao tác ở đây.</p>
+      <p class="muted">Vì lý do bảo mật, bạn cần nhập lại mật khẩu mới lần 2<% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %> và xác thực mã OTP gửi về email <strong><%= typeof maskedEmail !== 'undefined' ? maskedEmail : '' %></strong><% } %>.</p>
       <form id="account-password-form" class="form-grid" data-password-mode="change">
-        <div class="field">
+        <div class="field field-full">
           <label for="acc-cur-pass">Mật khẩu hiện tại</label>
           <input id="acc-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password">
         </div>
@@ -56,6 +71,21 @@
           <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
         </div>
         <div class="field">
+          <label for="acc-confirm-pass">Nhập lại mật khẩu mới</label>
+          <input id="acc-confirm-pass" class="input" type="password" name="confirmPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+          <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
+        </div>
+        <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
+          <div class="field field-full">
+            <label for="acc-otp-code">Mã OTP email (6 chữ số)</label>
+            <div class="otp-action-row">
+              <input id="acc-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
+              <button type="button" class="btn btn-secondary btn-sm nowrap" id="btn-send-pwd-otp" data-action="send-password-otp">Gửi mã OTP</button>
+            </div>
+            <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
+          </div>
+        <% } %>
+        <div class="field field-full">
           <button type="submit" class="btn btn-secondary">Cập nhật mật khẩu</button>
         </div>
       </form>

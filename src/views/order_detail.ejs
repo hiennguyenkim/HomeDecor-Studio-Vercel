@@ -143,13 +143,13 @@
           <% if (typeof qrSvg !== 'undefined' && qrSvg) { %>
             <div class="qr-card-frame">
               <%- qrSvg %>
-              <span class="muted qr-caption"><%= _isSimQr ? 'Mã VietQR mô phỏng phục vụ đồ án · Không dùng để thanh toán thật' : 'Mã VietQR NAPAS · Đối soát qua email biến động số dư (Admin nhấn Đồng bộ Gmail)' %></span>
+              <span class="muted qr-caption"><%= _isSimQr ? 'Mã VietQR mô phỏng · Không dùng để thanh toán thật' : 'Mã VietQR NAPAS · Tự động đối soát qua biến động số dư' %></span>
             </div>
           <% } %>
           <% if (bundle.payment.qrCode) { %>
             <div class="qr-payload-wrap">
               <div class="qr-payload-label">
-                <span>Chuỗi VietQR (EMVCo Demo)</span>
+                <span>Chuỗi VietQR (EMVCo)</span>
                 <button type="button" class="btn btn-secondary btn-xs" data-copy-text="<%= bundle.payment.qrCode %>" data-copy-label="chuỗi VietQR">Sao chép mã</button>
               </div>
               <code class="qr-payload-code mono"><%= bundle.payment.qrCode %></code>

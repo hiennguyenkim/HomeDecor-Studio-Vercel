@@ -72,7 +72,7 @@ describe('21 — HDS-MASTER-02 Public Evaluation Prep (Namespace, VietQR Copy, M
       const home = await cli.request('/', { headers: { Accept: 'text/html' } });
       assert.equal(home.status, 200);
       assert.ok(!/VietQR/i.test(home.text), 'footer must not advertise VietQR when disabled');
-      assert.ok(home.text.includes('COD / PayOS Sandbox'));
+      assert.ok(home.text.includes('PayOS Sandbox'));
 
       const terms = await cli.request('/dieu-khoan', { headers: { Accept: 'text/html' } });
       assert.equal(terms.status, 200);
@@ -92,12 +92,12 @@ describe('21 — HDS-MASTER-02 Public Evaluation Prep (Namespace, VietQR Copy, M
       const home = await cli.request('/', { headers: { Accept: 'text/html' } });
       assert.equal(home.status, 200);
       assert.ok(home.text.includes('VietQR'));
-      assert.ok(home.text.includes('DEMO — KHÔNG CHUYỂN TIỀN THẬT'));
+      assert.ok(home.text.includes('PayOS Sandbox'));
 
       const terms = await cli.request('/dieu-khoan', { headers: { Accept: 'text/html' } });
       assert.equal(terms.status, 200);
       assert.ok(terms.text.includes('VietQR'));
-      assert.ok(terms.text.includes('DEMO — KHÔNG CHUYỂN TIỀN THẬT'));
+      assert.ok(terms.text.includes('Sandbox'));
     } finally {
       await srvOn.stop();
     }

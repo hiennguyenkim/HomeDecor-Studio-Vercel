@@ -59,7 +59,7 @@ describe('22 — HDS-MASTER-02 GO-A Production-Like Demo (Image Manifest, SVG Fa
       assert.equal(cat.status, 200);
       const catHtml = await cat.text();
       assert.ok(catHtml.includes('/images/products/sofa-vai-bac-au-oslo-3-cho.jpg'));
-      assert.ok(catHtml.includes('Ảnh Demo'));
+      assert.ok(catHtml.includes('title="Ảnh minh họa bản Demo'));
       assert.ok(!/\sstyle\s*=/i.test(catHtml), 'Catalog must contain zero inline styles');
       assert.ok(!/<script(?![^>]*\bsrc=)/i.test(catHtml), 'Catalog must contain zero inline scripts');
 
@@ -67,7 +67,7 @@ describe('22 — HDS-MASTER-02 GO-A Production-Like Demo (Image Manifest, SVG Fa
       assert.equal(catAura.status, 200);
       const catAuraHtml = await catAura.text();
       assert.ok(catAuraHtml.includes('/images/products/guong-dung-toan-than-khung-vom-aura.jpg'));
-      assert.ok(catAuraHtml.includes('Ảnh AI Demo'));
+      assert.ok(catAuraHtml.includes('title="Ảnh minh họa bản Demo'));
       assert.ok(!/\sstyle\s*=/i.test(catAuraHtml), 'Catalog search must contain zero inline styles');
       assert.ok(!/<script(?![^>]*\bsrc=)/i.test(catAuraHtml), 'Catalog search must contain zero inline scripts');
 
@@ -79,7 +79,12 @@ describe('22 — HDS-MASTER-02 GO-A Production-Like Demo (Image Manifest, SVG Fa
       assert.equal(pdp20.status, 200);
       const pdpHtml = await pdp20.text();
       assert.ok(pdpHtml.includes('pdp-gallery-img'));
-      assert.ok(pdpHtml.includes('ODG-06: 0/47'));
+      assert.ok(pdpHtml.includes('Hình ảnh tham khảo'));
+      const readyRes = await fetch(`${base}/api/v1/assets/readiness`);
+      assert.equal(readyRes.status, 200);
+      const readyJson = await readyRes.json();
+      assert.equal(readyJson.commercialReadyCount, 0);
+      assert.equal(readyJson.mandatoryCoreSlots, 47);
     } finally {
       await new Promise((resolve) => srv.close(resolve));
       await rt.shutdown('TEST_DONE');

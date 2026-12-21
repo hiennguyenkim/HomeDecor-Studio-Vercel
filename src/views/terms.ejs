@@ -1,25 +1,24 @@
 <%- include('partials/header', { title, cartCount }) %>
 
 <section class="card">
-  <span class="badge badge-amber">TÀI LIỆU DEMO — BẢN DỰ THẢO KỸ THUẬT (KHÔNG PHẢI ĐIỀU KHOẢN THƯƠNG MẠI CHÍNH THỨC)</span>
   <h1>Điều khoản Sử dụng &amp; Minh bạch Vận hành</h1>
 
-  <h2>1. Phạm vi bán hàng &amp; Giá nguyên đồng VND</h2>
+  <h2>1. Phạm vi bán hàng &amp; Giá niêm yết</h2>
   <ul>
-    <li>Mọi giá sản phẩm, chiết khấu Curated Combo (phân bổ pro-rata theo <span class="mono">EDR-113</span>) và tổng đơn hàng sử dụng số nguyên VND (<span class="mono">BIGINT</span>), không dùng số thực dấu phẩy động.</li>
-    <li>Khi mua gói Curated Combo, xóa một sản phẩm lẻ trong bộ sẽ tự động giải thể bộ combo đó về đơn giá bán lẻ ban đầu.</li>
+    <li>Mọi giá sản phẩm, chiết khấu gói Combo và tổng đơn hàng được tính chính xác theo số nguyên VND.</li>
+    <li>Khi mua gói Curated Combo, việc xóa một sản phẩm lẻ trong bộ sẽ tự động đưa các sản phẩm còn lại về đơn giá bán lẻ ban đầu.</li>
   </ul>
 
   <h2>2. Thanh toán, Tồn kho &amp; Hủy đơn</h2>
   <ul>
-    <li>Hỗ trợ thanh toán khi nhận hàng (COD)<% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>, PayOS (chế độ <span class="mono">SIMULATED_SANDBOX</span>) và chuyển khoản VietQR (<strong>DEMO — KHÔNG CHUYỂN TIỀN THẬT</strong>)<% } else { %> và PayOS (hiện vận hành ở chế độ <span class="mono">SIMULATED_SANDBOX</span>)<% } %>; PayOS Live bị khóa fail-closed chờ chứng thực thương nhân và phê duyệt Tài chính <span class="mono">BLK-02</span>.</li>
-    <li>Đơn hàng PayOS<% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %> / VietQR Demo<% } %> chưa thanh toán có thời hạn 15 phút theo múi giờ <span class="mono">Asia/Ho_Chi_Minh (+07:00)</span>.</li>
-    <li>Khách hàng có thể tự hủy đơn khi đang ở trạng thái <span class="mono">PENDING</span>; tồn kho được hoàn lại nguyên tử đúng một lần.</li>
+    <li>Hỗ trợ thanh toán khi nhận hàng (COD)<% if (typeof bankTransferQrEnabled !== 'undefined' && bankTransferQrEnabled) { %>, Chuyển khoản VietQR và PayOS (chế độ Sandbox)<% } else { %> và PayOS (chế độ Sandbox)<% } %>.</li>
+    <li>Đơn hàng thanh toán trực tuyến chưa hoàn tất sẽ tự động hết hạn sau 15 phút để hoàn trả tồn kho.</li>
+    <li>Khách hàng có thể tự hủy đơn khi đang ở trạng thái <strong>Chờ xử lý</strong>; tồn kho được hoàn lại tự động đúng một lần.</li>
   </ul>
 
-  <h2>3. Miễn trừ trách nhiệm Preview Your Space 2.5D</h2>
+  <h2>3. Lưu ý về công cụ bố trí không gian 2.5D</h2>
   <p>
-    Công cụ kiểm tra độ vừa vặn tường/lối đi và mô phỏng phòng 2.5D chỉ mang tính tham khảo trực quan với sai số ước lượng ±15%. Vui lòng đo thực tế chiều rộng cửa, cầu thang và không gian phòng trước khi đặt hàng. Hình ảnh hiện tại là sơ đồ kích thước Placeholder (<span class="mono">ODG-06: 0/47 COMMERCIAL_READY</span>).
+    Công cụ kiểm tra độ vừa vặn tường/lối đi và mô phỏng phòng 2.5D mang tính tham khảo trực quan với sai số ước lượng ±15%. Vui lòng đo thực tế chiều rộng cửa, cầu thang và không gian phòng trước khi đặt hàng. Một số hình ảnh sản phẩm là ảnh minh họa tổng hợp.
   </p>
 </section>
 

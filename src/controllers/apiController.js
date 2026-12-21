@@ -117,6 +117,17 @@ function createApiController({
       }
     },
 
+    async sendPasswordChangeOtp(req, res, next) {
+      try {
+        const result = await authService.sendPasswordChangeOtp(req.user.id, {
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
     async changePassword(req, res, next) {
       try {
         const result = await authService.changePassword(req.user.id, req.body, {
@@ -601,6 +612,18 @@ function createApiController({
       }
     },
 
+    async adminDeleteCategory(req, res, next) {
+      try {
+        const result = await adminService.deleteCategory(req.params.categoryId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
     async adminListCustomers(req, res, next) {
       try {
         const customers = await adminService.listCustomers({
@@ -808,6 +831,17 @@ function createApiController({
           nowMs,
           correlationId: req.correlationId,
         });
+        if (repository && typeof repository.appendAuditLog === 'function') {
+          await repository.appendAuditLog({
+            actorUserId: req.user.id,
+            actorRole: req.user.role,
+            action: 'ADMIN_PAYOS_EXPIRY_SWEEP',
+            entityType: 'SYSTEM',
+            entityId: 'payos-expiry',
+            correlationId: req.correlationId,
+            metadata: { expiredCount: Number((result && result.expiredCount) || 0) },
+          });
+        }
         return res.status(200).json(result);
       } catch (err) {
         return next(err);
@@ -817,6 +851,17 @@ function createApiController({
     async adminDrainOutbox(req, res, next) {
       try {
         const results = await outboxWorkerService.drainPending({ maxEvents: 50 });
+        if (repository && typeof repository.appendAuditLog === 'function') {
+          await repository.appendAuditLog({
+            actorUserId: req.user.id,
+            actorRole: req.user.role,
+            action: 'ADMIN_OUTBOX_DRAIN_TRIGGERED',
+            entityType: 'SYSTEM',
+            entityId: 'outbox',
+            correlationId: req.correlationId,
+            metadata: { processedCount: Array.isArray(results) ? results.length : 0 },
+          });
+        }
         return res.status(200).json({ processed: results });
       } catch (err) {
         return next(err);
@@ -881,6 +926,17 @@ function createApiController({
           toIso: req.query.to || null,
         });
         if (String(req.query.format || '').toLowerCase() === 'csv') {
+          if (repository && typeof repository.appendAuditLog === 'function') {
+            await repository.appendAuditLog({
+              actorUserId: req.user.id,
+              actorRole: req.user.role,
+              action: 'ADMIN_RECON_CSV_EXPORTED',
+              entityType: 'FINANCE',
+              entityId: 'reconciliation-csv',
+              correlationId: req.correlationId,
+              metadata: { from: req.query.from || null, to: req.query.to || null, orderCount: report.totals.orderCount },
+            });
+          }
           const csv = reconciliationService.formatSettlementReportAsCsv(report);
           res.setHeader('Content-Type', 'text/csv; charset=utf-8');
           res.setHeader('Content-Disposition', 'attachment; filename="homedecor-reconciliation-report.csv"');
@@ -912,6 +968,17 @@ function createApiController({
           actor: req.user,
           correlationId: req.correlationId,
         });
+        if (repository && typeof repository.appendAuditLog === 'function') {
+          await repository.appendAuditLog({
+            actorUserId: req.user.id,
+            actorRole: req.user.role,
+            action: 'ADMIN_ROOM_UPLOADS_PURGED',
+            entityType: 'SYSTEM',
+            entityId: 'room-uploads',
+            correlationId: req.correlationId,
+            metadata: { purgedCount: Number((result && result.purgedCount) || 0) },
+          });
+        }
         return res.status(200).json(result);
       } catch (err) {
         return next(err);
@@ -1081,8 +1148,23 @@ function createApiController({
 
     async adminCreateCoupon(req, res, next) {
       try {
-        const coupon = await commerceExtrasService.createCoupon(req.body);
+        const coupon = await commerceExtrasService.createCoupon(req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
         return res.status(201).json({ coupon });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminUpdateCoupon(req, res, next) {
+      try {
+        const coupon = await commerceExtrasService.updateCoupon(req.params.code, req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ coupon });
       } catch (err) {
         return next(err);
       }
@@ -1092,9 +1174,43 @@ function createApiController({
       try {
         const coupon = await commerceExtrasService.toggleCouponActive(
           req.params.code,
-          Boolean(req.body && req.body.isActive)
+          Boolean(req.body && req.body.isActive),
+          { actor: req.user, correlationId: req.correlationId }
         );
         return res.status(200).json({ coupon });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminDeleteCoupon(req, res, next) {
+      try {
+        const result = await commerceExtrasService.deleteCoupon(req.params.code, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminListReviews(_req, res, next) {
+      try {
+        const reviews = commerceExtrasService ? await commerceExtrasService.listAllReviewsAdmin() : [];
+        return res.status(200).json({ reviews });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminDeleteReview(req, res, next) {
+      try {
+        const result = await commerceExtrasService.deleteProductReview(req.params.reviewId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
       } catch (err) {
         return next(err);
       }
@@ -1150,6 +1266,21 @@ function createApiController({
           });
         }
         const syncResult = await gmailSyncService.syncOnce({ correlationId: req.correlationId });
+        if (repository && typeof repository.appendAuditLog === 'function') {
+          await repository.appendAuditLog({
+            actorUserId: req.user.id,
+            actorRole: req.user.role,
+            action: 'ADMIN_GMAIL_SYNC_TRIGGERED',
+            entityType: 'FINANCE',
+            entityId: 'gmail-sync',
+            correlationId: req.correlationId,
+            metadata: {
+              fetched: Number((syncResult && syncResult.fetched) || 0),
+              matchedCount: Number((syncResult && syncResult.matchedCount) || 0),
+              skippedCount: Number((syncResult && syncResult.skippedCount) || 0),
+            },
+          });
+        }
         return res.status(200).json({ ok: true, ...syncResult });
       } catch (err) {
         return next(err);

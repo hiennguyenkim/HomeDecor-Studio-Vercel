@@ -310,6 +310,26 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
         existing.description = String(description).trim();
         return cloneDeep(existing);
       },
+      async deleteCategory(categoryId) {
+        const existing = targetState.categories.get(categoryId);
+        if (!existing) return null;
+        for (const p of targetState.products.values()) {
+          if (p.categoryId === categoryId) {
+            const err = new Error('Category still referenced by products');
+            err.code = 'CATEGORY_IN_USE';
+            throw err;
+          }
+        }
+        for (const cb of targetState.combos.values()) {
+          if (cb.categoryId === categoryId) {
+            const err = new Error('Category still referenced by combos');
+            err.code = 'CATEGORY_IN_USE';
+            throw err;
+          }
+        }
+        targetState.categories.delete(categoryId);
+        return cloneDeep(existing);
+      },
       async createProduct(productInput) {
         if (!targetState.categories.has(productInput.categoryId)) {
           const err = new Error('Referenced category does not exist');
@@ -1146,6 +1166,41 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
         return cloneDeep(existing);
       },
 
+      async updateCoupon(rawCode, patch) {
+        const code = normalizeCouponCode(rawCode);
+        const existing = targetState.coupons.get(code);
+        if (!existing) return null;
+        if (patch.usageLimit !== undefined && Number(patch.usageLimit) < Number(existing.usedCount || 0)) {
+          const err = new Error('usageLimit cannot be lower than usedCount');
+          err.code = 'COUPON_USAGE_LIMIT_BELOW_USED';
+          throw err;
+        }
+        if (patch.title !== undefined) existing.title = String(patch.title);
+        if (patch.discountType !== undefined) existing.discountType = patch.discountType;
+        if (patch.discountValue !== undefined) existing.discountValue = String(patch.discountValue);
+        if (patch.maxDiscountVnd !== undefined) {
+          existing.maxDiscountVnd = patch.maxDiscountVnd ? String(patch.maxDiscountVnd) : null;
+        }
+        if (patch.minOrderVnd !== undefined) existing.minOrderVnd = String(patch.minOrderVnd || '0');
+        if (patch.usageLimit !== undefined) existing.usageLimit = Number(patch.usageLimit);
+        if (patch.expiresAt !== undefined) existing.expiresAt = patch.expiresAt || null;
+        if (patch.isActive !== undefined) existing.isActive = Boolean(patch.isActive);
+        return cloneDeep(existing);
+      },
+
+      async deleteCoupon(rawCode) {
+        const code = normalizeCouponCode(rawCode);
+        const existing = targetState.coupons.get(code);
+        if (!existing) return null;
+        if (Number(existing.usedCount || 0) > 0) {
+          const err = new Error('Cannot hard-delete a coupon that has already been used');
+          err.code = 'COUPON_IN_USE';
+          throw err;
+        }
+        targetState.coupons.delete(code);
+        return cloneDeep(existing);
+      },
+
       async consumeCouponUsageAtomic(rawCode, now = new Date()) {
         const code = normalizeCouponCode(rawCode);
         const existing = targetState.coupons.get(code);
@@ -1190,6 +1245,13 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
         };
         targetState.productReviews.push(saved);
         return cloneDeep(saved);
+      },
+
+      async deleteProductReview(reviewId) {
+        const idx = targetState.productReviews.findIndex((r) => r.id === reviewId);
+        if (idx === -1) return null;
+        const [removed] = targetState.productReviews.splice(idx, 1);
+        return cloneDeep(removed);
       },
     };
     return dao;

@@ -2,16 +2,15 @@
 
 <section class="card auth-card">
   <span class="badge <%= outcome === 'cancelled' ? 'badge-danger' : 'badge-amber' %>">
-    <%= outcome === 'cancelled' ? 'PAYOS CANCELLED CALLBACK' : 'PAYOS RETURN CALLBACK — CHỜ XÁC MINH WEBHOOK' %>
+    <%= outcome === 'cancelled' ? 'ĐÃ HỦY THANH TOÁN' : 'CHỜ XÁC NHẬN THANH TOÁN' %>
   </span>
-  <h1><%= outcome === 'cancelled' ? 'Bạn đã hủy thao tác thanh toán PayOS' : 'Đã tiếp nhận phản hồi quay lại từ PayOS' %></h1>
+  <h1><%= outcome === 'cancelled' ? 'Bạn đã hủy thao tác thanh toán PayOS' : 'Đã tiếp nhận phản hồi từ cổng PayOS' %></h1>
 
   <p class="lead">
     <% if (outcome === 'cancelled') { %>
-      Hệ thống chưa ghi nhận thanh toán cho mã đơn <span class="mono"><strong><%= orderCode || 'N/A' %></strong></span>. Đơn hàng giữ nguyên trạng thái hiện tại theo máy trạng thái.
+      Hệ thống chưa ghi nhận thanh toán cho mã đơn <span class="mono"><strong><%= orderCode || 'N/A' %></strong></span>. Đơn hàng giữ nguyên trạng thái hiện tại.
     <% } else { %>
-      <strong>Quy tắc an toàn thanh toán (ADR-03):</strong> Trang quay lại (<span class="mono">/payos/return</span>) <strong>KHÔNG</strong> tự động đánh dấu đơn hàng là <span class="mono">PAID</span>.
-      Trạng thái thanh toán chỉ được xác nhận sau khi hệ thống xác minh chữ ký webhook PayOS v2 hợp lệ hoặc đối soát trạng thái trực tiếp từ nhà cung cấp.
+      Để đảm bảo an toàn giao dịch, trang này <strong>KHÔNG</strong> tự động đánh dấu đơn là đã thanh toán. Trạng thái đơn hàng chỉ chuyển sang <strong>Đã thanh toán</strong> sau khi máy chủ xác minh thành công thông báo ký số (webhook) từ PayOS.
     <% } %>
   </p>
 
