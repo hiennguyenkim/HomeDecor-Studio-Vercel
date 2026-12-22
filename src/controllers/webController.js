@@ -624,6 +624,7 @@ function createWebController({
           needsInitialPassword: Boolean(needsInitialPassword),
           passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
           maskedEmail: authService && typeof authService.getMaskedOtpEmail === 'function' ? authService.getMaskedOtpEmail(profile.email) : (authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(profile.email) : ''),
+          formatViDateTime,
           cartCount,
         });
       } catch (err) {

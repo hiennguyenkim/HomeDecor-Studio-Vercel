@@ -1,9 +1,18 @@
 <%- include('partials/header', { title, cartCount }) %>
+<%
+  const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || 'Chưa ghi nhận'; };
+  const _addr = (typeof defaultAddress !== 'undefined' && defaultAddress) ? defaultAddress : {};
+  const _savedAddrText = [_addr.street, _addr.ward, _addr.district, _addr.province].filter(Boolean).join(', ');
+  const _privacyDate = profile.privacyNoticeAcknowledgedAt ? _fmtDate(profile.privacyNoticeAcknowledgedAt) : 'Chưa ghi nhận';
+%>
 
-<div class="section-head">
+<div class="section-head compact-head">
   <div>
+    <small class="eyebrow">Tài khoản khách hàng</small>
     <h1>Tài khoản của tôi</h1>
-    <p class="muted">Email: <span class="mono"><%= profile.email %></span> · Vai trò: <span class="badge"><%= profile.role %></span></p>
+    <p class="muted">
+      <span class="mono"><%= profile.email %></span> · Vai trò: <span class="badge badge-sage"><%= profile.role %></span>
+    </p>
   </div>
   <div class="header-actions">
     <a class="btn btn-secondary btn-sm" href="/orders">Đơn hàng &amp; Quyền riêng tư (DSAR)</a>
@@ -11,150 +20,218 @@
   </div>
 </div>
 
-<section class="grid-2 account-split-grid">
-  <div class="card">
-    <h2>Cập nhật thông tin hồ sơ</h2>
-    <form id="account-profile-form" class="form-grid">
-      <div class="field">
-        <label for="acc-full-name">Họ và tên</label>
-        <input id="acc-full-name" class="input" type="text" name="fullName" required minlength="2" maxlength="120" autocomplete="name" value="<%= profile.fullName %>">
-      </div>
-      <div class="field">
-        <label for="acc-phone">Số điện thoại Việt Nam (10 chữ số, tùy chọn)</label>
-        <input id="acc-phone" class="input" type="tel" name="phone" autocomplete="tel" placeholder="0901234567" value="<%= profile.phone || '' %>">
-      </div>
-      <div class="field">
-        <button type="submit" class="btn btn-primary">Lưu hồ sơ</button>
-      </div>
-    </form>
-    <div id="account-profile-status" class="muted"></div>
-  </div>
+<div class="admin-shell account-shell">
+  <aside class="admin-sidebar" role="tablist" aria-label="Điều hướng tài khoản" data-tab-group="account" data-tab-initial="account-tab-profile">
+    <div class="admin-sidebar-label">Tài khoản</div>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="true" data-tab-target="account-tab-profile">
+      <span>Hồ sơ cá nhân</span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="account-tab-address">
+      <span>Địa chỉ giao hàng</span>
+    </button>
+    <div class="admin-sidebar-label">An toàn</div>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="account-tab-security">
+      <span>Bảo mật &amp; Mật khẩu</span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="account-tab-privacy">
+      <span>Quyền riêng tư</span>
+    </button>
+  </aside>
 
-  <div class="card">
-    <% if (typeof needsInitialPassword !== 'undefined' && needsInitialPassword) { %>
-      <h2>Tạo mật khẩu đăng nhập <span class="muted">(tùy chọn)</span></h2>
-      <p class="muted">Tài khoản Google của bạn đã đăng nhập và mua sắm bình thường — <strong>không bắt buộc</strong> tạo mật khẩu. Chỉ điền ô dưới nếu bạn muốn đăng nhập thêm bằng email + mật khẩu.</p>
-      <form id="account-password-form" class="form-grid" data-password-mode="initial">
-        <div class="field">
-          <label for="acc-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label>
-          <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
-        </div>
-        <div class="field">
-          <label for="acc-confirm-pass">Nhập lại mật khẩu mới</label>
-          <input id="acc-confirm-pass" class="input" type="password" name="confirmPassword" required minlength="8" maxlength="128" autocomplete="new-password">
-          <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
-        </div>
-        <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
+  <div class="admin-content">
+    <!-- TAB 1: HỒ SƠ CÁ NHÂN -->
+    <section id="account-tab-profile" class="section" data-tab-panel="account">
+      <div class="card">
+        <h2>Thông tin cá nhân</h2>
+        <p class="muted">Cập nhật họ tên hiển thị và số điện thoại liên hệ khi giao hàng.</p>
+        <form id="account-profile-form" class="form-grid account-clean-form">
           <div class="field field-full">
-            <label for="acc-otp-code">Mã OTP email (6 chữ số gửi tới <%= typeof maskedEmail !== 'undefined' ? maskedEmail : 'email của bạn' %>)</label>
-            <div class="otp-action-row">
-              <input id="acc-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
-              <button type="button" class="btn btn-secondary btn-sm nowrap" id="btn-send-pwd-otp" data-action="send-password-otp">Gửi mã OTP</button>
-            </div>
-            <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
+            <label for="acc-email-readonly">Email đăng nhập</label>
+            <input id="acc-email-readonly" class="input mono" type="email" value="<%= profile.email %>" disabled>
           </div>
-        <% } %>
-        <div class="field-full pwd-submit-row">
-          <button type="submit" class="btn btn-primary">Tạo mật khẩu</button>
+          <div class="field">
+            <label for="acc-full-name">Họ và tên</label>
+            <input id="acc-full-name" class="input" type="text" name="fullName" required minlength="2" maxlength="120" autocomplete="name" value="<%= profile.fullName %>">
+          </div>
+          <div class="field">
+            <label for="acc-phone">Số điện thoại Việt Nam (10 chữ số, tùy chọn)</label>
+            <input id="acc-phone" class="input" type="tel" name="phone" autocomplete="tel" placeholder="0901234567" value="<%= profile.phone || '' %>">
+          </div>
+          <div class="field-full pwd-submit-row">
+            <button type="submit" class="btn btn-primary btn-sm">Lưu hồ sơ</button>
+            <span id="account-profile-status" class="muted" aria-live="polite"></span>
+          </div>
+        </form>
+      </div>
+
+      <div class="account-overview-grid" aria-label="Tóm tắt tài khoản">
+        <div class="account-summary-card">
+          <div class="kpi-label">Địa chỉ mặc định</div>
+          <p class="muted"><small><%= _savedAddrText || 'Chưa lưu địa chỉ giao hàng mặc định.' %></small></p>
+          <button type="button" class="btn-link-inline" data-admin-jump-tab="account-tab-address">Chỉnh sửa địa chỉ</button>
         </div>
-      </form>
-    <% } else { %>
-      <h2>Đổi mật khẩu <span class="muted">(tùy chọn)</span></h2>
-      <p class="muted">Vì lý do bảo mật, bạn cần nhập lại mật khẩu mới lần 2<% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %> và xác thực mã OTP gửi về email <strong><%= typeof maskedEmail !== 'undefined' ? maskedEmail : '' %></strong><% } %>.</p>
-      <form id="account-password-form" class="form-grid" data-password-mode="change">
-        <div class="field field-full">
-          <label for="acc-cur-pass">Mật khẩu hiện tại</label>
-          <input id="acc-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password">
+        <div class="account-summary-card">
+          <div class="kpi-label">Mật khẩu &amp; OTP</div>
+          <p class="muted"><small><% if (typeof needsInitialPassword !== 'undefined' && needsInitialPassword) { %>Đăng nhập Google · Chưa tạo mật khẩu riêng.<% } else if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>Bảo vệ 2 lớp qua email <%= typeof maskedEmail !== 'undefined' ? maskedEmail : '' %>.<% } else { %>Có thể đổi mật khẩu bất cứ lúc nào.<% } %></small></p>
+          <button type="button" class="btn-link-inline" data-admin-jump-tab="account-tab-security">Quản lý bảo mật</button>
         </div>
-        <div class="field">
-          <label for="acc-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label>
-          <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+        <div class="account-summary-card">
+          <div class="kpi-label">Quyền riêng tư</div>
+          <p class="muted"><small>Đã xác nhận lúc <strong><%= _privacyDate %></strong>.</small></p>
+          <button type="button" class="btn-link-inline" data-admin-jump-tab="account-tab-privacy">Xem chi tiết</button>
         </div>
-        <div class="field">
-          <label for="acc-confirm-pass">Nhập lại mật khẩu mới</label>
-          <input id="acc-confirm-pass" class="input" type="password" name="confirmPassword" required minlength="8" maxlength="128" autocomplete="new-password">
-          <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
-        </div>
-        <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
+      </div>
+    </section>
+
+    <!-- TAB 2: ĐỊA CHỈ GIAO HÀNG -->
+    <section id="account-tab-address" class="section hidden" data-tab-panel="account">
+      <div class="card">
+        <h2>Địa chỉ giao hàng mặc định</h2>
+        <p class="muted">Lưu sẵn để tự động điền khi đặt hàng và ước tính phí vận chuyển nhanh hơn (không bắt buộc).</p>
+        <form id="account-address-form" class="form-grid account-clean-form" data-vn-address-form="1">
           <div class="field field-full">
-            <label for="acc-otp-code">Mã OTP email (6 chữ số)</label>
-            <div class="otp-action-row">
-              <input id="acc-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
-              <button type="button" class="btn btn-secondary btn-sm nowrap" id="btn-send-pwd-otp" data-action="send-password-otp">Gửi mã OTP</button>
+            <div class="vn-addr-mode-row" role="group" aria-label="Chế độ địa giới hành chính Việt Nam">
+              <span class="muted"><small>Đơn vị hành chính:</small></span>
+              <button type="button" class="f-chip f-chip-xs is-active" data-vn-admin-mode="63" aria-pressed="true">63 tỉnh (3 cấp)</button>
+              <button type="button" class="f-chip f-chip-xs" data-vn-admin-mode="34" aria-pressed="false">34 tỉnh mới (2 cấp)</button>
+              <small class="muted" data-vn-data-status="1"></small>
             </div>
-            <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
+            <div class="vn-addr-quick-chips" role="group" aria-label="Chọn nhanh tỉnh hoặc thành phố">
+              <span class="muted"><small>Chọn nhanh:</small></span>
+              <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="TP. Hồ Chí Minh">TP.HCM</button>
+              <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Hà Nội">Hà Nội</button>
+              <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Đà Nẵng">Đà Nẵng</button>
+              <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Bình Dương">Bình Dương</button>
+              <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Đồng Nai">Đồng Nai</button>
+              <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Cần Thơ">Cần Thơ</button>
+            </div>
           </div>
+          <div class="field">
+            <label for="acc-province">Tỉnh / Thành phố</label>
+            <input id="acc-province" class="input" type="text" name="province" list="acc-vn-provinces" required value="<%= _addr.province || '' %>" placeholder="Gõ để chọn (vd: TP. Hồ Chí Minh)" data-vn-province="1">
+            <datalist id="acc-vn-provinces"></datalist>
+          </div>
+          <div class="field" data-vn-district-wrap="1">
+            <label for="acc-district">Quận / Huyện</label>
+            <input id="acc-district" class="input" type="text" name="district" list="acc-vn-districts" value="<%= _addr.district || '' %>" placeholder="Tự gợi ý theo Tỉnh/TP" data-vn-district="1">
+            <datalist id="acc-vn-districts"></datalist>
+          </div>
+          <div class="field">
+            <label for="acc-ward">Phường / Xã</label>
+            <input id="acc-ward" class="input" type="text" name="ward" list="acc-vn-wards" value="<%= _addr.ward || '' %>" placeholder="Tự gợi ý theo Quận/Huyện" data-vn-ward="1">
+            <datalist id="acc-vn-wards"></datalist>
+          </div>
+          <div class="field vn-street-wrap">
+            <label for="acc-street">Số nhà, tên đường</label>
+            <input id="acc-street" class="input" type="text" name="street" required minlength="3" maxlength="200" value="<%= _addr.street || '' %>" placeholder="Gõ vd: 123 Lê Lợi để gợi ý địa chỉ thật" data-vn-street="1" autocomplete="street-address">
+            <div class="vn-street-dropdown" role="listbox" aria-label="Gợi ý địa chỉ đường phố" data-vn-street-dropdown="1" hidden></div>
+          </div>
+          <div class="field field-full">
+            <label for="acc-addr-note">Ghi chú giao hàng (tùy chọn)</label>
+            <input id="acc-addr-note" class="input" type="text" name="note" maxlength="200" value="<%= _addr.note || '' %>" placeholder="VD: Giao giờ hành chính, tòa B tầng 12 có thang máy">
+          </div>
+          <div class="field field-full">
+            <p class="account-addr-preview-box vn-addr-preview" data-vn-preview="1"></p>
+            <div class="pwd-submit-row">
+              <button type="submit" class="btn btn-primary btn-sm">Lưu địa chỉ mặc định</button>
+              <span id="account-address-status" class="muted" aria-live="polite"></span>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 3: BẢO MẬT & MẬT KHẨU -->
+    <section id="account-tab-security" class="section hidden" data-tab-panel="account">
+      <div class="card">
+        <% if (typeof needsInitialPassword !== 'undefined' && needsInitialPassword) { %>
+          <h2>Tạo mật khẩu đăng nhập <span class="muted">(tùy chọn)</span></h2>
+          <p class="muted">Tài khoản Google của bạn đã đăng nhập và mua sắm bình thường — <strong>không bắt buộc</strong> tạo mật khẩu. Chỉ điền ô dưới nếu bạn muốn đăng nhập thêm bằng email + mật khẩu.</p>
+          <form id="account-password-form" class="form-grid" data-password-mode="initial">
+            <div class="field">
+              <label for="acc-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label>
+              <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+            </div>
+            <div class="field">
+              <label for="acc-confirm-pass">Nhập lại mật khẩu mới</label>
+              <input id="acc-confirm-pass" class="input" type="password" name="confirmPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+              <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
+            </div>
+            <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
+              <div class="field field-full">
+                <label for="acc-otp-code">Mã OTP email (6 chữ số gửi tới <%= typeof maskedEmail !== 'undefined' ? maskedEmail : 'email của bạn' %>)</label>
+                <div class="otp-action-row">
+                  <input id="acc-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
+                  <button type="button" class="btn btn-secondary btn-sm nowrap" id="btn-send-pwd-otp" data-action="send-password-otp">Gửi mã OTP</button>
+                </div>
+                <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
+              </div>
+            <% } %>
+            <div class="field-full pwd-submit-row">
+              <button type="submit" class="btn btn-primary btn-sm">Tạo mật khẩu</button>
+            </div>
+          </form>
+        <% } else { %>
+          <h2>Đổi mật khẩu <span class="muted">(tùy chọn)</span></h2>
+          <p class="muted">Vì lý do bảo mật, bạn cần nhập lại mật khẩu mới lần 2<% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %> và xác thực mã OTP gửi về email <strong><%= typeof maskedEmail !== 'undefined' ? maskedEmail : '' %></strong><% } %>.</p>
+          <form id="account-password-form" class="form-grid" data-password-mode="change">
+            <div class="field field-full">
+              <label for="acc-cur-pass">Mật khẩu hiện tại</label>
+              <input id="acc-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password">
+            </div>
+            <div class="field">
+              <label for="acc-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label>
+              <input id="acc-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+            </div>
+            <div class="field">
+              <label for="acc-confirm-pass">Nhập lại mật khẩu mới</label>
+              <input id="acc-confirm-pass" class="input" type="password" name="confirmPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+              <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
+            </div>
+            <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
+              <div class="field field-full">
+                <label for="acc-otp-code">Mã OTP email (6 chữ số)</label>
+                <div class="otp-action-row">
+                  <input id="acc-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
+                  <button type="button" class="btn btn-secondary btn-sm nowrap" id="btn-send-pwd-otp" data-action="send-password-otp">Gửi mã OTP</button>
+                </div>
+                <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
+              </div>
+            <% } %>
+            <div class="field-full pwd-submit-row">
+              <button type="submit" class="btn btn-primary btn-sm">Cập nhật mật khẩu</button>
+              <p class="muted pwd-forgot-inline"><small>Quên mật khẩu hiện tại? <a href="/quen-mat-khau">Đặt lại qua email</a>.</small></p>
+            </div>
+          </form>
         <% } %>
-        <div class="field-full pwd-submit-row">
-          <button type="submit" class="btn btn-secondary">Cập nhật mật khẩu</button>
-          <p class="muted pwd-forgot-inline"><small>Quên mật khẩu hiện tại? <a href="/quen-mat-khau">Đặt lại qua email</a>.</small></p>
+        <div id="account-password-status" class="muted"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: QUYỀN RIÊNG TƯ -->
+    <section id="account-tab-privacy" class="section hidden" data-tab-panel="account">
+      <div class="card">
+        <h2>Thông báo Quyền riêng tư &amp; Dữ liệu cá nhân</h2>
+        <p class="muted">
+          Dữ liệu cá nhân của bạn được quản lý theo Thông báo bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15). Bạn có thể xuất bản sao dữ liệu (DSAR) hoặc gửi yêu cầu rút lại sự đồng ý bất kỳ lúc nào.
+        </p>
+        <div class="account-privacy-meta">
+          <div class="account-privacy-item">
+            <small>Thời điểm xác nhận</small>
+            <strong><%= _privacyDate %></strong>
+          </div>
+          <div class="account-privacy-item">
+            <small>Tài khoản</small>
+            <strong class="mono"><%= profile.email %></strong>
+          </div>
         </div>
-      </form>
-    <% } %>
-    <div id="account-password-status" class="muted"></div>
+        <div class="card-actions">
+          <a class="btn btn-primary btn-sm" href="/orders#privacy-controls-section">Mở DSAR &amp; Rút lại đồng ý</a>
+          <a class="btn btn-secondary btn-sm" href="/chinh-sach-bao-mat">Xem Chính sách bảo mật</a>
+        </div>
+      </div>
+    </section>
   </div>
-</section>
-
-<section class="section card">
-  <h2>Địa chỉ giao hàng mặc định</h2>
-  <p class="muted">Lưu sẵn để tự động điền khi đặt hàng và gợi ý phí vận chuyển nhanh hơn (không bắt buộc).</p>
-  <% const _addr = (typeof defaultAddress !== 'undefined' && defaultAddress) ? defaultAddress : {}; %>
-  <form id="account-address-form" class="form-grid" data-vn-address-form="1">
-    <div class="field field-full">
-      <div class="vn-addr-mode-row" role="group" aria-label="Chế độ địa giới hành chính Việt Nam">
-        <span class="muted"><small>Đơn vị hành chính:</small></span>
-        <button type="button" class="f-chip f-chip-xs is-active" data-vn-admin-mode="63" aria-pressed="true">63 tỉnh (3 cấp)</button>
-        <button type="button" class="f-chip f-chip-xs" data-vn-admin-mode="34" aria-pressed="false">34 tỉnh mới (2 cấp)</button>
-        <small class="muted" data-vn-data-status="1"></small>
-      </div>
-      <div class="vn-addr-quick-chips" role="group" aria-label="Chọn nhanh tỉnh hoặc thành phố">
-        <span class="muted"><small>Chọn nhanh:</small></span>
-        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="TP. Hồ Chí Minh">TP.HCM</button>
-        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Hà Nội">Hà Nội</button>
-        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Đà Nẵng">Đà Nẵng</button>
-        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Bình Dương">Bình Dương</button>
-        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Đồng Nai">Đồng Nai</button>
-        <button type="button" class="f-chip f-chip-xs" data-vn-quick-province="Cần Thơ">Cần Thơ</button>
-      </div>
-    </div>
-    <div class="field">
-      <label for="acc-province">Tỉnh / Thành phố</label>
-      <input id="acc-province" class="input" type="text" name="province" list="acc-vn-provinces" required value="<%= _addr.province || '' %>" placeholder="Gõ để chọn (vd: TP. Hồ Chí Minh)" data-vn-province="1">
-      <datalist id="acc-vn-provinces"></datalist>
-    </div>
-    <div class="field" data-vn-district-wrap="1">
-      <label for="acc-district">Quận / Huyện</label>
-      <input id="acc-district" class="input" type="text" name="district" list="acc-vn-districts" value="<%= _addr.district || '' %>" placeholder="Tự gợi ý theo Tỉnh/TP" data-vn-district="1">
-      <datalist id="acc-vn-districts"></datalist>
-    </div>
-    <div class="field">
-      <label for="acc-ward">Phường / Xã</label>
-      <input id="acc-ward" class="input" type="text" name="ward" list="acc-vn-wards" value="<%= _addr.ward || '' %>" placeholder="Tự gợi ý theo Quận/Huyện" data-vn-ward="1">
-      <datalist id="acc-vn-wards"></datalist>
-    </div>
-    <div class="field vn-street-wrap">
-      <label for="acc-street">Số nhà, tên đường</label>
-      <input id="acc-street" class="input" type="text" name="street" required minlength="3" maxlength="200" value="<%= _addr.street || '' %>" placeholder="Gõ vd: 123 Lê Lợi để gợi ý địa chỉ thật" data-vn-street="1" autocomplete="street-address">
-      <div class="vn-street-dropdown" role="listbox" aria-label="Gợi ý địa chỉ đường phố" data-vn-street-dropdown="1" hidden></div>
-    </div>
-    <div class="field field-full">
-      <label for="acc-addr-note">Ghi chú giao hàng (tùy chọn)</label>
-      <input id="acc-addr-note" class="input" type="text" name="note" maxlength="200" value="<%= _addr.note || '' %>" placeholder="VD: Giao giờ hành chính, tòa B tầng 12 có thang máy">
-    </div>
-    <div class="field field-full">
-      <p class="muted vn-addr-preview" data-vn-preview="1"></p>
-      <button type="submit" class="btn btn-primary">Lưu địa chỉ mặc định</button>
-    </div>
-  </form>
-  <div id="account-address-status" class="muted"></div>
-</section>
-
-<section class="section card">
-  <h2>Thông báo Quyền riêng tư &amp; Dữ liệu cá nhân</h2>
-  <p class="muted">
-    Thời điểm xác nhận Thông báo bảo vệ dữ liệu cá nhân: <span class="mono"><%= profile.privacyNoticeAcknowledgedAt || 'Chưa ghi nhận' %></span>.
-    Bạn có thể xem <a href="/chinh-sach-bao-mat">Chính sách bảo mật</a> hoặc truy cập <a href="/orders#privacy-controls-section">mục DSAR &amp; Rút lại đồng ý</a>.
-  </p>
-</section>
+</div>
 
 <%- include('partials/footer', { loadAddressScript: true }) %>

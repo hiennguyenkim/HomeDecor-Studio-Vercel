@@ -2470,6 +2470,122 @@ td .media-row { align-items: flex-start; }
   }
 }
 
+/* Balanced /account tabbed layout (matches Admin/Shipper/Driver shell) */
+.account-shell .admin-content {
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+
+.account-clean-form.form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.95rem 1.15rem;
+  align-items: start;
+  margin-top: 0.35rem;
+}
+
+.account-clean-form .field-full {
+  grid-column: 1 / -1;
+}
+
+.account-clean-form .pwd-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding-top: 0.25rem;
+}
+
+.account-clean-form .pwd-submit-row .btn {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.account-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 1rem;
+}
+
+.account-summary-card {
+  background: var(--stone);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 1rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.account-summary-card .btn-link-inline {
+  align-self: flex-start;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  margin-top: auto;
+}
+
+.account-summary-card .btn-link-inline:hover {
+  opacity: 0.72;
+}
+
+.account-addr-preview-box {
+  margin: 0 0 0.75rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--stone);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ink);
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+}
+
+.account-addr-preview-box:empty {
+  display: none;
+}
+
+.account-privacy-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0.5rem 0 1rem;
+}
+
+.account-privacy-item {
+  background: var(--stone);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem 1rem;
+}
+
+.account-privacy-item small {
+  display: block;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--mute);
+  margin-bottom: 0.25rem;
+}
+
+@media (max-width: 900px) {
+  .account-overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
+  .account-clean-form.form-grid,
+  .account-privacy-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .admin-coupon-actions,
 .admin-cat-actions {
   display: flex;

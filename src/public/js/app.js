@@ -156,6 +156,7 @@
         window.sessionStorage.removeItem('hds_admin_active_tab');
         window.sessionStorage.removeItem('hds_shipper_active_tab');
         window.sessionStorage.removeItem('hds_driver_active_tab');
+        window.sessionStorage.removeItem('hds_account_active_tab');
         window.sessionStorage.removeItem('hds_admin_scroll_top');
         window.localStorage.setItem('hds_cart_sync', String(Date.now()));
       } catch (_) {}

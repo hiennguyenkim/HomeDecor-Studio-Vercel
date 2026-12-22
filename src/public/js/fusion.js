@@ -262,7 +262,7 @@
         if (targetId === '__all__' || p.id === targetId) p.classList.remove('hidden');
         else p.classList.add('hidden');
       });
-      if ((groupName === 'admin' || groupName === 'shipper' || groupName === 'driver') && targetId && targetId !== '__all__') {
+      if ((groupName === 'admin' || groupName === 'shipper' || groupName === 'driver' || groupName === 'account') && targetId && targetId !== '__all__') {
         try { window.sessionStorage.setItem('hds_' + groupName + '_active_tab', targetId); } catch (_) {}
       }
       var shell = bar.closest('.admin-shell');
@@ -282,9 +282,9 @@
       activate(btn.getAttribute('data-tab-target'));
     });
 
-    // Honor remembered Admin / Shipper / Driver tab across reloads, else default tab
+    // Honor remembered Admin / Shipper / Driver / Account tab across reloads, else default tab
     var initial = bar.getAttribute('data-tab-initial');
-    if (groupName === 'admin' || groupName === 'shipper' || groupName === 'driver') {
+    if (groupName === 'admin' || groupName === 'shipper' || groupName === 'driver' || groupName === 'account') {
       try {
         var savedTab = window.sessionStorage.getItem('hds_' + groupName + '_active_tab');
         if (savedTab && document.getElementById(savedTab)) initial = savedTab;
