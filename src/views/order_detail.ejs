@@ -47,7 +47,17 @@
   const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
   const isAdminActor = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'ADMIN');
   const st = bundle.order.status;
-  const stepIdx = st === 'PENDING' ? 1 : st === 'PAID' ? 2 : st === 'SHIPPING' ? 3 : st === 'COMPLETED' ? 4 : 0;
+  const isCodOrder = bundle.order.paymentMethod === 'COD';
+  const stepIdx = isCodOrder
+    ? (st === 'PENDING' ? 1 : st === 'SHIPPING' ? 2 : st === 'COMPLETED' ? 3 : 0)
+    : (st === 'PENDING' ? 1 : st === 'PAID' ? 2 : st === 'SHIPPING' ? 3 : st === 'COMPLETED' ? 4 : 0);
+  const payStatusText = bundle.payment
+    ? (isCodOrder && (st === 'PENDING' || st === 'SHIPPING')
+        ? 'Thu tiền khi nhận hàng'
+        : isCodOrder && st === 'COMPLETED'
+          ? 'Đã thu tiền (COD)'
+          : (STATUS_VI[bundle.payment.status] || bundle.payment.status))
+    : '—';
 %>
 
 <div class="section-head compact-head">
@@ -59,10 +69,16 @@
 </div>
 
 <div class="stepper" aria-label="Tiến độ đơn hàng">
-  <span class="stepper-item <%= stepIdx >= 1 ? (stepIdx === 1 ? 'active' : 'done') : '' %>"><span class="stepper-num">1</span>Đã đặt</span>
-  <span class="stepper-item <%= stepIdx >= 2 ? (stepIdx === 2 ? 'active' : 'done') : '' %>"><span class="stepper-num">2</span>Đã thanh toán</span>
-  <span class="stepper-item <%= stepIdx >= 3 ? (stepIdx === 3 ? 'active' : 'done') : '' %>"><span class="stepper-num">3</span>Đang giao</span>
-  <span class="stepper-item <%= stepIdx >= 4 ? 'done' : '' %>"><span class="stepper-num">4</span>Hoàn tất</span>
+  <% if (isCodOrder) { %>
+    <span class="stepper-item <%= stepIdx >= 1 ? (stepIdx === 1 ? 'active' : 'done') : '' %>"><span class="stepper-num">1</span>Đã đặt</span>
+    <span class="stepper-item <%= stepIdx >= 2 ? (stepIdx === 2 ? 'active' : 'done') : '' %>"><span class="stepper-num">2</span>Đang giao hàng</span>
+    <span class="stepper-item <%= stepIdx >= 3 ? 'done' : '' %>"><span class="stepper-num">3</span>Đã giao &amp; Thu tiền</span>
+  <% } else { %>
+    <span class="stepper-item <%= stepIdx >= 1 ? (stepIdx === 1 ? 'active' : 'done') : '' %>"><span class="stepper-num">1</span>Đã đặt</span>
+    <span class="stepper-item <%= stepIdx >= 2 ? (stepIdx === 2 ? 'active' : 'done') : '' %>"><span class="stepper-num">2</span>Đã thanh toán</span>
+    <span class="stepper-item <%= stepIdx >= 3 ? (stepIdx === 3 ? 'active' : 'done') : '' %>"><span class="stepper-num">3</span>Đang giao</span>
+    <span class="stepper-item <%= stepIdx >= 4 ? 'done' : '' %>"><span class="stepper-num">4</span>Hoàn tất</span>
+  <% } %>
 </div>
 
 <section class="grid-2 order-detail-grid">
@@ -116,8 +132,10 @@
     <% if (bundle.payment) { %>
       <div class="f-spec">
         <div><span>Phương thức</span><strong><%= METHOD_VI[bundle.order.paymentMethod] || bundle.order.paymentMethod %></strong></div>
-        <div><span>Chế độ</span><span><%= MODE_VI[bundle.payment.providerMode] || bundle.payment.providerMode %></span></div>
-        <div><span>Trạng thái</span><span class="badge nowrap"><%= STATUS_VI[bundle.payment.status] || bundle.payment.status %></span></div>
+        <% if (!isCodOrder) { %>
+          <div><span>Chế độ</span><span><%= MODE_VI[bundle.payment.providerMode] || bundle.payment.providerMode %></span></div>
+        <% } %>
+        <div><span>Trạng thái</span><span class="badge nowrap"><%= payStatusText %></span></div>
         <div><span>Số tiền</span><strong class="price-nowrap"><%= bundle.payment.amountFormatted %></strong></div>
         <% if (bundle.order.paymentMethod === 'BANK_TRANSFER_QR') { %>
           <div>
