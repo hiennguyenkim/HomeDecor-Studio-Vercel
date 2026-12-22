@@ -38,15 +38,17 @@
     if (nextClass) document.body.classList.add(nextClass);
   }
 
-  function showToast(message, durationMs) {
+  function showToast(message, durationOrType) {
     var region = document.getElementById('toast-region');
     if (!region) return;
     var node = document.createElement('div');
-    node.className = 'toast toast-success';
+    var isErr = durationOrType === 'error';
+    node.className = 'toast ' + (isErr ? 'toast-error' : 'toast-success');
     node.setAttribute('role', 'status');
     node.textContent = message;
     region.appendChild(node);
-    setTimeout(function () { node.remove(); }, Number(durationMs) > 0 ? Number(durationMs) : 2600);
+    var ms = typeof durationOrType === 'number' && durationOrType > 0 ? durationOrType : 3000;
+    setTimeout(function () { node.remove(); }, ms);
   }
 
   // 1. Default Fusion material classes on body
@@ -260,8 +262,8 @@
         if (targetId === '__all__' || p.id === targetId) p.classList.remove('hidden');
         else p.classList.add('hidden');
       });
-      if (groupName === 'admin' && targetId && targetId !== '__all__') {
-        try { window.sessionStorage.setItem('hds_admin_active_tab', targetId); } catch (_) {}
+      if ((groupName === 'admin' || groupName === 'shipper' || groupName === 'driver') && targetId && targetId !== '__all__') {
+        try { window.sessionStorage.setItem('hds_' + groupName + '_active_tab', targetId); } catch (_) {}
       }
       var shell = bar.closest('.admin-shell');
       var shellContent = shell ? shell.querySelector('.admin-content') : null;
@@ -274,11 +276,11 @@
       activate(btn.getAttribute('data-tab-target'));
     });
 
-    // Honor remembered Admin tab across reloads, else default tab
+    // Honor remembered Admin / Shipper / Driver tab across reloads, else default tab
     var initial = bar.getAttribute('data-tab-initial');
-    if (groupName === 'admin') {
+    if (groupName === 'admin' || groupName === 'shipper' || groupName === 'driver') {
       try {
-        var savedTab = window.sessionStorage.getItem('hds_admin_active_tab');
+        var savedTab = window.sessionStorage.getItem('hds_' + groupName + '_active_tab');
         if (savedTab && document.getElementById(savedTab)) initial = savedTab;
       } catch (_) {}
     }
@@ -424,6 +426,11 @@
         if (qCouponEl) qCouponEl.textContent = q.couponDiscountVnd !== '0' ? '-' + q.couponDiscountFormatted : '0 ₫';
         if (qShipEl) qShipEl.textContent = q.shippingFeeVnd !== '0' ? q.shippingFeeFormatted : 'Miễn phí';
         if (qTotalEl) qTotalEl.textContent = q.finalTotalFormatted;
+        var chkSubmitBtn = document.getElementById('checkout-submit-btn');
+        if (chkSubmitBtn && chkSubmitBtn.getAttribute('data-submitting') !== '1') {
+          chkSubmitBtn.textContent = 'Xác nhận đặt hàng (' + q.finalTotalFormatted + ')';
+          chkSubmitBtn.setAttribute('data-original-label', chkSubmitBtn.textContent);
+        }
         if (shipZoneNote && q.shippingZoneLabel) {
           shipZoneNote.textContent = q.shippingZoneLabel + (q.shippingCarrierNotice ? ' — ' + q.shippingCarrierNotice : '');
         }
@@ -1243,10 +1250,13 @@
       dPickupBtn.disabled = true;
       try {
         await window.HDSClient.apiRequest('/api/v1/driver/orders/' + encodeURIComponent(dpOrdId) + '/pickup', { method: 'POST', body: {} });
-        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Xe tải đã xuất bến — đơn chuyển sang Đang giao & lắp đặt.' })); } catch (_) {}
+        try {
+          window.sessionStorage.setItem('hds_driver_active_tab', 'driver-tab-transit');
+          window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Xe tải đã xuất bến — đơn chuyển sang Đang giao & lắp đặt.' }));
+        } catch (_) {}
         window.location.reload();
       } catch (err) {
-        showToast(err.message || 'Không thể xác nhận xuất bến.');
+        showToast(err.message || 'Không thể xác nhận xuất bến.', 'error');
         dPickupBtn.disabled = false;
       }
       return;
@@ -1264,7 +1274,7 @@
         });
         showToast('Đã cập nhật tiến độ giao lắp cho khách.', 'success');
       } catch (err) {
-        showToast(err.message || 'Không thể cập nhật tiến độ.');
+        showToast(err.message || 'Không thể cập nhật tiến độ.', 'error');
       } finally {
         dTrBtn.disabled = false;
       }
@@ -1278,10 +1288,13 @@
       pickupBtn.disabled = true;
       try {
         await window.HDSClient.apiRequest('/api/v1/shipper/orders/' + encodeURIComponent(pOrdId) + '/pickup', { method: 'POST', body: {} });
-        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã xác nhận lấy hàng — đơn chuyển sang Đang giao.' })); } catch (_) {}
+        try {
+          window.sessionStorage.setItem('hds_shipper_active_tab', 'shipper-tab-transit');
+          window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã xác nhận lấy hàng — đơn chuyển sang Đang giao.' }));
+        } catch (_) {}
         window.location.reload();
       } catch (err) {
-        showToast(err.message || 'Không thể xác nhận lấy hàng.');
+        showToast(err.message || 'Không thể xác nhận lấy hàng.', 'error');
         pickupBtn.disabled = false;
       }
       return;
@@ -1299,7 +1312,7 @@
         });
         showToast('Đã cập nhật chặng giao hàng cho khách.', 'success');
       } catch (err) {
-        showToast(err.message || 'Không thể cập nhật chặng giao.');
+        showToast(err.message || 'Không thể cập nhật chặng giao.', 'error');
       } finally {
         trBtn.disabled = false;
       }
@@ -1310,23 +1323,30 @@
     form.addEventListener('submit', async function (ev) {
       ev.preventDefault();
       if (!window.HDSClient || !window.HDSClient.apiRequest) return;
+      var submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn && submitBtn.disabled) return;
       var oid = form.getAttribute('data-order-id');
       var isCod = form.getAttribute('data-is-cod') === '1';
       var noteEl = form.querySelector('input[name="recipientNote"]');
       var codEl = form.querySelector('input[name="codCollected"]');
       var codChecked = Boolean(codEl && codEl.checked);
       if (isCod && !codChecked) {
-        return showToast('Đơn COD bắt buộc tick xác nhận đã thu đủ tiền mặt.');
+        return showToast('Đơn COD bắt buộc tick xác nhận đã thu đủ tiền mặt.', 'error');
       }
+      if (submitBtn) submitBtn.disabled = true;
       try {
         await window.HDSClient.apiRequest('/api/v1/shipper/orders/' + encodeURIComponent(oid) + '/complete', {
           method: 'POST',
           body: { recipientNote: noteEl ? noteEl.value.trim() : '', codCollected: codChecked },
         });
-        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã giao hàng thành công!' })); } catch (_) {}
+        try {
+          window.sessionStorage.setItem('hds_shipper_active_tab', 'shipper-tab-history');
+          window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã giao hàng thành công!' }));
+        } catch (_) {}
         window.location.reload();
       } catch (err) {
-        showToast(err.message || 'Không thể hoàn tất giao hàng.');
+        showToast(err.message || 'Không thể hoàn tất giao hàng.', 'error');
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   });
@@ -1345,7 +1365,7 @@
         try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã gửi báo cáo giao thất bại cho kho xử lý.' })); } catch (_) {}
         window.location.reload();
       } catch (err) {
-        showToast(err.message || 'Không thể gửi báo cáo.');
+        showToast(err.message || 'Không thể gửi báo cáo.', 'error');
       }
     });
   });
@@ -1354,6 +1374,8 @@
     form.addEventListener('submit', async function (ev) {
       ev.preventDefault();
       if (!window.HDSClient || !window.HDSClient.apiRequest) return;
+      var submitBtn = form.querySelector('button[type="submit"]');
+      if (submitBtn && submitBtn.disabled) return;
       var oid = form.getAttribute('data-order-id');
       var isCod = form.getAttribute('data-is-cod') === '1';
       var isBulky = form.getAttribute('data-is-bulky') === '1';
@@ -1363,11 +1385,12 @@
       var codChecked = Boolean(codEl && codEl.checked);
       var instChecked = Boolean(instEl && instEl.checked);
       if (isBulky && !instChecked) {
-        return showToast('Đơn cồng kềnh bắt buộc tick xác nhận đã lắp đặt & khách nghiệm thu.');
+        return showToast('Đơn cồng kềnh bắt buộc tick xác nhận đã lắp đặt & khách nghiệm thu.', 'error');
       }
       if (isCod && !codChecked) {
-        return showToast('Đơn COD bắt buộc tick xác nhận đã thu đủ tiền mặt.');
+        return showToast('Đơn COD bắt buộc tick xác nhận đã thu đủ tiền mặt.', 'error');
       }
+      if (submitBtn) submitBtn.disabled = true;
       try {
         await window.HDSClient.apiRequest('/api/v1/driver/orders/' + encodeURIComponent(oid) + '/complete', {
           method: 'POST',
@@ -1377,10 +1400,14 @@
             installationVerified: instChecked,
           },
         });
-        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã hoàn tất giao lắp & nghiệm thu!' })); } catch (_) {}
+        try {
+          window.sessionStorage.setItem('hds_driver_active_tab', 'driver-tab-history');
+          window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã hoàn tất giao lắp & nghiệm thu!' }));
+        } catch (_) {}
         window.location.reload();
       } catch (err) {
-        showToast(err.message || 'Không thể hoàn tất chuyến giao lắp.');
+        showToast(err.message || 'Không thể hoàn tất chuyến giao lắp.', 'error');
+        if (submitBtn) submitBtn.disabled = false;
       }
     });
   });
@@ -1399,8 +1426,42 @@
         try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã gửi báo cáo giao lắp thất bại cho kho xử lý.' })); } catch (_) {}
         window.location.reload();
       } catch (err) {
-        showToast(err.message || 'Không thể gửi báo cáo.');
+        showToast(err.message || 'Không thể gửi báo cáo.', 'error');
       }
     });
   });
+
+  // 24. Order Detail manual refresh + visibilitychange live status sync (for COD / PAID / SHIPPING updates)
+  var orderSyncNode = document.querySelector('[data-order-live-sync]');
+  if (orderSyncNode) {
+    var syncOrderId = orderSyncNode.getAttribute('data-order-live-sync');
+    var syncStatus = orderSyncNode.getAttribute('data-order-live-status') || '';
+    var syncTracking = orderSyncNode.getAttribute('data-order-live-tracking') || '';
+    var syncBtn = orderSyncNode.querySelector('[data-action="order-manual-refresh"]');
+    if (syncBtn) {
+      syncBtn.addEventListener('click', function () {
+        syncBtn.disabled = true;
+        window.location.reload();
+      });
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || !syncOrderId) return;
+      if (['COMPLETED', 'CANCELLED', 'REFUNDED'].indexOf(syncStatus) !== -1) return;
+      fetch('/api/v1/orders/' + encodeURIComponent(syncOrderId) + '/payment-status', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.status) return;
+          var nextTrack = data.trackingCode || '';
+          if (data.status !== syncStatus || nextTrack !== syncTracking) {
+            try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đơn hàng vừa có cập nhật mới — đã tự đồng bộ.' })); } catch (_) {}
+            window.location.reload();
+          }
+        })
+        .catch(function () {});
+    });
+  }
 })();

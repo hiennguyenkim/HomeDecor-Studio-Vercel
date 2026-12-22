@@ -77,7 +77,7 @@
     : '—';
 %>
 
-<div class="section-head compact-head">
+<div class="section-head compact-head" data-order-live-sync="<%= bundle.order.id %>" data-order-live-status="<%= st %>" data-order-live-tracking="<%= bundle.order.trackingCode || '' %>">
   <% if (isAdminActor) { %>
     <p><a class="btn btn-secondary btn-sm" href="/admin">← Về bảng quản trị</a></p>
   <% } else if (isDriverActor) { %>
@@ -87,6 +87,7 @@
   <% } else { %>
     <p><a href="/orders">← Quay lại danh sách đơn hàng</a></p>
   <% } %>
+  <button type="button" class="btn btn-secondary btn-xs no-print" data-action="order-manual-refresh">Làm mới trạng thái</button>
 </div>
 
 <div class="stepper" aria-label="Tiến độ đơn hàng">
@@ -217,7 +218,7 @@
       <% if (st === 'PENDING' && (bundle.order.paymentMethod === 'BANK_TRANSFER_QR' || bundle.order.paymentMethod === 'PAYOS')) { %>
         <div class="live-poll-banner no-print" data-order-auto-poll="<%= bundle.order.id %>" data-initial-status="<%= st %>">
           <span class="live-poll-dot" aria-hidden="true"></span>
-          <span data-order-poll-text="1">Đang tự động kiểm tra trạng thái thanh toán mỗi 12 giây — trang sẽ tự cập nhật &amp; cấp mã vận đơn ngay khi nhận tiền.</span>
+          <span data-order-poll-text="1">Đang tự động kiểm tra trạng thái thanh toán mỗi 12 giây — trang sẽ tự cập nhật trạng thái ngay khi nhận tiền.</span>
           <button type="button" class="btn btn-secondary btn-xs nowrap" data-action="order-poll-now">Kiểm tra ngay</button>
         </div>
       <% } %>
@@ -297,6 +298,9 @@
         <div><span>Thu hộ COD</span><span class="badge <%= _shipment.codSettled ? 'badge-sage' : 'badge-amber' %>"><%= _shipment.codSettled ? 'Đã nộp quỹ sàn' : 'Shipper đã thu tiền' %></span></div>
       <% } %>
     </div>
+    <% if (st === 'CANCELLED' && _shipment && _shipment.dispatched) { %>
+      <div class="alert alert-warning section">Đơn hàng đã hủy — kho và nhân sự giao vận không cần xuất bến cho vận đơn này.</div>
+    <% } %>
     <% if (_shipment.deliveryFailed) { %>
       <div class="alert alert-danger section"><strong>Báo giao thất bại:</strong> <%= _shipment.failureReason %> (đang chờ kho xác nhận xử lý hoàn hàng).</div>
     <% } %>

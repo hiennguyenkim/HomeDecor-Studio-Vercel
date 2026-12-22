@@ -42,7 +42,7 @@
         BANK_TRANSFER_QR: 'Chuyển khoản VietQR',
       };
       const _lkFmt = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
-      const lkCode = foundBundle.order.trackingCode || (['PAID','SHIPPING','COMPLETED'].includes(foundBundle.order.status) ? 'HDS-VN-' + String(foundBundle.order.orderCode || '').slice(-6) : null);
+      const lkCode = foundBundle.order.trackingCode || null;
     %>
     <section class="section card">
       <div class="card-meta-row">

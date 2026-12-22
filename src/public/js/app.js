@@ -74,6 +74,94 @@
     });
   }
 
+  function broadcastCartSync() {
+    try {
+      window.localStorage.setItem('hds_cart_sync', String(Date.now()));
+    } catch (_) {}
+  }
+
+  function syncCartBadgeFromServer() {
+    if (document.body.getAttribute('data-authenticated') !== 'true') return;
+    if (!document.getElementById('nav-cart-count') && !document.getElementById('nav-cart-count-mobile')) return;
+    window.fetch('/api/v1/cart', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    })
+      .then(function onRes(r) { return r.ok ? r.json() : null; })
+      .then(function onData(data) {
+        if (data && data.cart && typeof data.cart.totalUnits === 'number') {
+          const cur = document.getElementById('nav-cart-count');
+          const curVal = cur ? Number.parseInt(cur.textContent, 10) : -1;
+          if (curVal !== data.cart.totalUnits) {
+            const b1 = document.getElementById('nav-cart-count');
+            const b2 = document.getElementById('nav-cart-count-mobile');
+            if (b1) b1.textContent = String(data.cart.totalUnits);
+            if (b2) b2.textContent = String(data.cart.totalUnits);
+          }
+        }
+      })
+      .catch(function ignoreSyncErr() {});
+  }
+
+  // BFCache guard: never show frozen pre-checkout / pre-payment / stale operational pages on Back button
+  const TRANSACTIONAL_PATH_RE = /^\/(cart|gio-hang|checkout|thanh-toan|orders|don-hang|tai-khoan|account|admin|shipper|driver|auth)(\/|$)/i;
+  window.addEventListener('pageshow', function onPageShow(ev) {
+    if (ev.persisted) {
+      if (TRANSACTIONAL_PATH_RE.test(window.location.pathname)) {
+        window.location.reload();
+        return;
+      }
+      syncCartBadgeFromServer();
+    } else if (/^\/(orders|don-hang)\/[^/]+$/i.test(window.location.pathname) && /\/(checkout|thanh-toan)/i.test(document.referrer || '')) {
+      broadcastCartSync();
+      syncCartBadgeFromServer();
+    }
+    const chkBtn = document.getElementById('checkout-submit-btn');
+    if (chkBtn && chkBtn.getAttribute('data-submitting') === '1') {
+      chkBtn.disabled = false;
+      chkBtn.removeAttribute('data-submitting');
+      const origLabel = chkBtn.getAttribute('data-original-label');
+      if (origLabel) chkBtn.textContent = origLabel;
+    }
+  });
+  document.addEventListener('visibilitychange', function onVisChange() {
+    if (!document.hidden) syncCartBadgeFromServer();
+  });
+  window.addEventListener('storage', function onCrossTabStorage(ev) {
+    if (ev.key === 'hds_cart_sync') syncCartBadgeFromServer();
+  });
+
+  // Double-submit lock for Checkout, Login, and Register SSR forms
+  document.querySelectorAll('form[data-checkout-form], form[action="/auth/login"], form[action="/auth/register"]').forEach(function lockSsrForm(f) {
+    f.addEventListener('submit', function onSsrSubmit(ev) {
+      const btn = f.querySelector('button[type="submit"]');
+      if (!btn) return;
+      if (btn.getAttribute('data-submitting') === '1') {
+        ev.preventDefault();
+        return;
+      }
+      btn.setAttribute('data-submitting', '1');
+      if (!btn.getAttribute('data-original-label')) btn.setAttribute('data-original-label', btn.textContent || '');
+      btn.disabled = true;
+      btn.textContent = f.hasAttribute('data-checkout-form') ? 'Đang tạo đơn hàng...' : 'Đang xử lý...';
+    });
+  });
+
+  // Clear cross-account UI state on logout
+  document.querySelectorAll('form[action="/auth/logout"]').forEach(function bindLogoutCleanup(f) {
+    f.addEventListener('submit', function clearUiState() {
+      try {
+        window.sessionStorage.removeItem('hds_admin_active_tab');
+        window.sessionStorage.removeItem('hds_shipper_active_tab');
+        window.sessionStorage.removeItem('hds_driver_active_tab');
+        window.sessionStorage.removeItem('hds_admin_scroll_top');
+        window.localStorage.setItem('hds_cart_sync', String(Date.now()));
+      } catch (_) {}
+    });
+  });
+
   function redirectUnauthenticatedToLogin() {
     showToast('Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.', 'error');
     const nextPath = window.location.pathname + (window.location.search || '');
@@ -111,6 +199,7 @@
           body: { productId, quantity },
         });
         updateCartBadge(data.cart ? data.cart.totalUnits : 0);
+        broadcastCartSync();
         showToast('Đã thêm sản phẩm vào giỏ hàng.', 'success');
       } else if (action === 'add-combo-to-cart') {
         if (document.body.getAttribute('data-authenticated') === 'false') {
@@ -124,6 +213,7 @@
           body: { comboId },
         });
         updateCartBadge(data.cart ? data.cart.totalUnits : 0);
+        broadcastCartSync();
         showToast('Đã thêm trọn bộ Combo vào giỏ hàng.', 'success');
       } else if (action === 'cart-qty') {
         const itemId = btn.getAttribute('data-item-id');
@@ -133,6 +223,7 @@
           method: 'PATCH',
           body: { mode },
         });
+        broadcastCartSync();
         window.location.reload();
       } else if (action === 'cart-qty-set') {
         const itemId = btn.getAttribute('data-item-id');
@@ -149,6 +240,7 @@
           method: 'PATCH',
           body: { mode: 'update', quantity },
         });
+        broadcastCartSync();
         window.location.reload();
       } else if (action === 'admin-toggle-product-delete') {
         const productId = btn.getAttribute('data-product-id');
@@ -166,6 +258,7 @@
         await apiRequest('/api/v1/cart/items/' + encodeURIComponent(itemId), {
           method: 'DELETE',
         });
+        broadcastCartSync();
         window.location.reload();
       } else if (action === 'cart-remove-combo') {
         const instanceId = btn.getAttribute('data-combo-instance-id');
@@ -173,6 +266,7 @@
         await apiRequest('/api/v1/cart/combos/' + encodeURIComponent(instanceId), {
           method: 'DELETE',
         });
+        broadcastCartSync();
         window.location.reload();
       } else if (action === 'cancel-order') {
         const orderId = btn.getAttribute('data-order-id');
@@ -205,6 +299,7 @@
           if (res && res.cart) lastCart = res.cart;
         }
         if (lastCart) updateCartBadge(lastCart.totalUnits);
+        broadcastCartSync();
         showToast('Đã thêm lại ' + addedCount + ' sản phẩm vào giỏ hàng.', 'success');
         window.setTimeout(function goCart() { window.location.href = '/gio-hang'; }, 700);
       } else if (action === 'sim-shipper-next' || action === 'sim-shipper-reset') {
@@ -627,9 +722,21 @@
     });
   });
 
-  // Safe auto-refresh on /admin Orders tab (pauses while editing inputs or opening drawers)
+  // Safe auto-refresh on /admin Orders tab ONLY (never interrupts other tabs or active filters/edits)
   const adminPollToggle = document.getElementById('admin-orders-autopoll-toggle');
   const adminPollBadge = document.getElementById('admin-orders-autopoll-badge');
+  const adminContentPane = document.querySelector('.admin-content');
+  if (adminContentPane) {
+    try {
+      const savedScroll = Number(window.sessionStorage.getItem('hds_admin_scroll_top') || '0');
+      if (savedScroll > 0) {
+        window.sessionStorage.removeItem('hds_admin_scroll_top');
+        window.requestAnimationFrame(function restoreScroll() {
+          adminContentPane.scrollTop = savedScroll;
+        });
+      }
+    } catch (_) {}
+  }
   if (adminPollToggle) {
     let autoRefreshOn = true;
     adminPollToggle.addEventListener('click', function onToggleAdminPoll() {
@@ -640,9 +747,17 @@
     });
     window.setInterval(function maybeReloadAdmin() {
       if (!autoRefreshOn || document.hidden) return;
+      const ordersTab = document.getElementById('admin-tab-orders');
+      if (!ordersTab || ordersTab.classList.contains('hidden')) return;
+      const searchEl = document.getElementById('admin-orders-search');
+      const statusEl = document.getElementById('admin-orders-status-filter');
+      if ((searchEl && searchEl.value.trim()) || (statusEl && statusEl.value)) return;
       const active = document.activeElement;
       if (active && /^(INPUT|TEXTAREA|SELECT)$/i.test(active.tagName)) return;
-      if (document.querySelector('details[open]')) return;
+      if (document.querySelector('details[open], .admin-modal-card:not(.hidden)')) return;
+      try {
+        if (adminContentPane) window.sessionStorage.setItem('hds_admin_scroll_top', String(adminContentPane.scrollTop || 0));
+      } catch (_) {}
       window.location.reload();
     }, 15000);
   }

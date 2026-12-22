@@ -32,6 +32,16 @@
   <div class="alert alert-info"><%= flash %></div>
 <% } %>
 
+<% if (typeof lastPlacedOrder !== 'undefined' && lastPlacedOrder && lastPlacedOrder.id) { %>
+  <div class="alert alert-success">
+    <strong>Đơn hàng <span class="mono"><%= lastPlacedOrder.orderCode %></span> đã được đặt thành công!</strong>
+    Giỏ hàng hiện đã được làm trống để đồng bộ trạng thái.
+    <div class="card-actions">
+      <a class="btn btn-primary btn-sm" href="/orders/<%= encodeURIComponent(lastPlacedOrder.id) %>">Xem đơn hàng vừa đặt →</a>
+    </div>
+  </div>
+<% } %>
+
 <% if (cart.items.length === 0) { %>
   <div class="card card-stone">
     <h3>Giỏ hàng hiện đang trống</h3>

@@ -342,6 +342,19 @@ function createWebController({
         if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
         if (req.user && req.user.role === 'DRIVER') return res.redirect(303, '/driver');
         const cart = await cartService.buildCartSummary(req.user.id);
+        let lastPlacedOrder = null;
+        if (
+          req.query.from === 'checkout' &&
+          req.session &&
+          req.session.payload &&
+          req.session.payload.lastPlacedOrder
+        ) {
+          lastPlacedOrder = req.session.payload.lastPlacedOrder;
+          const nextPayload = { ...req.session.payload };
+          delete nextPayload.lastPlacedOrder;
+          req.session.payload = nextPayload;
+          await repository.saveSession(req.session);
+        }
         return res.status(200).render('cart', {
           title: 'Giỏ Hàng — HomeDecor Studio',
           seo: buildSeo(req, config, {
@@ -353,6 +366,7 @@ function createWebController({
           activeCoupons: commerceExtrasService ? await commerceExtrasService.listActiveCouponsPublic() : [],
           cartCount: cart.totalUnits,
           flash: req.query.msg || null,
+          lastPlacedOrder,
         });
       } catch (err) {
         return next(err);
@@ -372,7 +386,8 @@ function createWebController({
           checkoutAndOrderService.listUserOrders(req.user.id),
         ]);
         if (cart.items.length === 0) {
-          return res.redirect('/cart');
+          const hasLast = Boolean(req.session && req.session.payload && req.session.payload.lastPlacedOrder);
+          return res.redirect(303, hasLast ? '/cart?from=checkout' : '/cart');
         }
         const latestOrder = Array.isArray(userOrders) && userOrders[0] ? userOrders[0].order : null;
         const lastOrderAddress = latestOrder && latestOrder.shippingAddress && latestOrder.shippingProvince
@@ -445,6 +460,13 @@ function createWebController({
           idempotencyKey: req.body.idempotencyKey || '',
           correlationId: req.correlationId,
         });
+        if (req.session) {
+          req.session.payload = {
+            ...(req.session.payload || {}),
+            lastPlacedOrder: { id: result.order.id, orderCode: result.order.orderCode },
+          };
+          await repository.saveSession(req.session);
+        }
         return res.redirect(303, `/orders/${result.order.id}`);
       } catch (err) {
         try {

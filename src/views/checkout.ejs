@@ -17,7 +17,7 @@
   const _pm = _fv.paymentMethod || 'COD';
 %>
 <div class="grid-2 checkout-grid">
-  <form class="card" method="post" action="/checkout" data-vn-address-form="1">
+  <form class="card" method="post" action="/checkout" data-vn-address-form="1" data-checkout-form="1">
     <input type="hidden" name="_csrf" value="<%= csrfToken %>">
     <input type="hidden" name="idempotencyKey" value="<%= idempotencyKey %>">
 
@@ -115,7 +115,7 @@
       </div>
     <% } %>
 
-    <button type="submit" class="btn btn-primary">Xác nhận đặt hàng (<%= cart.finalTotalFormatted %>)</button>
+    <button type="submit" id="checkout-submit-btn" class="btn btn-primary">Xác nhận đặt hàng (<%= cart.finalTotalFormatted %>)</button>
   </form>
 
   <aside class="card card-stone checkout-summary-card">

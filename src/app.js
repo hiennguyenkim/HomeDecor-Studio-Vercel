@@ -199,6 +199,12 @@ function createApp({
     if ((req.method === 'GET' || req.method === 'HEAD') && STATELESS_UTILITY_PATHS.has(req.path)) {
       return next();
     }
+    if (!res.locals.isStaticAsset && !res.getHeader('Cache-Control')) {
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      res.setHeader('Vary', 'Cookie');
+    }
     return sessionMiddleware(req, res, next);
   });
   app.use(createCsrfMiddleware({ metrics }));
