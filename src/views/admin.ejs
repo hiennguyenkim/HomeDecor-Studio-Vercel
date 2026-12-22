@@ -398,6 +398,14 @@
                   </td>
                   <td>
                     <span class="badge <%= ordSt === 'COMPLETED' || ordSt === 'PAID' ? 'badge-sage' : ordSt === 'CANCELLED' || ordSt === 'REFUNDED' ? 'badge-danger' : 'badge-amber' %>"><%= STATUS_VI[ordSt] || ordSt %></span>
+                    <%
+                      const _admExpIso = (ordSt === 'PENDING' && !b.order.trackingCode)
+                        ? (b.order.expiresAt || (b.order.createdAt ? new Date(Date.parse(b.order.createdAt) + 15 * 60 * 1000).toISOString() : ''))
+                        : '';
+                    %>
+                    <% if (_admExpIso) { %>
+                      <div><small class="mono muted" data-pending-countdown="<%= _admExpIso %>" data-order-id="<%= b.order.id %>">Hạn 15p</small></div>
+                    <% } %>
                     <div class="muted"><%= PM_VI[ordPm] || ordPm %> (<%= b.payment ? (STATUS_VI[b.payment.status] || b.payment.status) : 'N/A' %>)</div>
                   </td>
                   <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
@@ -1239,7 +1247,7 @@
           <h2>Nhật ký Kiểm toán (Audit Log)</h2>
           <div class="header-actions">
             <button type="button" class="btn btn-secondary btn-xs" data-action="admin-drain-outbox">Xử lý hàng đợi</button>
-            <button type="button" class="btn btn-secondary btn-xs" data-action="admin-expire-payos">Quét hạn PayOS</button>
+            <button type="button" class="btn btn-secondary btn-xs" data-action="admin-expire-payos">Quét đơn quá hạn 15p</button>
             <button type="button" class="btn btn-secondary btn-xs" data-action="admin-purge-uploads">Dọn tệp hết hạn</button>
           </div>
         </div>

@@ -510,6 +510,9 @@ function createWebController({
         if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
         if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
         if (req.user && req.user.role === 'DRIVER') return res.redirect(303, '/driver');
+        if (typeof checkoutAndOrderService.maybeSweepOverdueOrdersThrottled === 'function') {
+          await checkoutAndOrderService.maybeSweepOverdueOrdersThrottled({ correlationId: req.correlationId });
+        }
         const [orders, cartCount] = await Promise.all([
           checkoutAndOrderService.listUserOrders(req.user.id),
           loadCartCount(req),
@@ -532,6 +535,9 @@ function createWebController({
 
     async renderOrderDetail(req, res, next) {
       try {
+        if (typeof checkoutAndOrderService.maybeAutoExpireSingleOrder === 'function') {
+          await checkoutAndOrderService.maybeAutoExpireSingleOrder(req.params.id, { correlationId: req.correlationId });
+        }
         let actorForRead = req.user;
         if (req.user.role === 'SHIPPER' && fulfillmentService) {
           const allowed = await fulfillmentService.canShipperAccessOrder(req.user.id, req.params.id);
@@ -1083,6 +1089,9 @@ function createWebController({
 
     async renderAdmin(req, res, next) {
       try {
+        if (typeof checkoutAndOrderService.maybeSweepOverdueOrdersThrottled === 'function') {
+          await checkoutAndOrderService.maybeSweepOverdueOrdersThrottled({ correlationId: req.correlationId });
+        }
         const auditFilters = {
           auditAction: typeof req.query.auditAction === 'string' ? req.query.auditAction.trim() : '',
           auditRole: typeof req.query.auditRole === 'string' ? req.query.auditRole.trim() : '',

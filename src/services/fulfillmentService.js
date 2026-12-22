@@ -743,6 +743,21 @@ function createFulfillmentService({ repository, checkoutAndOrderService = null, 
       throw new AppError('Order not found', { statusCode: 404, code: 'ORDER_NOT_FOUND', publicMessage: 'Không tìm thấy đơn hàng.' });
     }
     const ord = bundle.order;
+    if (
+      ord.status === 'PENDING' &&
+      !ord.trackingCode &&
+      checkoutAndOrderService &&
+      typeof checkoutAndOrderService.maybeAutoExpireSingleOrder === 'function'
+    ) {
+      const expOutcome = await checkoutAndOrderService.maybeAutoExpireSingleOrder(orderId, { correlationId });
+      if (expOutcome === 'EXPIRED') {
+        throw new AppError('Order exceeded 15-minute pending SLA and was auto-cancelled', {
+          statusCode: 409,
+          code: 'ORDER_EXPIRED_15M',
+          publicMessage: 'Đơn hàng đã quá hạn chờ xử lý 15 phút nên đã tự động hủy và hoàn tồn kho.',
+        });
+      }
+    }
     const eligible = ord.status === 'PAID' || (ord.status === 'PENDING' && ord.paymentMethod === 'COD');
     if (!eligible) {
       throw new AppError('Order not eligible for shipment dispatch', {

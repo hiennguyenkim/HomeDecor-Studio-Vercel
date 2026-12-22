@@ -227,10 +227,7 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
       const orderCode = generateOrderCode();
       const now = new Date();
       const nowIso = formatUtcPlus7Iso(now);
-      const expiresAt =
-        paymentMethod === PAYMENT_METHODS.PAYOS || paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR
-          ? formatUtcPlus7Iso(computeOrderExpiresAt(now))
-          : null;
+      const expiresAt = formatUtcPlus7Iso(computeOrderExpiresAt(now));
 
       // Authoritative conditional deduction in locked ASC order (`stock_quantity >= ?`)
       // Collect ledger records and persist them immediately AFTER `orders` parent row exists (FK fk_inv_logs_order).
@@ -579,11 +576,92 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
     };
   }
 
+  const PENDING_TTL_MS = 15 * 60 * 1000;
+  let lastAutoSweepMs = 0;
+
+  function resolveOrderExpiryMs(order) {
+    if (!order || order.status !== ORDER_STATUSES.PENDING) return null;
+    if (order.paymentMethod === PAYMENT_METHODS.COD && order.trackingCode) return null;
+    if (order.expiresAt) {
+      const parsed = Date.parse(order.expiresAt);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+    if (order.createdAt) {
+      const created = Date.parse(order.createdAt);
+      if (Number.isFinite(created)) return created + PENDING_TTL_MS;
+    }
+    return null;
+  }
+
+  function isOrderPendingOverdue(order, nowMs = Date.now()) {
+    const expMs = resolveOrderExpiryMs(order);
+    return expMs !== null && expMs <= nowMs;
+  }
+
+  async function expireSingleOrderIfOverdue(o, { nowMs = Date.now(), correlationId = null } = {}) {
+    if (!isOrderPendingOverdue(o, nowMs)) return 'NOT_OVERDUE';
+    if (
+      o.paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR &&
+      (o.reconciliationStatus === 'MANUAL_REVIEW' || o.reconciliationStatus === 'MISMATCH_AMOUNT')
+    ) {
+      await repository.appendAuditLog({
+        actorUserId: null,
+        actorRole: 'SYSTEM_CRON',
+        action: 'BANK_QR_EXPIRY_DEFERRED_MANUAL_REVIEW',
+        entityType: 'ORDER',
+        entityId: o.id,
+        correlationId,
+        metadata: { orderCode: o.orderCode, reconciliationStatus: o.reconciliationStatus },
+      });
+      return 'DEFERRED';
+    }
+    if (
+      o.paymentMethod === PAYMENT_METHODS.PAYOS &&
+      config &&
+      config.payments &&
+      config.payments.payosMode === 'live' &&
+      typeof paymentGatewayService.verifyOrderPaymentStatusWithProvider === 'function'
+    ) {
+      let providerCheck = null;
+      try {
+        providerCheck = await paymentGatewayService.verifyOrderPaymentStatusWithProvider(o);
+      } catch (_) {
+        providerCheck = { checked: false, reason: 'PROVIDER_QUERY_ERROR' };
+      }
+      const provStatus = providerCheck && providerCheck.providerStatus
+        ? String(providerCheck.providerStatus).toUpperCase()
+        : null;
+      if (!providerCheck.checked || provStatus === 'PAID' || (provStatus !== 'CANCELLED' && provStatus !== 'EXPIRED')) {
+        await repository.updateOrder(o.id, { reconciliationStatus: 'MANUAL_REVIEW' });
+        await repository.appendAuditLog({
+          actorUserId: null,
+          actorRole: 'SYSTEM_CRON',
+          action: 'PAYOS_EXPIRY_DEFERRED_PROVIDER_CHECK',
+          entityType: 'ORDER',
+          entityId: o.id,
+          correlationId,
+          metadata: { orderCode: o.orderCode, providerStatus: provStatus, reason: providerCheck.reason || null },
+        });
+        return 'DEFERRED';
+      }
+    }
+    try {
+      await transitionOrder(o.id, {
+        toStatus: ORDER_STATUSES.CANCELLED,
+        cancellationReason: 'CRON_TIMEOUT_15M',
+        actor: { id: null, role: 'SYSTEM_CRON' },
+        correlationId,
+      });
+      return 'EXPIRED';
+    } catch (err) {
+      if (err && err.code === 'ILLEGAL_TRANSITION') return 'DEFERRED';
+      throw err;
+    }
+  }
+
   /**
-   * Expires unpaid PAYOS orders past their 15m TTL via T3 (PENDING -> CANCELLED, cancellationReason='CRON_TIMEOUT_15M').
-   * ADR-05: In PAYOS_MODE=live, verifies provider status BEFORE cancelling; if provider reports PAID or verification fails,
-   * routes safely to MANUAL_REVIEW instead of blindly marking failed/cancelled.
-   * Never introduces an unapproved EXPIRED status (G4-D1).
+   * Expires ALL overdue undispatched PENDING orders (COD without trackingCode, PAYOS, BANK_TRANSFER_QR)
+   * past their 15m TTL via T3 (PENDING -> CANCELLED, cancellationReason='CRON_TIMEOUT_15M').
    */
   async function expireOverduePayOsOrders({ nowMs = Date.now(), correlationId = null } = {}) {
     const allOrders = await repository.listAllOrders();
@@ -591,79 +669,9 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
     const deferredForManualReviewIds = [];
     for (const bundle of allOrders) {
       const o = bundle.order;
-      if (
-        (o.paymentMethod === PAYMENT_METHODS.PAYOS || o.paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR) &&
-        o.status === ORDER_STATUSES.PENDING &&
-        o.expiresAt &&
-        new Date(o.expiresAt).getTime() <= nowMs
-      ) {
-        if (
-          o.paymentMethod === PAYMENT_METHODS.BANK_TRANSFER_QR &&
-          (o.reconciliationStatus === 'MANUAL_REVIEW' || o.reconciliationStatus === 'MISMATCH_AMOUNT')
-        ) {
-          // Do NOT blindly cancel and restore stock while a late or mismatched incoming transfer awaits Admin review.
-          await repository.appendAuditLog({
-            actorUserId: null,
-            actorRole: 'SYSTEM_CRON',
-            action: 'BANK_QR_EXPIRY_DEFERRED_MANUAL_REVIEW',
-            entityType: 'ORDER',
-            entityId: o.id,
-            correlationId,
-            metadata: { orderCode: o.orderCode, reconciliationStatus: o.reconciliationStatus },
-          });
-          deferredForManualReviewIds.push(o.id);
-          continue;
-        }
-
-        if (
-          o.paymentMethod === PAYMENT_METHODS.PAYOS &&
-          config &&
-          config.payments &&
-          config.payments.payosMode === 'live' &&
-          typeof paymentGatewayService.verifyOrderPaymentStatusWithProvider === 'function'
-        ) {
-          let providerCheck = null;
-          try {
-            providerCheck = await paymentGatewayService.verifyOrderPaymentStatusWithProvider(o);
-          } catch (_) {
-            providerCheck = { checked: false, reason: 'PROVIDER_QUERY_ERROR' };
-          }
-          const provStatus = providerCheck && providerCheck.providerStatus
-            ? String(providerCheck.providerStatus).toUpperCase()
-            : null;
-          if (!providerCheck.checked || provStatus === 'PAID' || (provStatus !== 'CANCELLED' && provStatus !== 'EXPIRED')) {
-            await repository.updateOrder(o.id, { reconciliationStatus: 'MANUAL_REVIEW' });
-            await repository.appendAuditLog({
-              actorUserId: null,
-              actorRole: 'SYSTEM_CRON',
-              action: 'PAYOS_EXPIRY_DEFERRED_PROVIDER_CHECK',
-              entityType: 'ORDER',
-              entityId: o.id,
-              correlationId,
-              metadata: { orderCode: o.orderCode, providerStatus: provStatus, reason: providerCheck.reason || null },
-            });
-            deferredForManualReviewIds.push(o.id);
-            continue;
-          }
-        }
-
-        try {
-          await transitionOrder(o.id, {
-            toStatus: ORDER_STATUSES.CANCELLED,
-            cancellationReason: 'CRON_TIMEOUT_15M',
-            actor: { id: null, role: 'SYSTEM_CRON' },
-            correlationId,
-          });
-          expiredIds.push(o.id);
-        } catch (err) {
-          // Concurrent bank payment or customer cancel may settle the order between listAllOrders() and tx lock.
-          if (err && err.code === 'ILLEGAL_TRANSITION') {
-            deferredForManualReviewIds.push(o.id);
-            continue;
-          }
-          throw err;
-        }
-      }
+      const outcome = await expireSingleOrderIfOverdue(o, { nowMs, correlationId });
+      if (outcome === 'EXPIRED') expiredIds.push(o.id);
+      else if (outcome === 'DEFERRED') deferredForManualReviewIds.push(o.id);
     }
     return {
       expiredCount: expiredIds.length,
@@ -673,12 +681,39 @@ function createCheckoutAndOrderService({ repository, cartService, paymentGateway
     };
   }
 
+  async function maybeAutoExpireSingleOrder(orderId, { nowMs = Date.now(), correlationId = null } = {}) {
+    try {
+      const bundle = await repository.findOrderById(orderId);
+      if (!bundle) return 'NOT_FOUND';
+      return await expireSingleOrderIfOverdue(bundle.order, { nowMs, correlationId });
+    } catch (err) {
+      if (logger) logger.warn('auto_expire_single_order_failed', { correlationId, orderId, error: err && err.message });
+      return 'ERROR';
+    }
+  }
+
+  async function maybeSweepOverdueOrdersThrottled({ minIntervalMs = 30000, correlationId = null } = {}) {
+    const nowMs = Date.now();
+    if (nowMs - lastAutoSweepMs < minIntervalMs) return null;
+    lastAutoSweepMs = nowMs;
+    try {
+      return await expireOverduePayOsOrders({ nowMs, correlationId });
+    } catch (err) {
+      if (logger) logger.warn('auto_expire_sweep_failed', { correlationId, error: err && err.message });
+      return null;
+    }
+  }
+
   return Object.freeze({
     checkout,
     listUserOrders,
     getOrderForActor,
     transitionOrder,
     expireOverduePayOsOrders,
+    maybeAutoExpireSingleOrder,
+    maybeSweepOverdueOrdersThrottled,
+    isOrderPendingOverdue,
+    resolveOrderExpiryMs,
   });
 }
 

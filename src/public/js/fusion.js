@@ -1464,4 +1464,58 @@
         .catch(function () {});
     });
   }
+  // 25. Live 15-minute PENDING order countdown + automatic server expiry sync at 00:00
+  var countdownNodes = document.querySelectorAll('[data-pending-countdown]');
+  if (countdownNodes.length > 0) {
+    var expirySyncFired = {};
+    function formatRemaining(ms) {
+      var totalSec = Math.max(0, Math.floor(ms / 1000));
+      var mins = Math.floor(totalSec / 60);
+      var secs = totalSec % 60;
+      return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+    }
+    function tickCountdowns() {
+      var now = Date.now();
+      countdownNodes.forEach(function (el) {
+        var iso = el.getAttribute('data-pending-countdown') || '';
+        var expMs = Date.parse(iso);
+        if (!Number.isFinite(expMs)) return;
+        var rem = expMs - now;
+        var oid = el.getAttribute('data-order-id') || '';
+        if (rem <= 0) {
+          el.textContent = 'Hết hạn — đang hủy...';
+          el.classList.remove('badge-amber');
+          el.classList.add('badge-danger');
+          if (oid && !expirySyncFired[oid] && document.querySelector('[data-order-live-sync="' + oid + '"]')) {
+            expirySyncFired[oid] = true;
+            fetch('/api/v1/orders/' + encodeURIComponent(oid) + '/payment-status', {
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers: { Accept: 'application/json' },
+            })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (d) {
+                if (d && d.status && d.status !== 'PENDING') {
+                  try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đơn hàng đã hết hạn chờ xử lý 15 phút và tự động hủy.' })); } catch (_) {}
+                  window.location.reload();
+                } else {
+                  window.setTimeout(function () { expirySyncFired[oid] = false; }, 10000);
+                }
+              })
+              .catch(function () {
+                window.setTimeout(function () { expirySyncFired[oid] = false; }, 10000);
+              });
+          }
+          return;
+        }
+        el.textContent = 'Còn ' + formatRemaining(rem);
+        if (rem <= 3 * 60 * 1000) {
+          el.classList.remove('badge-amber');
+          el.classList.add('badge-danger');
+        }
+      });
+    }
+    tickCountdowns();
+    window.setInterval(tickCountdowns, 1000);
+  }
 })();

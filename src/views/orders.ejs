@@ -45,7 +45,17 @@
             <td class="mono nowrap"><strong><%= b.order.orderCode %></strong></td>
             <td class="nowrap"><%= _fmtDate(b.order.createdAt) %></td>
             <td><%= METHOD_VI[b.order.paymentMethod] || b.order.paymentMethod %> (<%= b.payment ? (STATUS_VI[b.payment.status] || b.payment.status) : '—' %>)</td>
-            <td><span class="badge nowrap <%= b.order.status === 'COMPLETED' || b.order.status === 'PAID' ? 'badge-sage' : b.order.status === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>"><%= STATUS_VI[b.order.status] || b.order.status %></span></td>
+            <td>
+              <span class="badge nowrap <%= b.order.status === 'COMPLETED' || b.order.status === 'PAID' ? 'badge-sage' : b.order.status === 'CANCELLED' ? 'badge-danger' : 'badge-amber' %>"><%= STATUS_VI[b.order.status] || b.order.status %></span>
+              <%
+                const _ordExpIso = (b.order.status === 'PENDING' && !b.order.trackingCode)
+                  ? (b.order.expiresAt || (b.order.createdAt ? new Date(Date.parse(b.order.createdAt) + 15 * 60 * 1000).toISOString() : ''))
+                  : '';
+              %>
+              <% if (_ordExpIso) { %>
+                <div><small class="mono muted" data-pending-countdown="<%= _ordExpIso %>" data-order-id="<%= b.order.id %>">Hạn 15p</small></div>
+              <% } %>
+            </td>
             <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
             <td><a class="btn btn-secondary btn-sm nowrap" href="/orders/<%= encodeURIComponent(b.order.id) %>">Xem chi tiết</a></td>
           </tr>

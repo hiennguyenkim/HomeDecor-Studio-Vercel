@@ -321,6 +321,9 @@ function createApiController({
 
     async listOrders(req, res, next) {
       try {
+        if (typeof checkoutAndOrderService.maybeSweepOverdueOrdersThrottled === 'function') {
+          await checkoutAndOrderService.maybeSweepOverdueOrdersThrottled({ correlationId: req.correlationId });
+        }
         return res.status(200).json({ orders: await checkoutAndOrderService.listUserOrders(req.user.id) });
       } catch (err) {
         return next(err);
@@ -329,6 +332,9 @@ function createApiController({
 
     async getOrder(req, res, next) {
       try {
+        if (typeof checkoutAndOrderService.maybeAutoExpireSingleOrder === 'function') {
+          await checkoutAndOrderService.maybeAutoExpireSingleOrder(req.params.id, { correlationId: req.correlationId });
+        }
         let actorForRead = req.user;
         if (req.user.role === 'SHIPPER' && fulfillmentService) {
           const allowed = await fulfillmentService.canShipperAccessOrder(req.user.id, req.params.id);
@@ -1649,6 +1655,17 @@ function createApiController({
           }
           bundle = await checkoutAndOrderService.getOrderForActor(req.params.id, req.user);
         }
+        if (
+          bundle.order.status === 'PENDING' &&
+          typeof checkoutAndOrderService.maybeAutoExpireSingleOrder === 'function'
+        ) {
+          const expOut = await checkoutAndOrderService.maybeAutoExpireSingleOrder(req.params.id, {
+            correlationId: req.correlationId,
+          });
+          if (expOut === 'EXPIRED') {
+            bundle = await checkoutAndOrderService.getOrderForActor(req.params.id, req.user);
+          }
+        }
         return res.status(200).json({
           orderId: bundle.order.id,
           orderCode: bundle.order.orderCode,
@@ -1657,6 +1674,8 @@ function createApiController({
           paymentStatus: bundle.payment ? bundle.payment.status : null,
           reconciliationSource: bundle.payment ? bundle.payment.reconciliationSource || 'NONE' : 'NONE',
           trackingCode: bundle.order.trackingCode || null,
+          expiresAt: bundle.order.expiresAt || null,
+          cancellationReason: bundle.order.cancellationReason || null,
           paidAt: bundle.payment ? bundle.payment.paidAt || null : null,
           updatedAt: bundle.order.updatedAt || null,
           autoCheckedGmail,

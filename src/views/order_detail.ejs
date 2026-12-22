@@ -121,8 +121,23 @@
       <% if (bundle.order.trackingCode) { %>
         <div><span>Mã vận đơn</span><strong class="mono nowrap"><%= bundle.order.trackingCode %></strong></div>
       <% } %>
+      <%
+        const CANCEL_VI = {
+          CRON_TIMEOUT_15M: 'Tự hủy do quá hạn chờ xử lý 15 phút (đã hoàn tồn kho)',
+          CUSTOMER_REQUEST: 'Khách hàng yêu cầu hủy đơn',
+        };
+        const _pendingExpIso = (st === 'PENDING' && !bundle.order.trackingCode)
+          ? (bundle.order.expiresAt || (bundle.order.createdAt ? new Date(Date.parse(bundle.order.createdAt) + 15 * 60 * 1000).toISOString() : ''))
+          : '';
+      %>
+      <% if (_pendingExpIso) { %>
+        <div>
+          <span>Hạn chờ xử lý</span>
+          <span class="badge badge-amber mono nowrap" data-pending-countdown="<%= _pendingExpIso %>" data-order-id="<%= bundle.order.id %>">Đang tính...</span>
+        </div>
+      <% } %>
       <% if (bundle.order.cancellationReason) { %>
-        <div><span>Lý do hủy</span><span><%= bundle.order.cancellationReason %></span></div>
+        <div><span>Lý do hủy</span><span><%= CANCEL_VI[bundle.order.cancellationReason] || bundle.order.cancellationReason %></span></div>
       <% } %>
     </div>
 
@@ -214,6 +229,11 @@
             Đơn hàng đã được hoàn tiền — mã QR thanh toán không còn hiệu lực.
           </div>
         <% } %>
+      <% } %>
+      <% if (st === 'PENDING' && !bundle.order.trackingCode && _pendingExpIso) { %>
+        <div class="alert alert-warning no-print">
+          Đơn hàng ở trạng thái <strong>Chờ xử lý tối đa 15 phút</strong> (<%= _fmtDate(_pendingExpIso) %>). Quá hạn mà chưa được thanh toán/điều phối, hệ thống sẽ tự hủy &amp; hoàn tồn kho.
+        </div>
       <% } %>
       <% if (st === 'PENDING' && (bundle.order.paymentMethod === 'BANK_TRANSFER_QR' || bundle.order.paymentMethod === 'PAYOS')) { %>
         <div class="live-poll-banner no-print" data-order-auto-poll="<%= bundle.order.id %>" data-initial-status="<%= st %>">
