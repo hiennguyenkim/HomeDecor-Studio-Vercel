@@ -56,6 +56,17 @@ describe('37 — Studio 3D WebGL (Self-hosted Three.js 0.188.0) & glTF/AR Export
       // Strict CSP hygiene: no inline style=, no onclick=, no external CDN URL
       assert.equal(/\sstyle=|\son(click|change|submit|input)=/i.test(html), false);
       assert.equal(/cdn\.jsdelivr|unpkg\.com|cdnjs\.cloudflare/i.test(html), false);
+
+      // Verify direct 3D drag + rotate + delete sync bridge exists
+      const js3d = await (await fetch(`${base}/js/studio3d.js`)).text();
+      const js2d = await (await fetch(`${base}/js/studio.js`)).text();
+      assert.ok(js3d.includes('intersectPlane(floorPlane'));
+      assert.ok(js3d.includes('isDraggingItem'));
+      assert.ok(js3d.includes('Xoay -15°'));
+      assert.ok(js3d.includes('Xoay +15°'));
+      assert.ok(js3d.includes('updateItemTransform'));
+      assert.ok(js2d.includes('updateItemTransform(uid, patch)'));
+      assert.ok(js2d.includes('removeByUid(uid)'));
     } finally {
       await new Promise((resolve) => srv.close(resolve));
     }

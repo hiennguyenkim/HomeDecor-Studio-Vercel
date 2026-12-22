@@ -53,6 +53,7 @@ if (root) {
   };
 
   let is3dActive = false;
+  let isDraggingItem = false;
   let webglAvailable = true;
   let initialized = false;
   let renderer = null;
@@ -658,7 +659,7 @@ if (root) {
     const item = selectedUid ? currentItemsByUid.get(selectedUid) : null;
     if (!item) {
       const hint = document.createElement('span');
-      hint.textContent = 'Nhấn chuột vào một món đồ trong khung 3D để xem kích thước thật (cm), chất liệu hoặc xuất riêng mô hình .glb.';
+      hint.textContent = 'Kéo trực tiếp vật thể để di chuyển trên sàn · Kéo khoảng trống để xoay camera 360° · Click món đồ để xoay/xuất riêng .glb.';
       selectedCard.appendChild(hint);
       return;
     }
@@ -668,7 +669,7 @@ if (root) {
     strong.textContent = item.label;
     const dims = document.createElement('span');
     dims.className = 'badge badge-sage mono';
-    dims.textContent = item.widthCm + '×' + item.depthCm + '×' + item.heightCm + ' cm';
+    dims.textContent = item.widthCm + '×' + item.depthCm + '×' + item.heightCm + ' cm · ' + Math.round(item.rotationDeg || 0) + '°';
     info.appendChild(strong);
     info.appendChild(dims);
     if (item.material) {
@@ -679,15 +680,61 @@ if (root) {
     }
     selectedCard.appendChild(info);
 
+    const actions = document.createElement('div');
+    actions.className = 'studio-3d-group';
+
+    const rotateBy = function (deltaDeg) {
+      const obj = furnitureGroup && furnitureGroup.children.find(function (c) { return c.userData.uid === item.uid; });
+      if (!obj) return;
+      let nextDeg = ((Number(item.rotationDeg || 0) + deltaDeg) % 360 + 360) % 360;
+      nextDeg = Math.round(nextDeg);
+      item.rotationDeg = nextDeg;
+      obj.rotation.y = (-nextDeg * Math.PI) / 180;
+      if (window.HdsStudioBridge && typeof window.HdsStudioBridge.updateItemTransform === 'function') {
+        window.HdsStudioBridge.updateItemTransform(item.uid, { rotationDeg: nextDeg });
+      }
+      runCollisionAndSelectionHelpers();
+      updateSelectedHud();
+    };
+
+    const rotL = document.createElement('button');
+    rotL.type = 'button';
+    rotL.className = 'btn btn-secondary btn-xs';
+    rotL.textContent = 'Xoay -15°';
+    rotL.addEventListener('click', function () { rotateBy(-15); });
+
+    const rotR = document.createElement('button');
+    rotR.type = 'button';
+    rotR.className = 'btn btn-secondary btn-xs';
+    rotR.textContent = 'Xoay +15°';
+    rotR.addEventListener('click', function () { rotateBy(15); });
+
     const exportOne = document.createElement('button');
     exportOne.type = 'button';
     exportOne.className = 'btn btn-secondary btn-xs';
-    exportOne.textContent = 'Xuất riêng món này (.glb)';
+    exportOne.textContent = 'Xuất .glb món này';
     exportOne.addEventListener('click', function () {
       const obj = furnitureGroup && furnitureGroup.children.find(function (c) { return c.userData.uid === item.uid; });
       if (obj) exportObjectToGlb(obj, 'homedecor-' + (item.productId || 'item') + '-3d.glb');
     });
-    selectedCard.appendChild(exportOne);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn-danger btn-xs';
+    delBtn.textContent = 'Xóa';
+    delBtn.addEventListener('click', function () {
+      if (window.HdsStudioBridge && typeof window.HdsStudioBridge.removeByUid === 'function') {
+        window.HdsStudioBridge.removeByUid(item.uid);
+        selectedUid = null;
+        rebuildSceneFromBridge();
+      }
+    });
+
+    actions.appendChild(rotL);
+    actions.appendChild(rotR);
+    actions.appendChild(exportOne);
+    actions.appendChild(delBtn);
+    selectedCard.appendChild(actions);
   }
 
   function runCollisionAndSelectionHelpers() {
@@ -909,33 +956,120 @@ if (root) {
       helperGroup = new THREE.Group();
       scene.add(roomGroup, furnitureGroup, helperGroup);
 
-      // Raycasting click selection
+      // Direct 3D floor dragging (capture phase pauses OrbitControls ONLY when grabbing furniture)
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
-      let downPos = { x: 0, y: 0 };
-      renderer.domElement.addEventListener('pointerdown', function (ev) {
-        downPos = { x: ev.clientX, y: ev.clientY };
-      });
-      renderer.domElement.addEventListener('pointerup', function (ev) {
-        if (Math.hypot(ev.clientX - downPos.x, ev.clientY - downPos.y) > 6) return;
+      const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const dragHitPoint = new THREE.Vector3();
+      const dragOffset = new THREE.Vector3();
+      let draggingNode = null;
+      let dragMoved = false;
+
+      const updatePointerNdc = function (ev) {
         const rect = renderer.domElement.getBoundingClientRect();
         pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
         pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+      };
+
+      const pickFurnitureRoot = function (ev) {
+        updatePointerNdc(ev);
         raycaster.setFromCamera(pointer, camera);
         const hits = raycaster.intersectObjects(furnitureGroup.children, true);
-        if (hits.length > 0) {
-          let node = hits[0].object;
+        if (hits.length === 0) return null;
+        let rugCandidate = null;
+        for (let i = 0; i < hits.length; i += 1) {
+          let node = hits[i].object;
           while (node && node.parent !== furnitureGroup) node = node.parent;
-          selectedUid = node && node.userData ? node.userData.uid : null;
-          if (selectedUid && window.HdsStudioBridge) {
-            window.HdsStudioBridge.selectByUid(selectedUid);
+          if (!node || !node.userData || !node.userData.uid) continue;
+          if (!node.userData.isRug) return node;
+          if (!rugCandidate) rugCandidate = node;
+        }
+        return rugCandidate;
+      };
+
+      const syncMeshPositionTo2D = function (node) {
+        const item = node && node.userData ? currentItemsByUid.get(node.userData.uid) : null;
+        if (!item || !window.HdsStudioBridge || typeof window.HdsStudioBridge.updateItemTransform !== 'function') return;
+        const { widthM, depthM } = lastRoomDims;
+        const xRatio = Math.max(0.03, Math.min(0.95, node.position.x / Math.max(0.5, widthM - 0.35) + 0.5));
+        const normZ = (node.position.z - (-depthM / 2 + 0.55)) / Math.max(0.5, depthM - 1.1);
+        const yRatio = Math.max(0.03, Math.min(0.95, normZ * 0.65 + 0.25));
+        item.xRatio = Number(xRatio.toFixed(4));
+        item.yRatio = Number(yRatio.toFixed(4));
+        window.HdsStudioBridge.updateItemTransform(item.uid, { xRatio: item.xRatio, yRatio: item.yRatio });
+      };
+
+      renderer.domElement.addEventListener('pointerdown', function on3dPointerDown(ev) {
+        if (ev.button !== 0) return;
+        const hitNode = pickFurnitureRoot(ev);
+        if (!hitNode) {
+          if (selectedUid !== null) {
+            selectedUid = null;
+            runCollisionAndSelectionHelpers();
+            updateSelectedHud();
           }
+          return;
+        }
+        // Select and start direct floor drag — prevent OrbitControls from stealing this pointer gesture
+        ev.stopPropagation();
+        selectedUid = hitNode.userData.uid;
+        draggingNode = hitNode;
+        isDraggingItem = true;
+        dragMoved = false;
+        controls.enabled = false;
+        host3d.classList.add('is-dragging-item');
+        updatePointerNdc(ev);
+        raycaster.setFromCamera(pointer, camera);
+        if (raycaster.ray.intersectPlane(floorPlane, dragHitPoint)) {
+          dragOffset.set(hitNode.position.x - dragHitPoint.x, 0, hitNode.position.z - dragHitPoint.z);
         } else {
-          selectedUid = null;
+          dragOffset.set(0, 0, 0);
+        }
+        if (window.HdsStudioBridge && typeof window.HdsStudioBridge.selectByUid === 'function') {
+          window.HdsStudioBridge.selectByUid(selectedUid, { from3d: true });
         }
         runCollisionAndSelectionHelpers();
         updateSelectedHud();
+      }, true);
+
+      window.addEventListener('pointermove', function on3dPointerMove(ev) {
+        if (!is3dActive || !initialized) return;
+        if (!draggingNode) {
+          const hovered = pickFurnitureRoot(ev);
+          host3d.classList.toggle('is-hovering-item', Boolean(hovered));
+          return;
+        }
+        updatePointerNdc(ev);
+        raycaster.setFromCamera(pointer, camera);
+        if (!raycaster.ray.intersectPlane(floorPlane, dragHitPoint)) return;
+        const { widthM, depthM } = lastRoomDims;
+        const nextX = Math.max(-widthM / 2 + 0.12, Math.min(widthM / 2 - 0.12, dragHitPoint.x + dragOffset.x));
+        const nextZ = Math.max(-depthM / 2 + 0.12, Math.min(depthM / 2 - 0.12, dragHitPoint.z + dragOffset.z));
+        if (Math.hypot(nextX - draggingNode.position.x, nextZ - draggingNode.position.z) > 0.005) {
+          dragMoved = true;
+        }
+        draggingNode.position.x = nextX;
+        draggingNode.position.z = nextZ;
+        runCollisionAndSelectionHelpers();
       });
+
+      const finish3dDrag = function on3dPointerUp() {
+        if (!draggingNode) return;
+        const movedNode = draggingNode;
+        const didMove = dragMoved;
+        draggingNode = null;
+        isDraggingItem = false;
+        dragMoved = false;
+        controls.enabled = true;
+        host3d.classList.remove('is-dragging-item');
+        if (didMove) {
+          syncMeshPositionTo2D(movedNode);
+        }
+        runCollisionAndSelectionHelpers();
+        updateSelectedHud();
+      };
+      window.addEventListener('pointerup', finish3dDrag);
+      window.addEventListener('pointercancel', finish3dDrag);
 
       window.addEventListener('resize', handleResize);
       initialized = true;
@@ -1026,8 +1160,9 @@ if (root) {
     });
   }
 
-  window.addEventListener('hds:studio-change', function () {
-    if (initialized && is3dActive) {
+  window.addEventListener('hds:studio-change', function (ev) {
+    if (ev && ev.detail && ev.detail.source === '3d') return;
+    if (initialized && is3dActive && !isDraggingItem) {
       rebuildSceneFromBridge();
     }
   });

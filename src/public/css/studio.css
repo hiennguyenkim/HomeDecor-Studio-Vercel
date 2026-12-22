@@ -2665,6 +2665,14 @@ td .media-row { align-items: flex-start; }
   cursor: grabbing;
 }
 
+.studio-3d-host.is-hovering-item {
+  cursor: move;
+}
+
+.studio-3d-host.is-dragging-item {
+  cursor: grabbing;
+}
+
 .studio-3d-host canvas {
   display: block;
   width: 100%;

@@ -860,7 +860,7 @@
     syncStateOrderFromCanvas(fc);
   }
 
-  function redrawFabricCanvas() {
+  function redrawFabricCanvas(opts) {
     const fc = state.fabricCanvas;
     if (!fc) return;
     const activeUid = fc.getActiveObject && fc.getActiveObject() ? fc.getActiveObject().hdsUid : null;
@@ -892,7 +892,7 @@
         ' px/cm · Vật thể: ' +
         state.items.length;
     }
-    renderPlacedList();
+    renderPlacedList(opts);
   }
 
   function updateFitBadge() {
@@ -945,9 +945,9 @@
     }
   }
 
-  function emitStudioSnapshot() {
+  function emitStudioSnapshot(detail) {
     if (typeof window.dispatchEvent === 'function' && typeof window.CustomEvent === 'function') {
-      window.dispatchEvent(new window.CustomEvent('hds:studio-change'));
+      window.dispatchEvent(new window.CustomEvent('hds:studio-change', { detail: detail || null }));
     }
   }
 
@@ -983,21 +983,41 @@
 
   window.HdsStudioBridge = Object.freeze({
     getSnapshot: buildStudio3DSnapshot,
-    selectByUid(uid) {
+    selectByUid(uid, opts) {
       const fc = state.fabricCanvas;
       if (!fc || !uid) return;
       const target = fc.getObjects().find(function findObj(o) { return o && o.hdsUid === uid; });
       if (target && typeof fc.setActiveObject === 'function') {
         fc.setActiveObject(target);
         fc.renderAll();
-        renderPlacedList();
+        renderPlacedList({ skipEmit: Boolean(opts && opts.from3d) });
       }
+    },
+    updateItemTransform(uid, patch) {
+      const item = state.items.find(function findByUid(it) { return it && it.uid === uid; });
+      if (!item || !patch) return false;
+      if (Number.isFinite(patch.xRatio)) item.xRatio = clampRatio(patch.xRatio);
+      if (Number.isFinite(patch.yRatio)) item.yRatio = clampRatio(patch.yRatio);
+      if (Number.isFinite(patch.rotationDeg)) item.rotationDeg = normalizeRotationDeg(patch.rotationDeg);
+      redrawFabricCanvas({ skipEmit: true });
+      persistAutosave(true);
+      return true;
+    },
+    removeByUid(uid) {
+      const before = state.items.length;
+      state.items = state.items.filter(function keep(it) { return it && it.uid !== uid; });
+      if (state.items.length !== before) {
+        redrawFabricCanvas();
+        persistAutosave(false);
+        return true;
+      }
+      return false;
     },
   });
 
-  function renderPlacedList() {
+  function renderPlacedList(opts) {
     updateFitBadge();
-    emitStudioSnapshot();
+    if (!opts || !opts.skipEmit) emitStudioSnapshot();
     if (!placedList) return;
     placedList.textContent = '';
     const activeObj = state.fabricCanvas && state.fabricCanvas.getActiveObject();
