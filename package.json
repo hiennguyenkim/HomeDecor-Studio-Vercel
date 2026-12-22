@@ -10,6 +10,8 @@
   "scripts": {
     "build": "node scripts/prepare-vercel-static.js",
     "start": "node src/server.js",
+    "local": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1",
+    "local:gmail": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-local.ps1 -EnableGmailSync",
     "worker": "node src/worker.js",
     "worker:once": "node src/worker.js --once",
     "migrate:dry-run": "node database/migrate.js --dry-run",
