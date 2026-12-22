@@ -1851,11 +1851,17 @@ function createMysqlStoreRepository({
         return (rows || []).map(mapAuditLogRow);
       },
 
-      async listAuditLogsFiltered({ action = null, actorRole = null, entityType = null, entityId = null, limit = 100 } = {}) {
+      async listAuditLogsFiltered({ action = null, actions = null, actorRole = null, entityType = null, entityId = null, limit = 100 } = {}) {
         const safeLimit = Math.min(500, Math.max(1, Number.parseInt(String(limit), 10) || 100));
         const where = [];
         const params = [];
-        if (action) {
+        const actionList = Array.isArray(actions)
+          ? Array.from(new Set(actions.map((a) => String(a || '').trim()).filter(Boolean)))
+          : [];
+        if (actionList.length > 0) {
+          where.push(`action IN (${buildInPlaceholders(actionList.length)})`);
+          params.push(...actionList);
+        } else if (action) {
           where.push('action = ?');
           params.push(String(action));
         }

@@ -135,17 +135,22 @@ function createFulfillmentService({ repository, checkoutAndOrderService = null, 
     const shippers = new Map();
     const drivers = new Map();
     if (typeof repository.listAuditLogsFiltered === 'function') {
-      const [sGrants, sRevokes, dGrants, dRevokes] = await Promise.all([
-        repository.listAuditLogsFiltered({ action: ROLE_GRANTED_ACTION, entityType: 'USER', limit: 200 }),
-        repository.listAuditLogsFiltered({ action: ROLE_REVOKED_ACTION, entityType: 'USER', limit: 200 }),
-        repository.listAuditLogsFiltered({ action: DRIVER_GRANTED_ACTION, entityType: 'USER', limit: 200 }),
-        repository.listAuditLogsFiltered({ action: DRIVER_REVOKED_ACTION, entityType: 'USER', limit: 200 }),
-      ]);
+      const roleLogs = await repository.listAuditLogsFiltered({
+        actions: [ROLE_GRANTED_ACTION, ROLE_REVOKED_ACTION, DRIVER_GRANTED_ACTION, DRIVER_REVOKED_ACTION],
+        entityType: 'USER',
+        limit: 500,
+      });
+      const kindByAction = {
+        [ROLE_GRANTED_ACTION]: 'SHIPPER_GRANT',
+        [ROLE_REVOKED_ACTION]: 'SHIPPER_REVOKE',
+        [DRIVER_GRANTED_ACTION]: 'DRIVER_GRANT',
+        [DRIVER_REVOKED_ACTION]: 'DRIVER_REVOKE',
+      };
       const merged = [];
-      for (const lg of sGrants || []) merged.push({ kind: 'SHIPPER_GRANT', lg });
-      for (const lg of sRevokes || []) merged.push({ kind: 'SHIPPER_REVOKE', lg });
-      for (const lg of dGrants || []) merged.push({ kind: 'DRIVER_GRANT', lg });
-      for (const lg of dRevokes || []) merged.push({ kind: 'DRIVER_REVOKE', lg });
+      for (const lg of roleLogs || []) {
+        const kind = kindByAction[lg.action];
+        if (kind) merged.push({ kind, lg });
+      }
       merged.sort((a, b) => new Date(a.lg.createdAt || 0).getTime() - new Date(b.lg.createdAt || 0).getTime());
 
       for (const row of merged) {
@@ -474,15 +479,12 @@ function createFulfillmentService({ repository, checkoutAndOrderService = null, 
       COD_COLLECTED_DRIVER_ACTION,
       COD_SETTLED_ACTION,
     ];
-    const groups = await Promise.all(
-      actions.map((action) => repository.listAuditLogsFiltered({ action, entityType: 'ORDER', limit: 200 }))
-    );
-    const all = [];
-    for (let i = 0; i < actions.length; i += 1) {
-      for (const lg of groups[i] || []) {
-        all.push({ action: actions[i], lg });
-      }
-    }
+    const logs = await repository.listAuditLogsFiltered({
+      actions,
+      entityType: 'ORDER',
+      limit: 500,
+    });
+    const all = (logs || []).map((lg) => ({ action: lg.action, lg }));
     all.sort((a, b) => new Date(a.lg.createdAt || 0).getTime() - new Date(b.lg.createdAt || 0).getTime());
 
     for (const { action, lg } of all) {
@@ -627,16 +629,18 @@ function createFulfillmentService({ repository, checkoutAndOrderService = null, 
     return Boolean(s && s.carrierCode === 'SELF_TRUCK' && s.driverId === String(driverUserId));
   }
 
-  async function listShippersWithMetrics() {
-    const [{ shippers: roleMap }, shipMap, allOrders] = await Promise.all([
-      loadOperationalRoleMaps({ forceRefresh: true }),
-      loadShipmentEventsMap(),
-      repository.listAllOrders(),
-    ]);
+  async function listShippersWithMetrics(preloaded = null) {
+    const roleMap =
+      preloaded && preloaded.roleMap
+        ? preloaded.roleMap
+        : (await loadOperationalRoleMaps({ forceRefresh: true })).shippers;
+    const shipMap = preloaded && preloaded.shipMap ? preloaded.shipMap : await loadShipmentEventsMap();
+    const allOrders = preloaded && Array.isArray(preloaded.allOrders) ? preloaded.allOrders : await repository.listAllOrders();
+    const usersById = preloaded && preloaded.usersById ? preloaded.usersById : null;
     const orderById = new Map((allOrders || []).map((b) => [b.order.id, b.order]));
     const rows = [];
     for (const [uid, info] of roleMap.entries()) {
-      const user = await repository.findUserSafeById(uid);
+      const user = usersById && usersById.has(uid) ? usersById.get(uid) : await repository.findUserSafeById(uid);
       if (!user || user.role === 'ADMIN') continue;
       let readyCount = 0;
       let shippingCount = 0;
@@ -676,16 +680,18 @@ function createFulfillmentService({ repository, checkoutAndOrderService = null, 
     return rows;
   }
 
-  async function listDriversWithMetrics() {
-    const [{ drivers: roleMap }, shipMap, allOrders] = await Promise.all([
-      loadOperationalRoleMaps({ forceRefresh: true }),
-      loadShipmentEventsMap(),
-      repository.listAllOrders(),
-    ]);
+  async function listDriversWithMetrics(preloaded = null) {
+    const roleMap =
+      preloaded && preloaded.roleMap
+        ? preloaded.roleMap
+        : (await loadOperationalRoleMaps({ forceRefresh: true })).drivers;
+    const shipMap = preloaded && preloaded.shipMap ? preloaded.shipMap : await loadShipmentEventsMap();
+    const allOrders = preloaded && Array.isArray(preloaded.allOrders) ? preloaded.allOrders : await repository.listAllOrders();
+    const usersById = preloaded && preloaded.usersById ? preloaded.usersById : null;
     const orderById = new Map((allOrders || []).map((b) => [b.order.id, b.order]));
     const rows = [];
     for (const [uid, info] of roleMap.entries()) {
-      const user = await repository.findUserSafeById(uid);
+      const user = usersById && usersById.has(uid) ? usersById.get(uid) : await repository.findUserSafeById(uid);
       if (!user || user.role === 'ADMIN') continue;
       let readyCount = 0;
       let shippingCount = 0;

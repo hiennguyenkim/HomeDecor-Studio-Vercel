@@ -560,12 +560,10 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
     });
   }
 
-  async function listCategoriesWithCounts() {
-    const [categories, products, combos] = await Promise.all([
-      repository.listCategories(),
-      repository.listProducts({ includeDeleted: true }),
-      repository.listCombos(),
-    ]);
+  async function listCategoriesWithCounts(preloaded = null) {
+    const categories = await repository.listCategories();
+    const products = preloaded && Array.isArray(preloaded.products) ? preloaded.products : await repository.listProducts({ includeDeleted: true });
+    const combos = preloaded && Array.isArray(preloaded.combos) ? preloaded.combos : await repository.listCombos();
     const prodCountByCat = new Map();
     const activeProdCountByCat = new Map();
     for (const p of products) {
@@ -586,8 +584,8 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
     }));
   }
 
-  async function getDashboardOverview({ auditAction = '', auditRole = '', auditEntityType = '' } = {}) {
-    const auditLoader =
+  async function getDashboardOverview({ auditAction = '', auditRole = '', auditEntityType = '', roleMaps: preloadedRoleMaps = null } = {}) {
+    const auditLoader = () =>
       typeof repository.listAuditLogsFiltered === 'function'
         ? repository.listAuditLogsFiltered({
             action: auditAction || null,
@@ -612,21 +610,29 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
       }
     };
 
-    const [products, categories, combos, customersSafe, orderBundles, inventoryLogs, auditLogs, outboxEvents, webhookEvents, bankNotifState, assetReadiness, roleMaps] =
-      await Promise.all([
-        repository.listProducts({ includeDeleted: true }),
-        listCategoriesWithCounts(),
-        typeof repository.listCombos === 'function' ? repository.listCombos() : Promise.resolve([]),
-        typeof repository.listUsersSafe === 'function' ? repository.listUsersSafe({ limit: 200 }) : Promise.resolve([]),
-        repository.listAllOrders(),
-        repository.listInventoryLogs({ limit: 40 }),
-        auditLoader,
-        repository.listOutboxEvents(),
-        repository.listWebhookEvents(),
-        bankNotifLoader(),
-        catalogService.getAssetReadinessSummary(),
-        fetchEffectiveRoleMaps(),
-      ]);
+    // Wave execution keeps TiDB Cloud Serverless pool waiters far below the queue limit (2 repo conns)
+    const [products, combos] = await Promise.all([
+      repository.listProducts({ includeDeleted: true }),
+      typeof repository.listCombos === 'function' ? repository.listCombos() : Promise.resolve([]),
+    ]);
+    const [categories, customersSafe] = await Promise.all([
+      listCategoriesWithCounts({ products, combos }),
+      typeof repository.listUsersSafe === 'function' ? repository.listUsersSafe({ limit: 200 }) : Promise.resolve([]),
+    ]);
+    const [orderBundles, inventoryLogs] = await Promise.all([
+      repository.listAllOrders(),
+      repository.listInventoryLogs({ limit: 40 }),
+    ]);
+    const [auditLogs, outboxEvents] = await Promise.all([
+      auditLoader(),
+      repository.listOutboxEvents(),
+    ]);
+    const [webhookEvents, bankNotifState] = await Promise.all([
+      repository.listWebhookEvents(),
+      bankNotifLoader(),
+    ]);
+    const assetReadiness = await catalogService.getAssetReadinessSummary();
+    const roleMaps = preloadedRoleMaps || (await fetchEffectiveRoleMaps());
 
     let completedRevenueVnd = 0n;
     let totalOrdersAmountVnd = 0n;
@@ -676,6 +682,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
       },
       categories,
       combos: await decorateCombosWithTotals(combos, products),
+      usersSafe: customersSafe,
       products: products.map((p) => ({ ...p, priceFormatted: formatVndDisplay(p.priceVnd) })),
       lowStockProducts,
       orders: orderBundles.map((b) => ({

@@ -1098,16 +1098,41 @@ function createWebController({
           auditRole: typeof req.query.auditRole === 'string' ? req.query.auditRole.trim() : '',
           auditEntityType: typeof req.query.auditEntityType === 'string' ? req.query.auditEntityType.trim() : '',
         };
-        const [dashboard, cartCount, shippers, drivers, shipmentMap, allCustomersSafe] = await Promise.all([
-          adminService.getDashboardOverview(auditFilters),
-          loadCartCount(req),
-          fulfillmentService ? fulfillmentService.listShippersWithMetrics() : Promise.resolve([]),
-          fulfillmentService && typeof fulfillmentService.listDriversWithMetrics === 'function' ? fulfillmentService.listDriversWithMetrics() : Promise.resolve([]),
+        // Load shared operational maps once & avoid saturating TiDB Serverless's 2-connection pool waiter queue
+        const roleMaps =
+          fulfillmentService && typeof fulfillmentService.loadOperationalRoleMaps === 'function'
+            ? await fulfillmentService.loadOperationalRoleMaps({ forceRefresh: true })
+            : { shippers: new Map(), drivers: new Map() };
+        const [dashboard, shipmentMap] = await Promise.all([
+          adminService.getDashboardOverview({ ...auditFilters, roleMaps }),
           fulfillmentService ? fulfillmentService.loadShipmentEventsMap() : Promise.resolve(new Map()),
-          typeof repository.listUsersSafe === 'function' ? repository.listUsersSafe({ role: 'CUSTOMER', limit: 200 }) : Promise.resolve([]),
         ]);
+        const cartCount = await loadCartCount(req);
+        const allUsersSafe = Array.isArray(dashboard.usersSafe)
+          ? dashboard.usersSafe
+          : typeof repository.listUsersSafe === 'function'
+            ? await repository.listUsersSafe({ limit: 200 })
+            : [];
+        const usersById = new Map(allUsersSafe.map((u) => [String(u.id), u]));
+        const shippers = fulfillmentService
+          ? await fulfillmentService.listShippersWithMetrics({
+              roleMap: roleMaps.shippers,
+              shipMap: shipmentMap,
+              allOrders: dashboard.orders,
+              usersById,
+            })
+          : [];
+        const drivers =
+          fulfillmentService && typeof fulfillmentService.listDriversWithMetrics === 'function'
+            ? await fulfillmentService.listDriversWithMetrics({
+                roleMap: roleMaps.drivers,
+                shipMap: shipmentMap,
+                allOrders: dashboard.orders,
+                usersById,
+              })
+            : [];
         const assignedOpIds = new Set([...(shippers || []).map((s) => s.id), ...(drivers || []).map((d) => d.id)]);
-        const eligibleCustomersForShipper = (allCustomersSafe || []).filter((u) => !assignedOpIds.has(u.id));
+        const eligibleCustomersForShipper = allUsersSafe.filter((u) => u.role === 'CUSTOMER' && !assignedOpIds.has(u.id));
         const shipmentsByOrderId = {};
         if (shipmentMap && typeof shipmentMap.entries === 'function') {
           for (const [k, v] of shipmentMap.entries()) shipmentsByOrderId[k] = v;

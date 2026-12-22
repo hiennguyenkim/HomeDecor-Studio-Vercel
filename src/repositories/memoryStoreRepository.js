@@ -977,11 +977,19 @@ function createMemoryStoreRepository({ seedDefaultAccounts = true } = {}) {
       async listAuditLogs({ limit = 100 } = {}) {
         return targetState.auditLogs.slice(-limit).reverse().map(cloneDeep);
       },
-      async listAuditLogsFiltered({ action = null, actorRole = null, entityType = null, entityId = null, limit = 100 } = {}) {
+      async listAuditLogsFiltered({ action = null, actions = null, actorRole = null, entityType = null, entityId = null, limit = 100 } = {}) {
         const safeLimit = Math.min(500, Math.max(1, Number.parseInt(String(limit), 10) || 100));
+        const actionSet =
+          Array.isArray(actions) && actions.length > 0
+            ? new Set(actions.map((a) => String(a || '').trim()).filter(Boolean))
+            : null;
         return targetState.auditLogs
           .filter((lg) => {
-            if (action && lg.action !== action) return false;
+            if (actionSet && actionSet.size > 0) {
+              if (!actionSet.has(lg.action)) return false;
+            } else if (action && lg.action !== action) {
+              return false;
+            }
             if (actorRole && lg.actorRole !== actorRole) return false;
             if (entityType && lg.entityType !== entityType) return false;
             if (entityId && lg.entityId !== entityId) return false;
