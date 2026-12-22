@@ -68,6 +68,7 @@
   <% if (typeof loadStudioScript !== 'undefined' && loadStudioScript) { %>
     <script src="/vendor/fabric.min.js"></script>
     <script src="/js/studio.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
+    <script type="module" src="/js/studio3d.js<%= typeof assetVersion !== 'undefined' && assetVersion ? '?v=' + assetVersion : '' %>"></script>
   <% } %>
 </body>
 </html>

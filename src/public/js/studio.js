@@ -53,6 +53,8 @@
       heightCm: Number(btn.getAttribute('data-height-cm')) || 80,
       depthCm: Number(btn.getAttribute('data-depth-cm')) || null,
       imageUrl: btn.getAttribute('data-image-url') || '',
+      colorHex: btn.getAttribute('data-color-hex') || '',
+      material: btn.getAttribute('data-material') || '',
     });
   });
 
@@ -130,6 +132,8 @@
         productType: null,
         depthCm: null,
         imageUrl: '',
+        colorHex: '',
+        material: '',
         origWidthCm: (p && p.widthCm) || item.widthCm,
         origHeightCm: (p && p.heightCm) || item.heightCm,
         origDepthCm: null,
@@ -141,6 +145,8 @@
       productType: item.productType || (prod && prod.productType) || null,
       depthCm: item.depthCm || (prod && prod.depthCm) || null,
       imageUrl: item.imageUrl || (prod && prod.imageUrl) || '',
+      colorHex: item.colorHex || (prod && prod.colorHex) || '#C9BFA9',
+      material: item.material || (prod && prod.material) || '',
       origWidthCm: (prod && prod.widthCm) || item.widthCm,
       origHeightCm: (prod && prod.heightCm) || item.heightCm,
       origDepthCm: (prod && prod.depthCm) || item.depthCm || null,
@@ -939,8 +945,59 @@
     }
   }
 
+  function emitStudioSnapshot() {
+    if (typeof window.dispatchEvent === 'function' && typeof window.CustomEvent === 'function') {
+      window.dispatchEvent(new window.CustomEvent('hds:studio-change'));
+    }
+  }
+
+  function buildStudio3DSnapshot() {
+    const activeObj = state.fabricCanvas && state.fabricCanvas.getActiveObject ? state.fabricCanvas.getActiveObject() : null;
+    const activeUid = activeObj ? activeObj.hdsUid : null;
+    return {
+      roomPresetId: state.roomPresetId,
+      roomWidthCm: Math.max(180, Math.min(1200, Number(state.roomWidthCm) || 420)),
+      activeUid,
+      items: state.items.map(function mapFor3d(it) {
+        const meta = resolveItemMeta(it);
+        return {
+          uid: it.uid,
+          isPreset: Boolean(it.isPreset),
+          presetObjectCode: it.presetObjectCode || null,
+          productId: it.productId || null,
+          productType: meta.productType || (it.isPreset ? 'preset' : 'decor'),
+          label: meta.label,
+          widthCm: Math.max(2, Number(it.widthCm) || Number(meta.origWidthCm) || 80),
+          depthCm: Math.max(2, Number(it.depthCm) || Number(meta.depthCm) || Number(meta.origDepthCm) || 45),
+          heightCm: Math.max(1, Number(it.heightCm) || Number(meta.origHeightCm) || 80),
+          colorHex: meta.colorHex || '#C9BFA9',
+          material: meta.material || '',
+          imageUrl: meta.imageUrl || '',
+          xRatio: clampRatio(Number(it.xRatio) || 0.5),
+          yRatio: clampRatio(Number(it.yRatio) || 0.6),
+          rotationDeg: normalizeRotationDeg(it.rotationDeg || 0),
+        };
+      }),
+    };
+  }
+
+  window.HdsStudioBridge = Object.freeze({
+    getSnapshot: buildStudio3DSnapshot,
+    selectByUid(uid) {
+      const fc = state.fabricCanvas;
+      if (!fc || !uid) return;
+      const target = fc.getObjects().find(function findObj(o) { return o && o.hdsUid === uid; });
+      if (target && typeof fc.setActiveObject === 'function') {
+        fc.setActiveObject(target);
+        fc.renderAll();
+        renderPlacedList();
+      }
+    },
+  });
+
   function renderPlacedList() {
     updateFitBadge();
+    emitStudioSnapshot();
     if (!placedList) return;
     placedList.textContent = '';
     const activeObj = state.fabricCanvas && state.fabricCanvas.getActiveObject();

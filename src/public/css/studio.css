@@ -2586,6 +2586,146 @@ td .media-row { align-items: flex-start; }
   }
 }
 
+/* =========================================================
+ * Studio 2.5D <-> 3D WebGL (Three.js self-hosted) + GLB/AR
+ * ========================================================= */
+.studio-mode-switch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  margin-bottom: 0.75rem;
+  background: var(--stone);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.studio-mode-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.studio-mode-btn:hover {
+  background: rgba(28, 25, 23, 0.06);
+}
+
+.studio-mode-btn.is-active {
+  background: var(--ink);
+  color: #F8F6F2;
+}
+
+.studio-mode-hint {
+  margin-left: auto;
+  padding-right: 4px;
+}
+
+.studio-3d-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.studio-3d-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-3d-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.studio-3d-host {
+  position: relative;
+  width: 100%;
+  height: 500px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #ECE7DF;
+  cursor: grab;
+}
+
+.studio-3d-host:active {
+  cursor: grabbing;
+}
+
+.studio-3d-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.studio-3d-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0.7rem 0.9rem;
+  background: var(--stone);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.studio-3d-hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-3d-selected {
+  font-size: 0.88rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.studio-3d-selected-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  color: var(--ink);
+}
+
+.studio-3d-ar-note {
+  font-size: 0.82rem;
+  color: var(--ink-muted, #5C554C);
+  background: #FAF7F2;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 0.65rem 0.9rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .studio-mode-hint {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+  .studio-3d-host {
+    height: 380px;
+  }
+}
+
 .admin-coupon-actions,
 .admin-cat-actions {
   display: flex;

@@ -121,6 +121,34 @@ function createApp({
     return res.sendFile(fabricDistPath);
   });
 
+  // Self-hosted Three.js 0.188.0 ESM modules (strictly allowlisted, zero CDN, CSP script-src 'self')
+  const threeRoot = path.join(__dirname, '..', 'node_modules', 'three');
+  const threeVendorAllowlist = new Map([
+    ['three.core.js', { file: path.join(threeRoot, 'build', 'three.core.js'), rewrite: false }],
+    ['three.module.js', { file: path.join(threeRoot, 'build', 'three.module.js'), rewrite: false }],
+    ['OrbitControls.js', { file: path.join(threeRoot, 'examples', 'jsm', 'controls', 'OrbitControls.js'), rewrite: true }],
+    ['GLTFExporter.js', { file: path.join(threeRoot, 'examples', 'jsm', 'exporters', 'GLTFExporter.js'), rewrite: true }],
+  ]);
+  const threeRewrittenCache = new Map();
+  app.get('/vendor/three/:file', (req, res) => {
+    const entry = threeVendorAllowlist.get(String(req.params.file || ''));
+    if (!entry) {
+      return res.status(404).type('text/plain').send('Not Found');
+    }
+    res.locals.isStaticAsset = true;
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.set('Content-Type', 'application/javascript; charset=utf-8');
+    if (entry.rewrite) {
+      if (!threeRewrittenCache.has(req.params.file)) {
+        const fsMod = require('node:fs');
+        const code = fsMod.readFileSync(entry.file, 'utf8').replace(/from\s+['"]three['"]/g, "from './three.module.js'");
+        threeRewrittenCache.set(req.params.file, code);
+      }
+      return res.send(threeRewrittenCache.get(req.params.file));
+    }
+    return res.sendFile(entry.file);
+  });
+
   // Route-scoped JSON body parser: 8MB strictly for room image upload validation/storage (decoded image still capped at 5,000,000B),
   // 256KB default for all other routes. Preserves exact raw JSON body for PayOS HMAC-SHA256 webhook verification.
   const uploadJsonParser = express.json({ limit: config.server.uploadRequestBodyLimit });

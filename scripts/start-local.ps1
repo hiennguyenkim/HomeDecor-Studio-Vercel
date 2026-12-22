@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
   HomeDecor Studio — Short Local Demo Launcher
   Usage:

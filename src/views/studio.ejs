@@ -10,9 +10,9 @@
 >
   <div class="section-head">
     <div>
-      <small class="eyebrow">Preview Your Space · 2.5D</small>
+      <small class="eyebrow">Preview Your Space · 2.5D &amp; 3D WebGL (glTF / AR)</small>
       <h1>Phòng thử bố cục nội thất</h1>
-      <p class="lead">Kéo thả, xoay, thay đổi tỷ lệ đúng kích thước từng centimet, lưu lại thiết kế và chuyển sản phẩm thẳng sang giỏ hàng.</p>
+      <p class="lead">Sắp xếp 2.5D đúng kích thước từng centimet, chuyển sang <strong>3D tương tác 360°</strong> và xuất tệp <strong>.glb (AR / 3D Viewer)</strong> tỷ lệ thật 1:1.</p>
     </div>
     <span class="badge badge-amber">Ước lượng bố cục ±15% · AI Vision: TẮT</span>
   </div>
@@ -101,6 +101,8 @@
                 data-width-cm="<%= p.lengthCm %>"
                 data-height-cm="<%= p.heightCm %>"
                 data-depth-cm="<%= p.depthCm %>"
+                data-color-hex="<%= p.colorHex || '#C9BFA9' %>"
+                data-material="<%= p.material || '' %>"
                 data-image-url="<%= _stImg ? _stImg.imageUrl : '' %>"
                 aria-label="Thêm <%= p.name %> vào canvas"
               >+</button>
@@ -139,24 +141,71 @@
         </div>
       </div>
 
-      <div class="studio-controls-bar" role="toolbar" aria-label="Điều khiển vật thể đang chọn">
-        <button id="studio-rotate-left" type="button" class="btn btn-secondary btn-sm">Xoay -15°</button>
-        <button id="studio-rotate-right" type="button" class="btn btn-secondary btn-sm">Xoay +15°</button>
-        <button id="studio-scale-down" type="button" class="btn btn-secondary btn-sm">Thu nhỏ</button>
-        <button id="studio-scale-up" type="button" class="btn btn-secondary btn-sm">Phóng to</button>
-        <button id="studio-scale-reset" type="button" class="btn btn-secondary btn-sm">Cỡ gốc</button>
-        <button id="studio-layer-up" type="button" class="btn btn-secondary btn-sm">Lên lớp</button>
-        <button id="studio-layer-down" type="button" class="btn btn-secondary btn-sm">Xuống lớp</button>
-        <button id="studio-remove-selected" type="button" class="btn btn-danger btn-sm">Xóa món chọn</button>
-        <label class="studio-snap-toggle" for="studio-snap-grid">
-          <input id="studio-snap-grid" type="checkbox" checked> Bắt lưới 10cm
-        </label>
+      <div class="studio-mode-switch-bar" role="tablist" aria-label="Chế độ hiển thị Studio">
+        <button id="studio-mode-2d" type="button" class="studio-mode-btn is-active" role="tab" aria-selected="true" data-studio-mode="2d">Bố cục 2.5D</button>
+        <button id="studio-mode-3d" type="button" class="studio-mode-btn" role="tab" aria-selected="false" data-studio-mode="3d">Xem 3D &amp; AR (.glb)</button>
+        <span class="muted studio-mode-hint"><small>Đồng bộ trực tiếp kích thước <span class="mono">cm</span>, vật thể &amp; góc xoay.</small></span>
       </div>
 
-      <div id="studio-canvas-wrap" class="studio-canvas-wrap" tabindex="0" aria-label="Khung canvas Fabric.js 2.5D — nhấn phím mũi tên để di chuyển, R để xoay, [ hoặc ] để đổi lớp, Delete để xóa">
-        <canvas id="studio-canvas" class="studio-canvas" width="840" height="500" aria-label="Bàn vẽ bố trí nội thất 2.5D"></canvas>
+      <div id="studio-2d-panel">
+        <div class="studio-controls-bar" role="toolbar" aria-label="Điều khiển vật thể đang chọn">
+          <button id="studio-rotate-left" type="button" class="btn btn-secondary btn-sm">Xoay -15°</button>
+          <button id="studio-rotate-right" type="button" class="btn btn-secondary btn-sm">Xoay +15°</button>
+          <button id="studio-scale-down" type="button" class="btn btn-secondary btn-sm">Thu nhỏ</button>
+          <button id="studio-scale-up" type="button" class="btn btn-secondary btn-sm">Phóng to</button>
+          <button id="studio-scale-reset" type="button" class="btn btn-secondary btn-sm">Cỡ gốc</button>
+          <button id="studio-layer-up" type="button" class="btn btn-secondary btn-sm">Lên lớp</button>
+          <button id="studio-layer-down" type="button" class="btn btn-secondary btn-sm">Xuống lớp</button>
+          <button id="studio-remove-selected" type="button" class="btn btn-danger btn-sm">Xóa món chọn</button>
+          <label class="studio-snap-toggle" for="studio-snap-grid">
+            <input id="studio-snap-grid" type="checkbox" checked> Bắt lưới 10cm
+          </label>
+        </div>
+
+        <div id="studio-canvas-wrap" class="studio-canvas-wrap" tabindex="0" aria-label="Khung canvas Fabric.js 2.5D — nhấn phím mũi tên để di chuyển, R để xoay, [ hoặc ] để đổi lớp, Delete để xóa">
+          <canvas id="studio-canvas" class="studio-canvas" width="840" height="500" aria-label="Bàn vẽ bố trí nội thất 2.5D"></canvas>
+        </div>
+        <p class="muted">Phím tắt: Mũi tên di chuyển · <span class="mono">R</span> xoay · <span class="mono">[</span>/<span class="mono">]</span> đổi lớp · <span class="mono">+</span>/<span class="mono">-</span> phóng thu · <span class="mono">Delete</span> xóa.</p>
       </div>
-      <p class="muted">Phím tắt: Mũi tên di chuyển · <span class="mono">R</span> xoay · <span class="mono">[</span>/<span class="mono">]</span> đổi lớp · <span class="mono">+</span>/<span class="mono">-</span> phóng thu · <span class="mono">Delete</span> xóa.</p>
+
+      <div id="studio-3d-panel" class="studio-3d-panel hidden" aria-label="Khung xem phòng 3D WebGL">
+        <div class="studio-3d-toolbar">
+          <div class="studio-3d-group" role="group" aria-label="Góc camera 3D">
+            <button type="button" class="f-chip f-chip-xs is-active" data-3d-cam="iso">Góc 3/4</button>
+            <button type="button" class="f-chip f-chip-xs" data-3d-cam="top">Trên xuống</button>
+            <button type="button" class="f-chip f-chip-xs" data-3d-cam="eye">Tầm mắt</button>
+            <button type="button" class="f-chip f-chip-xs" data-3d-cam="front">Thẳng tường</button>
+          </div>
+          <div class="studio-3d-group" role="group" aria-label="Ánh sáng 3D">
+            <button type="button" class="f-chip f-chip-xs is-active" data-3d-light="day">Ban ngày</button>
+            <button type="button" class="f-chip f-chip-xs" data-3d-light="sunset">Hoàng hôn</button>
+            <button type="button" class="f-chip f-chip-xs" data-3d-light="night">Đèn tối</button>
+          </div>
+          <div class="studio-3d-group">
+            <button id="studio-3d-export-png" type="button" class="btn btn-secondary btn-xs">Tải ảnh 3D</button>
+            <button id="studio-3d-export-glb" type="button" class="btn btn-primary btn-xs">Xuất .glb (AR)</button>
+          </div>
+        </div>
+
+        <div id="studio-3d-host" class="studio-3d-host" aria-label="Bàn vẽ 3D Three.js xoay 360 độ">
+          <div id="studio-3d-fallback" class="alert alert-info hidden">Thiết bị hiện tại chưa hỗ trợ WebGL 3D. Bạn vẫn có thể sử dụng đầy đủ bàn vẽ 2.5D.</div>
+        </div>
+
+        <div class="studio-3d-hud">
+          <div class="studio-3d-hud-row">
+            <span id="studio-3d-room-meta" class="mono muted">Phòng: —</span>
+            <span id="studio-3d-fit-badge" class="badge badge-sage nowrap">3D: Sẵn sàng</span>
+          </div>
+          <div id="studio-3d-selected-card" class="studio-3d-selected muted">
+            Nhấn chuột vào một món đồ trong khung 3D để xem kích thước thật (cm), chất liệu hoặc xuất riêng mô hình <span class="mono">.glb</span>.
+          </div>
+        </div>
+
+        <div class="studio-3d-ar-note">
+          <strong>Xem AR &amp; glTF 2.0:</strong>
+          Tệp <span class="mono">.glb</span> được xuất trực tiếp trên trình duyệt theo tỷ lệ thật <strong>1:1 (mét)</strong> — mở được ngay trong Windows 3D Viewer, Blender, <code>&lt;model-viewer&gt;</code> hoặc Android Scene Viewer. Mô hình hiện là <em>3D tham số hóa theo kích thước &amp; màu SKU</em> (không phải scan photorealistic); độ chính xác AR thực tế phụ thuộc cảm biến camera/LiDAR của thiết bị.
+        </div>
+      </div>
 
       <div class="section">
         <h3>Lưu bản phối của bạn</h3>
