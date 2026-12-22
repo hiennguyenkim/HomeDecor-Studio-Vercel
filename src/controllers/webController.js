@@ -522,10 +522,13 @@ function createWebController({
               })
             : [];
         const orderTimeline = sanitizeTimelineForActor(rawTimeline, req.user);
-        const qrSvg =
-          bundle.order.paymentMethod === 'BANK_TRANSFER_QR' && bundle.payment && bundle.payment.qrCode
-            ? renderQrSvg(bundle.payment.qrCode)
-            : null;
+        const shouldShowQr =
+          bundle.order.status === 'PENDING' &&
+          bundle.order.paymentMethod === 'BANK_TRANSFER_QR' &&
+          bundle.payment &&
+          bundle.payment.status === 'PENDING' &&
+          Boolean(bundle.payment.qrCode);
+        const qrSvg = shouldShowQr ? renderQrSvg(bundle.payment.qrCode) : null;
         return res.status(200).render('order_detail', {
           title: `Đơn Hàng ${bundle.order.orderCode} — HomeDecor Studio`,
           seo: buildSeo(req, config, {

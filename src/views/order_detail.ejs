@@ -10,22 +10,23 @@
   };
   const METHOD_VI = {
     COD: 'Thanh toán khi nhận hàng (COD)',
-    PAYOS: 'PayOS QR (Mô phỏng)',
-    BANK_TRANSFER_QR: 'Chuyển khoản VietQR (Demo)',
+    PAYOS: 'PayOS QR (Sandbox)',
+    BANK_TRANSFER_QR: 'Chuyển khoản VietQR',
   };
   const MODE_VI = {
-    COD_LOCAL: 'Nội bộ (Demo)',
-    BANK_QR_AUTO: 'VietQR tự động (Demo)',
-    PAYOS_SIMULATED: 'PayOS mô phỏng',
-    SIMULATED: 'Mô phỏng',
+    COD_LOCAL: 'Thanh toán trực tiếp',
+    BANK_QR_AUTO: 'VietQR tự động',
+    PAYOS_SIMULATED: 'PayOS Sandbox',
+    SIMULATED: 'Sandbox',
   };
   const RECON_VI = {
     NONE: 'Chưa đối soát',
     BANK_WEBHOOK_HMAC: 'Webhook ngân hàng (HMAC)',
-    GMAIL_API_POLL: 'Gmail API',
+    GMAIL_API: 'Email ngân hàng (Gmail API)',
+    GMAIL_API_POLL: 'Email ngân hàng (Gmail API)',
     GMAIL_PUBSUB: 'Gmail Pub/Sub',
     ADMIN_MANUAL: 'Admin đối soát thủ công',
-    SIMULATION: 'Giả lập (Demo)',
+    SIMULATION: 'Giả lập',
   };
   const ROLE_VI = {
     CUSTOMER: 'Khách hàng',
@@ -123,7 +124,7 @@
             <span>Nội dung CK</span>
             <span class="copy-inline">
               <strong class="mono"><%= bundle.payment.paymentReference || '—' %></strong>
-              <% if (bundle.payment.paymentReference) { %>
+              <% if (st === 'PENDING' && bundle.payment.status === 'PENDING' && bundle.payment.paymentReference) { %>
                 <button type="button" class="btn btn-secondary btn-xs" data-copy-text="<%= bundle.payment.paymentReference %>" data-copy-label="nội dung chuyển khoản">Sao chép</button>
               <% } %>
             </span>
@@ -131,31 +132,48 @@
           <div><span>TK thụ hưởng</span><span class="mono nowrap"><%= bundle.payment.beneficiaryAccountMasked || '—' %></span></div>
           <div><span>Nguồn đối soát</span><span class="badge nowrap"><%= RECON_VI[bundle.payment.reconciliationSource || 'NONE'] || bundle.payment.reconciliationSource %></span></div>
         <% } %>
-        <% if (bundle.order.expiresAt) { %>
+        <% if (bundle.payment.paidAt && ['PAID', 'SHIPPING', 'COMPLETED', 'REFUNDED'].includes(st)) { %>
+          <div><span>Thanh toán lúc</span><span class="nowrap"><%= _fmtDate(bundle.payment.paidAt) %></span></div>
+        <% } else if (st === 'PENDING' && bundle.order.expiresAt) { %>
           <div><span>Hạn thanh toán</span><span class="nowrap"><%= _fmtDate(bundle.order.expiresAt) %></span></div>
         <% } %>
       </div>
 
       <% if (bundle.order.paymentMethod === 'BANK_TRANSFER_QR') { %>
-        <% const _isSimQr = typeof bankQrSimulationEnabled === 'undefined' || bankQrSimulationEnabled; %>
-        <div class="alert <%= _isSimQr ? 'alert-warning' : 'alert-info' %> qr-demo-box">
-          <strong><%= _isSimQr ? 'CHẾ ĐỘ DEMO — KHÔNG CHUYỂN TIỀN THẬT.' : 'QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN (KIỂM TRA ĐÚNG NỘI DUNG HDS... & SỐ TIỀN).' %></strong>
-          <% if (typeof qrSvg !== 'undefined' && qrSvg) { %>
-            <div class="qr-card-frame">
-              <%- qrSvg %>
-              <span class="muted qr-caption"><%= _isSimQr ? 'Mã VietQR mô phỏng · Không dùng để thanh toán thật' : 'Mã VietQR NAPAS · Tự động đối soát qua biến động số dư' %></span>
-            </div>
-          <% } %>
-          <% if (bundle.payment.qrCode) { %>
-            <div class="qr-payload-wrap">
-              <div class="qr-payload-label">
-                <span>Chuỗi VietQR (EMVCo)</span>
-                <button type="button" class="btn btn-secondary btn-xs" data-copy-text="<%= bundle.payment.qrCode %>" data-copy-label="chuỗi VietQR">Sao chép mã</button>
+        <% if (st === 'PENDING' && bundle.payment.status === 'PENDING') { %>
+          <% const _isSimQr = typeof bankQrSimulationEnabled === 'undefined' || bankQrSimulationEnabled; %>
+          <div class="alert <%= _isSimQr ? 'alert-warning' : 'alert-info' %> qr-demo-box">
+            <strong><%= _isSimQr ? 'CHẾ ĐỘ DEMO — KHÔNG CHUYỂN TIỀN THẬT.' : 'QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN (KIỂM TRA ĐÚNG NỘI DUNG HDS... & SỐ TIỀN).' %></strong>
+            <% if (typeof qrSvg !== 'undefined' && qrSvg) { %>
+              <div class="qr-card-frame">
+                <%- qrSvg %>
+                <span class="muted qr-caption"><%= _isSimQr ? 'Mã VietQR mô phỏng · Không dùng để thanh toán thật' : 'Mã VietQR NAPAS · Tự động đối soát qua biến động số dư' %></span>
               </div>
-              <code class="qr-payload-code mono"><%= bundle.payment.qrCode %></code>
-            </div>
-          <% } %>
-        </div>
+            <% } %>
+            <% if (bundle.payment.qrCode) { %>
+              <div class="qr-payload-wrap">
+                <div class="qr-payload-label">
+                  <span>Chuỗi VietQR (EMVCo)</span>
+                  <button type="button" class="btn btn-secondary btn-xs" data-copy-text="<%= bundle.payment.qrCode %>" data-copy-label="chuỗi VietQR">Sao chép mã</button>
+                </div>
+                <code class="qr-payload-code mono"><%= bundle.payment.qrCode %></code>
+              </div>
+            <% } %>
+          </div>
+        <% } else if (['PAID', 'SHIPPING', 'COMPLETED'].includes(st) || bundle.payment.status === 'PAID') { %>
+          <div class="alert alert-success">
+            <strong>Đã nhận thanh toán thành công qua chuyển khoản VietQR.</strong>
+            Đơn hàng đã được xác nhận — mã QR đã được ẩn để tránh chuyển khoản trùng lặp.
+          </div>
+        <% } else if (st === 'CANCELLED') { %>
+          <div class="alert alert-warning">
+            Đơn hàng đã hủy — mã QR thanh toán không còn hiệu lực.
+          </div>
+        <% } else if (st === 'REFUNDED') { %>
+          <div class="alert alert-info">
+            Đơn hàng đã được hoàn tiền — mã QR thanh toán không còn hiệu lực.
+          </div>
+        <% } %>
       <% } %>
       <% if (st === 'PENDING' && (bundle.order.paymentMethod === 'BANK_TRANSFER_QR' || bundle.order.paymentMethod === 'PAYOS')) { %>
         <div class="live-poll-banner no-print" data-order-auto-poll="<%= bundle.order.id %>" data-initial-status="<%= st %>">
