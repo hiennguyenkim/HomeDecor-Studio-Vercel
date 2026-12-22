@@ -462,11 +462,9 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
       }
 
       const nowIso = formatUtcPlus7Iso(new Date());
-      const autoTracking = order.trackingCode || generateAutoTrackingCode(order.orderCode);
       await tx.updateOrder(order.id, {
         status: ORDER_STATUSES.PAID,
         reconciliationStatus: 'RESOLVED',
-        trackingCode: autoTracking,
       });
       try {
         await tx.updatePaymentByOrderId(order.id, {
@@ -738,11 +736,9 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
           paymentMethod: PAYMENT_METHODS.PAYOS,
         });
 
-        const autoTracking = order.trackingCode || generateAutoTrackingCode(order.orderCode);
         await tx.updateOrder(order.id, {
           status: ORDER_STATUSES.PAID,
           reconciliationStatus: 'AUTO_MATCHED',
-          trackingCode: autoTracking,
         });
         await tx.updatePaymentByOrderId(order.id, {
           status: 'PAID',
@@ -1124,11 +1120,9 @@ function createPaymentGatewayService({ repository, config, logger, metrics, payo
         });
       }
 
-      const autoTracking = order.trackingCode || generateAutoTrackingCode(order.orderCode);
       await tx.updateOrder(order.id, {
         status: ORDER_STATUSES.PAID,
         reconciliationStatus: 'AUTO_MATCHED',
-        trackingCode: autoTracking,
       });
       await tx.updatePaymentByOrderId(order.id, {
         status: 'PAID',

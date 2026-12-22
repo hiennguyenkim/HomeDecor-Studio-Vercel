@@ -176,7 +176,22 @@ function createApp({
     next();
   });
 
-  const sessionMiddleware = createSessionMiddleware({ repository, config });
+  const sessionMiddleware = createSessionMiddleware({
+    repository,
+    config,
+    resolveEffectiveRole: async (user) => {
+      if (
+        user &&
+        user.role === 'CUSTOMER' &&
+        services.fulfillmentService &&
+        typeof services.fulfillmentService.isShipperUserId === 'function' &&
+        (await services.fulfillmentService.isShipperUserId(user.id))
+      ) {
+        return 'SHIPPER';
+      }
+      return user ? user.role : 'CUSTOMER';
+    },
+  });
   const STATELESS_UTILITY_PATHS = new Set(['/health/live', '/health/ready', '/robots.txt', '/sitemap.xml']);
   app.use((req, res, next) => {
     if ((req.method === 'GET' || req.method === 'HEAD') && STATELESS_UTILITY_PATHS.has(req.path)) {

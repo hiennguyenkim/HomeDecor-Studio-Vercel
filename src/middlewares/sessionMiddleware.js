@@ -26,7 +26,7 @@ function serializeCookie(name, value, { maxAgeSec, httpOnly = true, sameSite = '
   return parts.join('; ');
 }
 
-function createSessionMiddleware({ repository, config }) {
+function createSessionMiddleware({ repository, config, resolveEffectiveRole = null }) {
   const ttlMs = config.security.sessionTtlMs;
   const secure = Boolean(config.server.cookieSecure);
 
@@ -74,13 +74,21 @@ function createSessionMiddleware({ repository, config }) {
       if (session.userId) {
         const user = await repository.findUserById(session.userId);
         if (user) {
+          let effectiveRole = user.role;
+          if (user.role === 'CUSTOMER' && typeof resolveEffectiveRole === 'function') {
+            try {
+              effectiveRole = await resolveEffectiveRole(user);
+            } catch (_) {
+              effectiveRole = user.role;
+            }
+          }
           req.user = {
             id: user.id,
             lockSeq: user.lockSeq,
             email: user.email,
             fullName: user.fullName,
             phone: user.phone,
-            role: user.role,
+            role: effectiveRole,
           };
         } else {
           session.userId = null;

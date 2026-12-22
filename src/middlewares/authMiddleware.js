@@ -51,7 +51,35 @@ function requireAdmin(req, res, next) {
   return next();
 }
 
+function requireShipper(req, res, next) {
+  if (!req.user) {
+    if (expectsJson(req)) {
+      return next(
+        new AppError('Authentication required', {
+          statusCode: 401,
+          code: 'AUTH_REQUIRED',
+          publicMessage: 'Vui lòng đăng nhập bằng tài khoản Shipper.',
+        })
+      );
+    }
+    return res.redirect('/auth/login');
+  }
+
+  if (req.user.role !== 'SHIPPER') {
+    return next(
+      new AppError('Shipper role required', {
+        statusCode: 403,
+        code: 'FORBIDDEN_SHIPPER_ONLY',
+        publicMessage: 'Bạn không có quyền truy cập Cổng Shipper.',
+      })
+    );
+  }
+
+  return next();
+}
+
 module.exports = Object.freeze({
   requireAuth,
   requireAdmin,
+  requireShipper,
 });

@@ -17,6 +17,7 @@ const { createOutboxWorkerService } = require('./services/outboxWorkerService');
 const { createPreviewStudioService } = require('./services/previewStudioService');
 const { createReconciliationService } = require('./services/reconciliationService');
 const { createAdminService } = require('./services/adminService');
+const { createFulfillmentService } = require('./services/fulfillmentService');
 const { createCommerceExtrasService } = require('./services/commerceExtrasService');
 const { createEmailDeliveryAdapter } = require('./infra/emailDeliveryAdapter');
 const { createGoogleOAuthClient } = require('./infra/googleOAuthClient');
@@ -140,6 +141,11 @@ function createRuntime(options = {}) {
     checkoutAndOrderService,
     outboxWorkerService,
   });
+  const fulfillmentService = createFulfillmentService({
+    repository,
+    checkoutAndOrderService,
+    logger,
+  });
   const backgroundWorker = createBackgroundWorker({
     repository,
     outboxWorkerService,
@@ -161,6 +167,7 @@ function createRuntime(options = {}) {
     previewStudioService,
     reconciliationService,
     adminService,
+    fulfillmentService,
     commerceExtrasService,
     emailAdapter,
     googleOAuthClient,

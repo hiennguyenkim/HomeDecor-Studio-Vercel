@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { requireAuth, requireAdmin } = require('../middlewares/authMiddleware');
+const { requireAuth, requireAdmin, requireShipper } = require('../middlewares/authMiddleware');
 const { createRateLimitMiddleware } = require('../middlewares/rateLimitMiddleware');
 const { createUpstashRedisRateLimitStore } = require('../infra/distributedRateLimitStore');
 
@@ -123,6 +123,7 @@ function createRouter({ healthController, apiController, webController, config, 
   router.get('/admin', requireAdmin, webController.renderAdmin);
   router.get('/admin/customers', requireAdmin, webController.renderAdminCustomers);
   router.get('/admin/customers/:customerId', requireAdmin, webController.renderAdminCustomerDetail);
+  router.get('/shipper', requireShipper, webController.renderShipperPortal);
 
   // --- REST API v1 ---
   // Auth
@@ -249,6 +250,19 @@ function createRouter({ healthController, apiController, webController, config, 
   router.get('/api/v1/admin/reviews', requireAdmin, apiController.adminListReviews);
   router.delete('/api/v1/admin/reviews/:reviewId', requireAdmin, apiController.adminDeleteReview);
   router.get('/api/v1/admin/payments/live-readiness', requireAdmin, apiController.adminGetPayOsLiveReadiness);
+  router.get('/api/v1/admin/shippers', requireAdmin, apiController.adminListShippers);
+  router.post('/api/v1/admin/shippers', requireAdmin, apiController.adminCreateShipper);
+  router.post('/api/v1/admin/shippers/:userId/grant', requireAdmin, apiController.adminGrantShipper);
+  router.post('/api/v1/admin/shippers/:userId/revoke', requireAdmin, apiController.adminRevokeShipper);
+  router.post('/api/v1/admin/orders/:orderId/dispatch', requireAdmin, apiController.adminDispatchShipment);
+  router.post('/api/v1/admin/orders/:orderId/cod-settle', requireAdmin, apiController.adminSettleShipperCod);
+
+  // Shipper Portal (HDS Express — Platform Shipping Channel)
+  router.get('/api/v1/shipper/dashboard', requireShipper, apiController.shipperGetDashboard);
+  router.post('/api/v1/shipper/orders/:orderId/pickup', requireShipper, apiController.shipperPickUpOrder);
+  router.post('/api/v1/shipper/orders/:orderId/transit', requireShipper, apiController.shipperAddTransit);
+  router.post('/api/v1/shipper/orders/:orderId/complete', requireShipper, apiController.shipperCompleteOrder);
+  router.post('/api/v1/shipper/orders/:orderId/fail', requireShipper, apiController.shipperReportFailed);
 
   return router;
 }

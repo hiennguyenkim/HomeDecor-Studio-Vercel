@@ -159,16 +159,15 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
         return recordAndReturn(RECONCILIATION_OUTCOMES.PAYMENT_EXPIRED, { orderId: order.id });
       }
 
-      // Atomic settlement inside the same DB transaction (auto-issues persistent trackingCode if absent)
+      // Atomic settlement inside the same DB transaction (trackingCode is issued later when warehouse dispatches shipment)
       const reconciliationSource = event.source === 'GMAIL_API' ? 'GMAIL_API' : 'BANK_WEBHOOK';
-      const trackingCode = order.trackingCode || generateAutoTrackingCode(order.orderCode);
       await tx.applyBankTransferPayment({
         orderId: order.id,
         paymentId: payment.id,
         bankTransactionId: event.bankTransactionId,
         reconciliationSource,
         occurredAtIso: event.occurredAtIso,
-        trackingCode,
+        trackingCode: order.trackingCode || null,
       });
       await tx.appendAuditEvent({
         action: 'BANK_TRANSFER_QR_VERIFIED_PAID',
@@ -182,7 +181,6 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
           amountVnd: String(event.amountVnd),
           sourceEventId: event.sourceEventId,
           reconciliationSource,
-          trackingCode,
         },
       });
       await tx.enqueueOutboxEvent({
@@ -194,7 +192,6 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
           bankTransactionId: event.bankTransactionId,
           reconciliationSource,
           amountVnd: String(event.amountVnd),
-          trackingCode,
         },
       });
 
@@ -203,7 +200,6 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
           correlationId,
           orderId: order.id,
           reconciliationSource,
-          trackingCode,
         });
       }
 
@@ -212,7 +208,7 @@ function createUnifiedPaymentVerificationEngine({ store, expectedBankBin, expect
         newStatus: 'PAID',
         bankTransactionId: event.bankTransactionId,
         reconciliationSource,
-        trackingCode,
+        trackingCode: order.trackingCode || null,
       });
     });
   }

@@ -1,0 +1,194 @@
+<%- include('partials/header', { title, cartCount }) %>
+<%
+  const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
+  const _kpis = (portal && portal.kpis) || { readyCount: 0, shippingCount: 0, completedCount: 0, codHeldFormatted: '0 ₫', codSettledFormatted: '0 ₫' };
+  const _ready = (portal && portal.readyToPickup) || [];
+  const _transit = (portal && portal.inTransit) || [];
+  const _done = (portal && portal.completed) || [];
+%>
+
+<div class="section-head compact-head">
+  <div>
+    <small class="eyebrow">HDS Express — Kênh vận chuyển của sàn</small>
+    <h1>Cổng Shipper</h1>
+  </div>
+  <div class="header-actions">
+    <span class="badge badge-amber nowrap">COD đang giữ: <%= _kpis.codHeldFormatted %></span>
+    <span class="badge badge-sage nowrap">Đã nộp sàn: <%= _kpis.codSettledFormatted %></span>
+  </div>
+</div>
+
+<div class="admin-shell">
+  <aside class="admin-sidebar" role="tablist" aria-label="Điều hướng Shipper" data-tab-group="shipper" data-tab-initial="shipper-tab-ready">
+    <div class="admin-sidebar-label">Giao vận</div>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="true" data-tab-target="shipper-tab-ready">
+      <span>Chờ lấy hàng</span>
+      <span class="admin-nav-count"><%= _kpis.readyCount %></span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="shipper-tab-transit">
+      <span>Đang giao</span>
+      <span class="admin-nav-count"><%= _kpis.shippingCount %></span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="shipper-tab-history">
+      <span>Lịch sử &amp; COD</span>
+      <span class="admin-nav-count"><%= _kpis.completedCount %></span>
+    </button>
+    <div class="admin-sidebar-label">Tài khoản</div>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="shipper-tab-security">
+      <span>Bảo mật</span>
+    </button>
+  </aside>
+
+  <div class="admin-content">
+    <div class="admin-kpi-grid" aria-label="Tổng quan Shipper">
+      <div class="kpi-card"><div class="kpi-label">Chờ lấy tại kho</div><div class="kpi-value"><%= _kpis.readyCount %></div></div>
+      <div class="kpi-card"><div class="kpi-label">Đang giao</div><div class="kpi-value"><%= _kpis.shippingCount %></div></div>
+      <div class="kpi-card"><div class="kpi-label">Đã hoàn tất</div><div class="kpi-value"><%= _kpis.completedCount %></div></div>
+    </div>
+
+    <!-- TAB 1: CHỜ LẤY HÀNG -->
+    <section id="shipper-tab-ready" class="section" data-tab-panel="shipper">
+      <h2>Vận đơn chờ lấy tại kho</h2>
+      <% if (_ready.length === 0) { %>
+        <div class="alert alert-info">Hiện không có vận đơn nào chờ lấy hàng.</div>
+      <% } else { %>
+        <div class="grid-2">
+          <% _ready.forEach(function(it) { %>
+            <article class="card">
+              <div class="card-meta-row">
+                <span class="badge badge-dark mono nowrap"><%= it.trackingCode %></span>
+                <span class="badge <%= it.isCod ? 'badge-amber' : 'badge-sage' %> nowrap"><%= it.isCod ? 'Thu COD: ' + it.codToCollectFormatted : 'Đã thanh toán online' %></span>
+              </div>
+              <h3><a class="mono" href="/orders/<%= encodeURIComponent(it.orderId) %>"><%= it.orderCode %></a></h3>
+              <p><strong>Người nhận:</strong> <%= it.recipientName %> · <a class="mono" href="tel:<%= it.phone %>"><%= it.phone %></a></p>
+              <p class="muted"><%= it.address %></p>
+              <% if (it.dispatchNote) { %><p class="muted"><strong>Ghi chú kho:</strong> <%= it.dispatchNote %></p><% } %>
+              <p class="muted"><small>Điều phối lúc: <%= _fmtDate(it.dispatchedAt) %></small></p>
+              <div class="card-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-action="shipper-pickup" data-order-id="<%= it.orderId %>">Xác nhận đã lấy hàng</button>
+                <a class="btn btn-secondary btn-sm" href="/orders/<%= encodeURIComponent(it.orderId) %>">Xem chi tiết</a>
+              </div>
+            </article>
+          <% }) %>
+        </div>
+      <% } %>
+    </section>
+
+    <!-- TAB 2: ĐANG GIAO -->
+    <section id="shipper-tab-transit" class="section hidden" data-tab-panel="shipper">
+      <h2>Đơn đang trên tuyến giao</h2>
+      <% if (_transit.length === 0) { %>
+        <div class="alert alert-info">Bạn chưa có đơn nào đang giao.</div>
+      <% } else { %>
+        <div class="grid-2">
+          <% _transit.forEach(function(it) { %>
+            <article class="card">
+              <div class="card-meta-row">
+                <span class="badge badge-dark mono nowrap"><%= it.trackingCode %></span>
+                <span class="badge <%= it.isCod ? 'badge-amber' : 'badge-sage' %> nowrap"><%= it.isCod ? 'Cần thu COD: ' + it.codToCollectFormatted : '0 ₫ (Đã thanh toán)' %></span>
+              </div>
+              <h3><a class="mono" href="/orders/<%= encodeURIComponent(it.orderId) %>"><%= it.orderCode %></a></h3>
+              <p><strong><%= it.recipientName %></strong> · <a class="mono" href="tel:<%= it.phone %>"><%= it.phone %></a></p>
+              <p class="muted"><%= it.address %></p>
+              <% if (it.deliveryFailed) { %>
+                <div class="alert alert-danger"><strong>Đã báo giao thất bại:</strong> <%= it.failureReason %> (chờ kho xử lý hoàn hàng).</div>
+              <% } %>
+
+              <div class="card-actions">
+                <button type="button" class="btn btn-secondary btn-xs" data-action="shipper-transit" data-order-id="<%= it.orderId %>" data-stage="AT_HUB">Đang trung chuyển</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-action="shipper-transit" data-order-id="<%= it.orderId %>" data-stage="OUT_FOR_DELIVERY">Đang trên đường giao</button>
+              </div>
+
+              <form class="shipper-complete-form form-grid section" data-order-id="<%= it.orderId %>" data-is-cod="<%= it.isCod ? '1' : '0' %>">
+                <input type="text" name="recipientNote" class="input" placeholder="Ghi chú người nhận (vd: Giao tận tay anh/chị)" value="Giao tận tay người nhận">
+                <% if (it.isCod) { %>
+                  <label class="checkbox-row">
+                    <input type="checkbox" name="codCollected" value="1" required>
+                    <span>Đã thu đủ <strong><%= it.codToCollectFormatted %></strong> tiền mặt COD</span>
+                  </label>
+                <% } %>
+                <button type="submit" class="btn btn-primary btn-sm">Giao thành công</button>
+              </form>
+
+              <details class="filter-details section">
+                <summary>Báo giao thất bại / Khách hoàn hàng</summary>
+                <form class="shipper-fail-form form-grid" data-order-id="<%= it.orderId %>">
+                  <input type="text" name="reason" class="input" required minlength="5" maxlength="200" placeholder="Lý do (vd: Không nghe máy 3 lần, hẹn lại...)">
+                  <button type="submit" class="btn btn-danger btn-sm">Gửi báo cáo cho kho</button>
+                </form>
+              </details>
+            </article>
+          <% }) %>
+        </div>
+      <% } %>
+    </section>
+
+    <!-- TAB 3: LỊCH SỬ & ĐỐI SOÁT COD -->
+    <section id="shipper-tab-history" class="section hidden" data-tab-panel="shipper">
+      <h2>Lịch sử giao hàng &amp; Đối soát tiền COD</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Mã đơn / Vận đơn</th><th>Người nhận</th><th>Trạng thái</th><th>Tiền COD</th><th>Đối soát nộp quỹ</th></tr></thead>
+          <tbody>
+            <% if (_done.length === 0) { %>
+              <tr><td colspan="5" class="muted">Chưa có lịch sử giao hàng nào.</td></tr>
+            <% } else { %>
+              <% _done.forEach(function(it) { %>
+                <tr>
+                  <td><strong class="mono"><%= it.orderCode %></strong><div class="muted mono"><%= it.trackingCode %></div></td>
+                  <td><%= it.recipientName %><div class="muted"><%= _fmtDate(it.deliveredAt) %></div></td>
+                  <td><span class="badge <%= it.status === 'COMPLETED' ? 'badge-sage' : 'badge-danger' %>"><%= it.status %></span></td>
+                  <td class="price-nowrap"><%= it.isCod ? it.finalAmountFormatted : '0 ₫' %></td>
+                  <td>
+                    <% if (!it.isCod) { %>
+                      <span class="muted">Thanh toán online</span>
+                    <% } else if (it.codSettled) { %>
+                      <span class="badge badge-sage">Đã nộp sàn (<%= it.codSettlementRef %>)</span>
+                    <% } else if (it.codCollected) { %>
+                      <span class="badge badge-amber">Đang giữ — chờ nộp Admin</span>
+                    <% } else { %>
+                      <span class="muted">—</span>
+                    <% } %>
+                  </td>
+                </tr>
+              <% }) %>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: BẢO MẬT -->
+    <section id="shipper-tab-security" class="section hidden" data-tab-panel="shipper">
+      <div class="card">
+        <h2>Đổi mật khẩu tài khoản Shipper</h2>
+        <p class="muted">
+          Bắt buộc nhập lại mật khẩu mới lần 2<% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %> và xác thực mã OTP 6 số gửi về <strong><%= maskedEmail %></strong><% } %>.
+        </p>
+        <form id="account-password-form" class="form-grid" data-password-mode="change">
+          <div class="field"><label for="shp-cur-pass">Mật khẩu hiện tại</label><input id="shp-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password"></div>
+          <div class="field"><label for="shp-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label><input id="shp-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password"></div>
+          <div class="field">
+            <label for="shp-confirm-pass">Nhập lại mật khẩu mới</label>
+            <input id="shp-confirm-pass" class="input" type="password" name="confirmPassword" required minlength="8" maxlength="128" autocomplete="new-password">
+            <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
+          </div>
+          <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
+            <div class="field">
+              <label for="shp-otp-code">Mã OTP email (6 chữ số)</label>
+              <div class="otp-action-row">
+                <input id="shp-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
+                <button type="button" class="btn btn-secondary btn-sm nowrap" id="btn-send-pwd-otp" data-action="send-password-otp">Gửi mã OTP</button>
+              </div>
+              <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
+            </div>
+          <% } %>
+          <div class="field field-full"><button type="submit" class="btn btn-primary btn-sm">Cập nhật mật khẩu</button></div>
+        </form>
+        <div id="account-password-status" class="muted"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<%- include('partials/footer') %>

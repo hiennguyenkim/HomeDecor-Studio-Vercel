@@ -28,6 +28,7 @@ function createApiController({
   previewStudioService,
   reconciliationService,
   adminService,
+  fulfillmentService = null,
   commerceExtrasService = null,
   shippingCarrierAdapter = null,
   streetSuggestAdapter = null,
@@ -56,11 +57,20 @@ function createApiController({
     async login(req, res, next) {
       try {
         const user = await authService.authenticate(req.body, { correlationId: req.correlationId });
+        let effectiveUser = user;
+        if (
+          user &&
+          user.role === 'CUSTOMER' &&
+          fulfillmentService &&
+          (await fulfillmentService.isShipperUserId(user.id))
+        ) {
+          effectiveUser = { ...user, role: 'SHIPPER' };
+        }
         const guestSid = req.session.sessionId;
         await req.regenerateSession({ userId: user.id });
         const mergeResult = await cartService.mergeGuestCartOnLogin(guestSid, user.id);
         return res.status(200).json({
-          user,
+          user: effectiveUser,
           csrfToken: req.session.csrfToken,
           guestCartMerge: mergeResult,
         });
@@ -319,8 +329,14 @@ function createApiController({
 
     async getOrder(req, res, next) {
       try {
-        const bundle = await checkoutAndOrderService.getOrderForActor(req.params.id, req.user);
-        return res.status(200).json(bundle);
+        let actorForRead = req.user;
+        if (req.user.role === 'SHIPPER' && fulfillmentService) {
+          const allowed = await fulfillmentService.canShipperAccessOrder(req.user.id, req.params.id);
+          if (allowed) actorForRead = { ...req.user, role: 'ADMIN' };
+        }
+        const bundle = await checkoutAndOrderService.getOrderForActor(req.params.id, actorForRead);
+        const shipment = fulfillmentService ? await fulfillmentService.getShipmentForOrder(req.params.id) : null;
+        return res.status(200).json({ ...bundle, shipment });
       } catch (err) {
         return next(err);
       }
@@ -1366,6 +1382,134 @@ function createApiController({
           });
         }
         return res.status(200).json({ ok: true, ...syncResult });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminListShippers(_req, res, next) {
+      try {
+        const shippers = fulfillmentService ? await fulfillmentService.listShippersWithMetrics() : [];
+        return res.status(200).json({ shippers, carriers: fulfillmentService ? fulfillmentService.PLATFORM_CARRIERS : [] });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminCreateShipper(req, res, next) {
+      try {
+        const shipper = await fulfillmentService.createShipperAccount(req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(201).json({ shipper });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminGrantShipper(req, res, next) {
+      try {
+        const shipper = await fulfillmentService.grantShipperRole(req.params.userId, {
+          vehicleNote: req.body && req.body.vehicleNote,
+          zone: req.body && req.body.zone,
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ shipper });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminRevokeShipper(req, res, next) {
+      try {
+        const result = await fulfillmentService.revokeShipperRole(req.params.userId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminDispatchShipment(req, res, next) {
+      try {
+        const shipment = await fulfillmentService.dispatchOrderShipment(req.params.orderId, req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ shipment });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminSettleShipperCod(req, res, next) {
+      try {
+        const settlement = await fulfillmentService.settleShipperCod(req.params.orderId, req.body || {}, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(settlement);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async shipperGetDashboard(req, res, next) {
+      try {
+        const data = await fulfillmentService.listShipperPortalData(req.user.id);
+        return res.status(200).json(data);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async shipperPickUpOrder(req, res, next) {
+      try {
+        const result = await fulfillmentService.pickUpShipment(req.params.orderId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async shipperAddTransit(req, res, next) {
+      try {
+        const result = await fulfillmentService.addTransitCheckpoint(req.params.orderId, req.body || {}, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async shipperCompleteOrder(req, res, next) {
+      try {
+        const result = await fulfillmentService.completeDelivery(req.params.orderId, req.body || {}, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async shipperReportFailed(req, res, next) {
+      try {
+        const result = await fulfillmentService.reportDeliveryFailed(req.params.orderId, req.body || {}, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
       } catch (err) {
         return next(err);
       }

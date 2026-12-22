@@ -126,6 +126,7 @@ function createWebController({
   checkoutAndOrderService,
   previewStudioService,
   adminService,
+  fulfillmentService = null,
   commerceExtrasService = null,
   authService,
   googleOAuthClient = null,
@@ -337,9 +338,8 @@ function createWebController({
 
     async renderCart(req, res, next) {
       try {
-        if (req.user && req.user.role === 'ADMIN') {
-          return res.redirect(303, '/admin');
-        }
+        if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
+        if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
         const cart = await cartService.buildCartSummary(req.user.id);
         return res.status(200).render('cart', {
           title: 'Giỏ Hàng — HomeDecor Studio',
@@ -360,9 +360,8 @@ function createWebController({
 
     async renderCheckout(req, res, next) {
       try {
-        if (req.user && req.user.role === 'ADMIN') {
-          return res.redirect(303, '/admin');
-        }
+        if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
+        if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
         const [cart, savedAddress, userOrders] = await Promise.all([
           cartService.buildCartSummary(req.user.id),
           authService && typeof authService.getDefaultAddress === 'function'
@@ -484,9 +483,8 @@ function createWebController({
 
     async renderOrders(req, res, next) {
       try {
-        if (req.user && req.user.role === 'ADMIN') {
-          return res.redirect(303, '/admin');
-        }
+        if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
+        if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
         const [orders, cartCount] = await Promise.all([
           checkoutAndOrderService.listUserOrders(req.user.id),
           loadCartCount(req),
@@ -509,9 +507,15 @@ function createWebController({
 
     async renderOrderDetail(req, res, next) {
       try {
-        const [bundle, cartCount] = await Promise.all([
-          checkoutAndOrderService.getOrderForActor(req.params.id, req.user),
+        let actorForRead = req.user;
+        if (req.user.role === 'SHIPPER' && fulfillmentService) {
+          const allowed = await fulfillmentService.canShipperAccessOrder(req.user.id, req.params.id);
+          if (allowed) actorForRead = { ...req.user, role: 'ADMIN' };
+        }
+        const [bundle, cartCount, shipment] = await Promise.all([
+          checkoutAndOrderService.getOrderForActor(req.params.id, actorForRead),
           loadCartCount(req),
+          fulfillmentService ? fulfillmentService.getShipmentForOrder(req.params.id) : Promise.resolve(null),
         ]);
         const rawTimeline =
           repository && typeof repository.listAuditLogsFiltered === 'function'
@@ -537,6 +541,7 @@ function createWebController({
             canonicalPath: `/orders/${encodeURIComponent(bundle.order.id)}`,
           }),
           bundle,
+          shipment,
           orderTimeline,
           qrSvg,
           bankQrSimulationEnabled: Boolean(config.features && config.features.bankQrSimulationEnabled),
@@ -550,9 +555,8 @@ function createWebController({
 
     async renderAccount(req, res, next) {
       try {
-        if (req.user && req.user.role === 'ADMIN') {
-          return res.redirect(303, '/admin');
-        }
+        if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
+        if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
         const [userRecord, cartCount, needsInitialPassword, defaultAddress] = await Promise.all([
           repository.findUserById(req.user.id),
           loadCartCount(req),
@@ -709,7 +713,11 @@ function createWebController({
         if (nextUrl) {
           return res.redirect(303, nextUrl);
         }
-        return res.redirect(303, user.role === 'ADMIN' ? '/admin' : '/');
+        let targetRole = user.role;
+        if (user.role === 'CUSTOMER' && fulfillmentService && (await fulfillmentService.isShipperUserId(user.id))) {
+          targetRole = 'SHIPPER';
+        }
+        return res.redirect(303, targetRole === 'ADMIN' ? '/admin' : targetRole === 'SHIPPER' ? '/shipper' : '/');
       } catch (err) {
         return res.status(err.statusCode || 401).render('login', {
           title: 'Đăng Nhập — HomeDecor Studio',
@@ -1046,10 +1054,19 @@ function createWebController({
           auditRole: typeof req.query.auditRole === 'string' ? req.query.auditRole.trim() : '',
           auditEntityType: typeof req.query.auditEntityType === 'string' ? req.query.auditEntityType.trim() : '',
         };
-        const [dashboard, cartCount] = await Promise.all([
+        const [dashboard, cartCount, shippers, shipmentMap, allCustomersSafe] = await Promise.all([
           adminService.getDashboardOverview(auditFilters),
           loadCartCount(req),
+          fulfillmentService ? fulfillmentService.listShippersWithMetrics() : Promise.resolve([]),
+          fulfillmentService ? fulfillmentService.loadShipmentEventsMap() : Promise.resolve(new Map()),
+          typeof repository.listUsersSafe === 'function' ? repository.listUsersSafe({ role: 'CUSTOMER', limit: 200 }) : Promise.resolve([]),
         ]);
+        const activeShipperIds = new Set((shippers || []).map((s) => s.id));
+        const eligibleCustomersForShipper = (allCustomersSafe || []).filter((u) => !activeShipperIds.has(u.id));
+        const shipmentsByOrderId = {};
+        if (shipmentMap && typeof shipmentMap.entries === 'function') {
+          for (const [k, v] of shipmentMap.entries()) shipmentsByOrderId[k] = v;
+        }
         return res.status(200).render('admin', {
           title: 'Quản Trị Vận Hành — HomeDecor Studio',
           seo: buildSeo(req, config, {
@@ -1058,6 +1075,10 @@ function createWebController({
             canonicalPath: '/admin',
           }),
           dashboard,
+          shippers,
+          eligibleCustomersForShipper,
+          shipmentsByOrderId,
+          carriers: fulfillmentService ? fulfillmentService.PLATFORM_CARRIERS : [],
           coupons: commerceExtrasService ? await commerceExtrasService.listAllCouponsAdmin() : [],
           reviews: commerceExtrasService && typeof commerceExtrasService.listAllReviewsAdmin === 'function' ? await commerceExtrasService.listAllReviewsAdmin() : [],
           auditFilters,
@@ -1084,6 +1105,30 @@ function createWebController({
               config.payments.gmailOauthClientSecret &&
               config.payments.gmailOauthRefreshToken
           ),
+        });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async renderShipperPortal(req, res, next) {
+      try {
+        const [portal, cartCount] = await Promise.all([
+          fulfillmentService.listShipperPortalData(req.user.id),
+          loadCartCount(req),
+        ]);
+        return res.status(200).render('shipper', {
+          title: 'Cổng Vận Chuyển HDS Express — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Cổng quản lý lấy hàng, giao vận và đối soát COD dành cho Shipper.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/shipper',
+          }),
+          portal,
+          passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
+          maskedEmail: authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : '',
+          formatViDateTime,
+          cartCount,
         });
       } catch (err) {
         return next(err);

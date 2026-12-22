@@ -61,6 +61,15 @@
     ADMIN_COMBO_UPDATED: 'Sửa combo',
     ADMIN_COMBO_DELETED: 'Xóa combo',
     ADMIN_REVIEW_DELETED: 'Xóa đánh giá',
+    USER_SHIPPER_ROLE_GRANTED: 'Cấp quyền Shipper',
+    USER_SHIPPER_ROLE_REVOKED: 'Thu hồi quyền Shipper',
+    ORDER_SHIPMENT_DISPATCHED: 'Tạo vận đơn & Điều phối',
+    SHIPPER_PICKED_UP: 'Shipper đã lấy hàng',
+    SHIPPER_TRANSIT_UPDATE: 'Cập nhật chặng giao',
+    SHIPPER_DELIVERY_COMPLETED: 'Shipper giao thành công',
+    SHIPPER_DELIVERY_FAILED: 'Shipper báo giao thất bại',
+    COD_COLLECTED_BY_SHIPPER: 'Shipper thu hộ COD',
+    ADMIN_COD_SETTLED: 'Đối soát nộp quỹ COD',
     ADMIN_MANUAL_PAYMENT_RECONCILE: 'Đối soát thủ công',
     ADMIN_GMAIL_SYNC_TRIGGERED: 'Đồng bộ Gmail',
     ADMIN_RECON_CSV_EXPORTED: 'Xuất CSV tài chính',
@@ -82,10 +91,10 @@
 
   function auditCategory(action) {
     const a = String(action || '');
-    if (/COUPON|RECON|GMAIL|PAYMENT|REFUND|CSV|PAYOS/.test(a)) return 'finance';
-    if (/ORDER/.test(a)) return 'order';
+    if (/COUPON|RECON|GMAIL|PAYMENT|REFUND|CSV|PAYOS|COD/.test(a)) return 'finance';
+    if (/ORDER|SHIPMENT|SHIPPER_PICKED|SHIPPER_TRANSIT|SHIPPER_DELIVERY/.test(a)) return 'order';
     if (/PRODUCT|CATEGORY|COMBO|INVENTORY/.test(a)) return 'catalog';
-    if (/PASSWORD|OTP|LOGIN|USER|CONSENT/.test(a)) return 'security';
+    if (/PASSWORD|OTP|LOGIN|USER|CONSENT|ROLE/.test(a)) return 'security';
     return 'system';
   }
 
@@ -111,6 +120,9 @@
     if (meta.discountVnd !== undefined && meta.itemCount !== undefined) parts.push('Giảm ' + meta.discountVnd + ' ₫ · ' + meta.itemCount + ' SP');
     if (meta.source === 'upload' && meta.byteLength) parts.push('Tải ảnh ' + meta.mime + ' (' + Math.round(meta.byteLength / 1024) + ' KB)');
     if (meta.source === 'path' && meta.imagePath) parts.push('Ảnh: ' + meta.imagePath);
+    if (meta.carrierLabel && meta.trackingCode) parts.push(meta.carrierLabel + ' · ' + meta.trackingCode + (meta.shipperName ? ' · Shipper: ' + meta.shipperName : ''));
+    if (meta.amountVnd && meta.evidenceRef) parts.push('Nộp COD: ' + meta.amountVnd + ' ₫ · Ref: ' + meta.evidenceRef);
+    if (meta.reason) parts.push('Lý do: ' + meta.reason);
     if (meta.authorName && meta.rating) parts.push(meta.authorName + ' · ' + meta.rating + '★');
     if (meta.otpVerified === true) parts.push('Đã xác thực OTP');
     if (meta.attempt !== undefined) parts.push('Lần sai thứ ' + meta.attempt);
@@ -141,6 +153,10 @@
     <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-orders">
       <span>Đơn hàng</span>
       <span class="admin-nav-count"><%= dashboard.kpis.totalOrders || 0 %></span>
+    </button>
+    <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-shipping">
+      <span>Vận chuyển &amp; Shipper</span>
+      <span class="admin-nav-count"><%= (typeof shippers !== 'undefined' && shippers ? shippers.length : 0) %></span>
     </button>
     <button type="button" class="admin-nav-btn" role="tab" aria-selected="false" data-tab-target="admin-tab-products">
       <span>Sản phẩm &amp; Kho</span>
@@ -372,7 +388,16 @@
                     <div class="muted"><%= PM_VI[ordPm] || ordPm %> (<%= b.payment ? (STATUS_VI[b.payment.status] || b.payment.status) : 'N/A' %>)</div>
                   </td>
                   <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
-                  <td class="mono nowrap"><%= b.order.trackingCode || '—' %></td>
+                  <td class="mono nowrap">
+                    <%= b.order.trackingCode || '—' %>
+                    <% const _rowShip = (typeof shipmentsByOrderId !== 'undefined' && shipmentsByOrderId) ? shipmentsByOrderId[b.order.id] : null; %>
+                    <% if (_rowShip && _rowShip.carrierLabel) { %>
+                      <div class="muted"><%= _rowShip.carrierCode === 'HDS_EXPRESS' ? 'HDS Express' : _rowShip.carrierCode %><%= _rowShip.shipperName ? ' · ' + _rowShip.shipperName : '' %></div>
+                    <% } %>
+                    <% if (_rowShip && _rowShip.deliveryFailed) { %>
+                      <div><span class="badge badge-danger nowrap">Giao thất bại</span></div>
+                    <% } %>
+                  </td>
                   <td>
                     <% if (allowedNext.length === 0) { %>
                       <span class="muted">Đã kết thúc</span>
@@ -384,7 +409,7 @@
                           <% }) %>
                         </select>
                         <div class="coupon-apply-row <%= firstNext === 'SHIPPING' ? '' : 'hidden' %>" data-field-tracking="1">
-                          <input type="text" name="trackingCode" class="input mono" placeholder="Để trống tự tạo HDS-VN-..." value="<%= b.order.trackingCode || '' %>">
+                          <input type="text" name="trackingCode" class="input mono" placeholder="Tự tạo nếu trống" value="<%= b.order.trackingCode || '' %>">
                           <button type="button" class="btn btn-secondary btn-xs nowrap" data-action="admin-gen-tracking">Tự tạo mã</button>
                         </div>
                         <label class="checkbox-row <%= firstNext === 'REFUNDED' ? '' : 'hidden' %>" data-field-phys-return="1">
@@ -408,6 +433,187 @@
           </table>
         </div>
       <% } %>
+    </section>
+
+    <!-- TAB: VẬN CHUYỂN CỦA SÀN & SHIPPER -->
+    <section id="admin-tab-shipping" class="hidden" data-tab-panel="admin">
+      <%
+        const _shippers = (typeof shippers !== 'undefined' && Array.isArray(shippers)) ? shippers : [];
+        const _carriers = (typeof carriers !== 'undefined' && Array.isArray(carriers)) ? carriers : [];
+        const _shipMap = (typeof shipmentsByOrderId !== 'undefined' && shipmentsByOrderId) ? shipmentsByOrderId : {};
+        const _eligibleCustomers = (typeof eligibleCustomersForShipper !== 'undefined' && Array.isArray(eligibleCustomersForShipper)) ? eligibleCustomersForShipper : [];
+        const _dispatchableOrders = (dashboard.orders || []).filter(function (b) {
+          return b.order.status === 'PAID' || (b.order.status === 'PENDING' && b.order.paymentMethod === 'COD');
+        });
+        const _codPendingOrders = (dashboard.orders || []).filter(function (b) {
+          const sh = _shipMap[b.order.id];
+          return sh && sh.codCollected && !sh.codSettled;
+        });
+        const _failedOrders = (dashboard.orders || []).filter(function (b) {
+          const sh = _shipMap[b.order.id];
+          return sh && sh.deliveryFailed && b.order.status === 'SHIPPING';
+        });
+      %>
+      <div class="section-head compact-head">
+        <div>
+          <h2>Kênh vận chuyển HDS Express &amp; Đội ngũ Shipper</h2>
+          <p class="muted">Quy trình chuẩn: Thanh toán → Kho tạo vận đơn &amp; phân công Shipper → Shipper lấy hàng (SHIPPING) → Giao &amp; thu COD (COMPLETED) → Nộp quỹ COD.</p>
+        </div>
+        <span class="badge badge-sage"><%= _shippers.length %> Shipper hoạt động</span>
+      </div>
+
+      <% if (_failedOrders.length > 0) { %>
+        <div class="alert alert-warning">
+          <strong>Cảnh báo hoàn hàng (<%= _failedOrders.length %> đơn):</strong>
+          Shipper đã báo giao thất bại cho:
+          <% _failedOrders.forEach(function (fb) { %>
+            <span class="mono"><strong><%= fb.order.orderCode %></strong></span> (<%= _shipMap[fb.order.id].failureReason %>)
+          <% }) %>
+          — chỉ duyệt hoàn tiền sau khi kho kiểm tra đã nhận lại hàng vật lý!
+        </div>
+      <% } %>
+
+      <div class="card">
+        <h3>Tạo vận đơn &amp; Điều phối đơn hàng</h3>
+        <form id="admin-dispatch-form" class="form-grid">
+          <div class="field">
+            <label for="dsp-order">Đơn đủ điều kiện giao</label>
+            <select id="dsp-order" name="orderId" class="select" required>
+              <% if (_dispatchableOrders.length === 0) { %>
+                <option value="">Không có đơn chờ điều phối</option>
+              <% } else { %>
+                <% _dispatchableOrders.forEach(function (b) { %>
+                  <option value="<%= b.order.id %>"><%= b.order.orderCode %> · <%= b.order.paymentMethod %> (<%= b.order.status %>) · <%= b.order.finalAmountFormatted %></option>
+                <% }) %>
+              <% } %>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dsp-carrier">Kênh vận chuyển</label>
+            <select id="dsp-carrier" name="carrierCode" class="select" required>
+              <% _carriers.forEach(function (c) { %>
+                <option value="<%= c.code %>"><%= c.label %></option>
+              <% }) %>
+            </select>
+          </div>
+          <div class="field" id="dsp-shipper-wrap">
+            <label for="dsp-shipper">Shipper phụ trách (HDS Express)</label>
+            <select id="dsp-shipper" name="shipperId" class="select">
+              <% if (_shippers.length === 0) { %>
+                <option value="">Chưa có Shipper — tạo bên dưới trước</option>
+              <% } else { %>
+                <% _shippers.forEach(function (sp) { %>
+                  <option value="<%= sp.id %>"><%= sp.fullName %> (<%= sp.zone %>)</option>
+                <% }) %>
+              <% } %>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dsp-tracking">Mã vận đơn (trống tự tạo)</label>
+            <input id="dsp-tracking" name="trackingCode" type="text" class="input mono" maxlength="64" placeholder="Tự sinh HDS-EXP-... nếu trống">
+          </div>
+          <div class="field">
+            <label for="dsp-note">Ghi chú cho kho / Shipper</label>
+            <input id="dsp-note" name="note" type="text" class="input" maxlength="200" placeholder="VD: Hàng dễ vỡ, gọi trước 30 phút">
+          </div>
+          <div class="field">
+            <label class="checkbox-row hidden" id="dsp-handover-wrap">
+              <input type="checkbox" id="dsp-handover" name="markHandedOver" value="1">
+              <span>Đã bàn giao cho hãng 3PL (chuyển ngay sang Đang giao)</span>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm" <%= _dispatchableOrders.length === 0 ? 'disabled' : '' %>>Tạo vận đơn &amp; Điều phối</button>
+          </div>
+        </form>
+      </div>
+
+      <section class="section">
+        <h3>Đối soát tiền thu hộ COD chờ Shipper nộp (<%= _codPendingOrders.length %>)</h3>
+        <div class="table-wrap admin-mini-table">
+          <table>
+            <thead><tr><th>Mã đơn</th><th>Shipper</th><th>Tiền COD đã thu</th><th>Xác nhận nộp quỹ</th></tr></thead>
+            <tbody>
+              <% if (_codPendingOrders.length === 0) { %>
+                <tr><td colspan="4" class="muted">Không có khoản COD nào chờ nộp quỹ.</td></tr>
+              <% } else { %>
+                <% _codPendingOrders.forEach(function (cb) { const cs = _shipMap[cb.order.id]; %>
+                  <tr>
+                    <td class="mono"><strong><%= cb.order.orderCode %></strong></td>
+                    <td><%= cs.shipperName || cs.shipperId %></td>
+                    <td class="price-nowrap"><strong><%= cb.order.finalAmountFormatted %></strong></td>
+                    <td>
+                      <button type="button" class="btn btn-primary btn-xs nowrap" data-action="admin-settle-cod" data-order-id="<%= cb.order.id %>" data-order-code="<%= cb.order.orderCode %>">Xác nhận đã thu COD</button>
+                    </td>
+                  </tr>
+                <% }) %>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section">
+        <h3>Quản lý tài khoản Shipper</h3>
+        <details class="filter-details">
+          <summary>Tạo tài khoản Shipper mới (hoặc cấp quyền từ khách có sẵn)</summary>
+          <div class="grid-2 section">
+            <form id="admin-create-shipper-form" class="form-grid">
+              <div class="field field-full"><strong>Tạo tài khoản Shipper mới</strong></div>
+              <div class="field"><label for="sp-name">Họ tên</label><input id="sp-name" name="fullName" type="text" class="input" required minlength="2"></div>
+              <div class="field"><label for="sp-email">Email</label><input id="sp-email" name="email" type="email" class="input" required></div>
+              <div class="field"><label for="sp-pass">Mật khẩu (>=8 ký tự)</label><input id="sp-pass" name="password" type="password" class="input" required minlength="8"></div>
+              <div class="field"><label for="sp-phone">SĐT (10 số)</label><input id="sp-phone" name="phone" type="tel" class="input" placeholder="09xxxxxxxx"></div>
+              <div class="field"><label for="sp-zone">Khu vực phụ trách</label><input id="sp-zone" name="zone" type="text" class="input" value="TP. Hồ Chí Minh"></div>
+              <div class="field"><label for="sp-vehicle">Phương tiện</label><input id="sp-vehicle" name="vehicleNote" type="text" class="input" value="Xe tải lắp đặt nội thành"></div>
+              <div class="field field-full"><button type="submit" class="btn btn-primary btn-sm">Tạo Shipper</button></div>
+            </form>
+
+            <form id="admin-grant-shipper-form" class="form-grid">
+              <div class="field field-full"><strong>Cấp quyền Shipper cho tài khoản sẵn có</strong></div>
+              <div class="field field-full">
+                <label for="gr-user">Chọn tài khoản</label>
+                <select id="gr-user" name="userId" class="select" required>
+                  <% if (_eligibleCustomers.length === 0) { %>
+                    <option value="">Không có tài khoản khả dụng</option>
+                  <% } else { %>
+                    <% _eligibleCustomers.forEach(function (cu) { %>
+                      <option value="<%= cu.id %>"><%= cu.fullName %> (<%= cu.email %>)</option>
+                    <% }) %>
+                  <% } %>
+                </select>
+              </div>
+              <div class="field"><label for="gr-zone">Khu vực</label><input id="gr-zone" name="zone" type="text" class="input" value="TP. Hồ Chí Minh"></div>
+              <div class="field"><label for="gr-vehicle">Phương tiện</label><input id="gr-vehicle" name="vehicleNote" type="text" class="input" value="Xe máy / Xe tải"></div>
+              <div class="field field-full"><button type="submit" class="btn btn-secondary btn-sm" <%= _eligibleCustomers.length === 0 ? 'disabled' : '' %>>Cấp quyền Shipper</button></div>
+            </form>
+          </div>
+        </details>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Shipper</th><th>Khu vực / Phương tiện</th><th>Chờ lấy</th><th>Đang giao</th><th>Đã giao</th><th>COD đang giữ</th><th>Đã nộp</th><th>Thao tác</th></tr></thead>
+            <tbody>
+              <% if (_shippers.length === 0) { %>
+                <tr><td colspan="8" class="muted">Chưa có tài khoản Shipper nào. Mở khung bên trên để tạo tài khoản đầu tiên.</td></tr>
+              <% } else { %>
+                <% _shippers.forEach(function (sp) { %>
+                  <tr>
+                    <td><strong><%= sp.fullName %></strong><div class="muted mono"><%= sp.email %></div></td>
+                    <td><%= sp.zone %><div class="muted"><%= sp.vehicleNote %></div></td>
+                    <td class="mono"><%= sp.readyCount %></td>
+                    <td class="mono"><%= sp.shippingCount %></td>
+                    <td class="mono"><%= sp.completedCount %></td>
+                    <td class="price-nowrap"><strong><%= sp.codHeldFormatted %></strong></td>
+                    <td class="price-nowrap"><%= sp.codSettledFormatted %></td>
+                    <td>
+                      <button type="button" class="btn btn-danger btn-xs nowrap" data-action="admin-revoke-shipper" data-user-id="<%= sp.id %>" data-user-name="<%= sp.fullName %>">Thu hồi quyền</button>
+                    </td>
+                  </tr>
+                <% }) %>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </section>
 
     <!-- TAB 3: SẢN PHẨM & KHO -->

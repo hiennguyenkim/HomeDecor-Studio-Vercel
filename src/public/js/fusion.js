@@ -997,4 +997,215 @@
       }
     });
   }
+
+  // 21. Admin HDS Express Dispatch, Shipper Management & COD Settlement handlers
+  var dspCarrier = document.getElementById('dsp-carrier');
+  var dspShipperWrap = document.getElementById('dsp-shipper-wrap');
+  var dspHandoverWrap = document.getElementById('dsp-handover-wrap');
+  if (dspCarrier) {
+    function syncDispatchCarrierFields() {
+      var isPlatform = dspCarrier.value === 'HDS_EXPRESS';
+      if (dspShipperWrap) dspShipperWrap.classList.toggle('hidden', !isPlatform);
+      if (dspHandoverWrap) dspHandoverWrap.classList.toggle('hidden', isPlatform);
+    }
+    dspCarrier.addEventListener('change', syncDispatchCarrierFields);
+    syncDispatchCarrierFields();
+  }
+
+  var dispatchForm = document.getElementById('admin-dispatch-form');
+  if (dispatchForm && window.HDSClient && window.HDSClient.apiRequest) {
+    dispatchForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var fd = new FormData(dispatchForm);
+      var orderId = String(fd.get('orderId') || '').trim();
+      if (!orderId) return showToast('Không có đơn hàng hợp lệ để điều phối.');
+      var carrierCode = String(fd.get('carrierCode') || 'HDS_EXPRESS');
+      var payload = {
+        carrierCode: carrierCode,
+        shipperId: carrierCode === 'HDS_EXPRESS' ? String(fd.get('shipperId') || '').trim() : '',
+        trackingCode: String(fd.get('trackingCode') || '').trim(),
+        note: String(fd.get('note') || '').trim(),
+        markHandedOver: carrierCode !== 'HDS_EXPRESS' && Boolean(document.getElementById('dsp-handover') && document.getElementById('dsp-handover').checked),
+      };
+      try {
+        var res = await window.HDSClient.apiRequest('/api/v1/admin/orders/' + encodeURIComponent(orderId) + '/dispatch', {
+          method: 'POST',
+          body: payload,
+        });
+        var tcode = res && res.shipment ? res.shipment.trackingCode : '';
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã tạo vận đơn ' + tcode + ' & điều phối thành công.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể tạo vận đơn.');
+      }
+    });
+  }
+
+  var createShipperForm = document.getElementById('admin-create-shipper-form');
+  if (createShipperForm && window.HDSClient && window.HDSClient.apiRequest) {
+    createShipperForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var fd = new FormData(createShipperForm);
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/shippers', {
+          method: 'POST',
+          body: {
+            fullName: String(fd.get('fullName') || '').trim(),
+            email: String(fd.get('email') || '').trim(),
+            password: String(fd.get('password') || ''),
+            phone: String(fd.get('phone') || '').trim(),
+            zone: String(fd.get('zone') || '').trim(),
+            vehicleNote: String(fd.get('vehicleNote') || '').trim(),
+          },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã tạo tài khoản Shipper HDS Express.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể tạo Shipper.');
+      }
+    });
+  }
+
+  var grantShipperForm = document.getElementById('admin-grant-shipper-form');
+  if (grantShipperForm && window.HDSClient && window.HDSClient.apiRequest) {
+    grantShipperForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var fd = new FormData(grantShipperForm);
+      var uid = String(fd.get('userId') || '').trim();
+      if (!uid) return;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/shippers/' + encodeURIComponent(uid) + '/grant', {
+          method: 'POST',
+          body: {
+            zone: String(fd.get('zone') || '').trim(),
+            vehicleNote: String(fd.get('vehicleNote') || '').trim(),
+          },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã cấp quyền Shipper thành công.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể cấp quyền Shipper.');
+      }
+    });
+  }
+
+  document.addEventListener('click', async function (ev) {
+    if (!window.HDSClient || !window.HDSClient.apiRequest) return;
+
+    var revBtn = ev.target.closest('[data-action="admin-revoke-shipper"]');
+    if (revBtn) {
+      var uid = revBtn.getAttribute('data-user-id');
+      var uname = revBtn.getAttribute('data-user-name') || uid;
+      if (!window.confirm('Thu hồi quyền Shipper của ' + uname + '?')) return;
+      revBtn.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/shippers/' + encodeURIComponent(uid) + '/revoke', { method: 'POST', body: {} });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã thu hồi quyền Shipper.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể thu hồi quyền.');
+        revBtn.disabled = false;
+      }
+      return;
+    }
+
+    var settleBtn = ev.target.closest('[data-action="admin-settle-cod"]');
+    if (settleBtn) {
+      var ordId = settleBtn.getAttribute('data-order-id');
+      var ordCode = settleBtn.getAttribute('data-order-code') || ordId;
+      var ref = window.prompt('Nhập mã phiếu thu / tham chiếu nộp quỹ COD cho đơn ' + ordCode + ':', 'COD-PT-' + ordCode.slice(-6));
+      if (ref === null) return;
+      settleBtn.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/orders/' + encodeURIComponent(ordId) + '/cod-settle', {
+          method: 'POST',
+          body: { evidenceRef: ref.trim(), note: 'Admin xác nhận Shipper đã nộp đủ tiền mặt COD' },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã xác nhận thu nộp COD cho đơn ' + ordCode + '.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể đối soát COD.');
+        settleBtn.disabled = false;
+      }
+      return;
+    }
+
+    // 22. Shipper Portal actions (/shipper)
+    var pickupBtn = ev.target.closest('[data-action="shipper-pickup"]');
+    if (pickupBtn) {
+      var pOrdId = pickupBtn.getAttribute('data-order-id');
+      pickupBtn.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/shipper/orders/' + encodeURIComponent(pOrdId) + '/pickup', { method: 'POST', body: {} });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã xác nhận lấy hàng — đơn chuyển sang Đang giao.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể xác nhận lấy hàng.');
+        pickupBtn.disabled = false;
+      }
+      return;
+    }
+
+    var trBtn = ev.target.closest('[data-action="shipper-transit"]');
+    if (trBtn) {
+      var tOrdId = trBtn.getAttribute('data-order-id');
+      var stage = trBtn.getAttribute('data-stage') || 'OUT_FOR_DELIVERY';
+      trBtn.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/shipper/orders/' + encodeURIComponent(tOrdId) + '/transit', {
+          method: 'POST',
+          body: { stage: stage, note: stage === 'AT_HUB' ? 'Đã nhập kho trung chuyển' : 'Shipper đang trên tuyến giao khách' },
+        });
+        showToast('Đã cập nhật chặng giao hàng cho khách.', 'success');
+      } catch (err) {
+        showToast(err.message || 'Không thể cập nhật chặng giao.');
+      } finally {
+        trBtn.disabled = false;
+      }
+    }
+  });
+
+  document.querySelectorAll('.shipper-complete-form').forEach(function (form) {
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      if (!window.HDSClient || !window.HDSClient.apiRequest) return;
+      var oid = form.getAttribute('data-order-id');
+      var isCod = form.getAttribute('data-is-cod') === '1';
+      var noteEl = form.querySelector('input[name="recipientNote"]');
+      var codEl = form.querySelector('input[name="codCollected"]');
+      var codChecked = Boolean(codEl && codEl.checked);
+      if (isCod && !codChecked) {
+        return showToast('Đơn COD bắt buộc tick xác nhận đã thu đủ tiền mặt.');
+      }
+      try {
+        await window.HDSClient.apiRequest('/api/v1/shipper/orders/' + encodeURIComponent(oid) + '/complete', {
+          method: 'POST',
+          body: { recipientNote: noteEl ? noteEl.value.trim() : '', codCollected: codChecked },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã giao hàng thành công!' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể hoàn tất giao hàng.');
+      }
+    });
+  });
+
+  document.querySelectorAll('.shipper-fail-form').forEach(function (form) {
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      if (!window.HDSClient || !window.HDSClient.apiRequest) return;
+      var oid = form.getAttribute('data-order-id');
+      var reasonEl = form.querySelector('input[name="reason"]');
+      try {
+        await window.HDSClient.apiRequest('/api/v1/shipper/orders/' + encodeURIComponent(oid) + '/fail', {
+          method: 'POST',
+          body: { reason: reasonEl ? reasonEl.value.trim() : '' },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã gửi báo cáo giao thất bại cho kho xử lý.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể gửi báo cáo.');
+      }
+    });
+  });
 })();

@@ -7,6 +7,7 @@
   const _ogType = _seo.ogType || 'website';
   const _bodyClass = typeof bodyClass !== 'undefined' && bodyClass ? bodyClass : '';
   const _isAdmin = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'ADMIN');
+  const _isShipper = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'SHIPPER');
 %>
 <!DOCTYPE html>
 <html lang="vi">
@@ -49,13 +50,13 @@
 
   <header class="site-header">
     <div class="container header-inner">
-      <a class="brand-mark" href="<%= _isAdmin ? '/admin' : '/' %>">
+      <a class="brand-mark" href="<%= _isAdmin ? '/admin' : _isShipper ? '/shipper' : '/' %>">
         <span class="brand-dot" aria-hidden="true">HD</span>
         <span>HomeDecor Studio</span>
       </a>
 
       <div class="mobile-header-right">
-        <% if (typeof currentUser !== 'undefined' && currentUser && !_isAdmin) { %>
+        <% if (typeof currentUser !== 'undefined' && currentUser && !_isAdmin && !_isShipper) { %>
           <a class="cart-pill mobile-cart-pill" href="/cart">
             Giỏ (<span id="nav-cart-count-mobile"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
           </a>
@@ -80,6 +81,9 @@
             <a class="nav-link" href="/admin">Bảng điều khiển</a>
             <a class="nav-link" href="/admin/customers">Khách hàng</a>
             <a class="nav-link" href="/">Xem cửa hàng</a>
+          <% } else if (_isShipper) { %>
+            <a class="nav-link" href="/shipper">Vận đơn của tôi</a>
+            <a class="nav-link" href="/">Xem cửa hàng</a>
           <% } else { %>
             <a class="nav-link" href="/studio">Studio</a>
             <a class="nav-link" href="/catalog">Sản phẩm</a>
@@ -94,7 +98,7 @@
 
         <div class="header-actions">
           <% if (typeof currentUser !== 'undefined' && currentUser) { %>
-            <% if (!_isAdmin) { %>
+            <% if (!_isAdmin && !_isShipper) { %>
               <a class="cart-pill desktop-cart-pill" href="/cart">
                 Giỏ hàng (<span id="nav-cart-count"><%= typeof cartCount !== 'undefined' ? cartCount : 0 %></span>)
               </a>

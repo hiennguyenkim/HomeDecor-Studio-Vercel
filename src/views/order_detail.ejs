@@ -46,6 +46,8 @@
   };
   const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
   const isAdminActor = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'ADMIN');
+  const isShipperActor = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'SHIPPER');
+  const _shipment = (typeof shipment !== 'undefined' && shipment) ? shipment : null;
   const st = bundle.order.status;
   const isCodOrder = bundle.order.paymentMethod === 'COD';
   const stepIdx = isCodOrder
@@ -63,6 +65,8 @@
 <div class="section-head compact-head">
   <% if (isAdminActor) { %>
     <p><a class="btn btn-secondary btn-sm" href="/admin">← Về bảng quản trị</a></p>
+  <% } else if (isShipperActor) { %>
+    <p><a class="btn btn-secondary btn-sm" href="/shipper">← Về cổng Shipper</a></p>
   <% } else { %>
     <p><a href="/orders">← Quay lại danh sách đơn hàng</a></p>
   <% } %>
@@ -116,7 +120,7 @@
     <% } %>
     <div class="card-actions no-print">
       <button type="button" class="btn btn-secondary btn-sm" data-action="print-order">In phiếu xác nhận</button>
-      <% if (!isAdminActor) { %>
+      <% if (!isAdminActor && !isShipperActor) { %>
         <button
           type="button"
           class="btn btn-primary btn-sm"
@@ -243,7 +247,39 @@
   </table>
 </section>
 
-<% if (st === 'PAID' || st === 'SHIPPING' || st === 'COMPLETED') { %>
+<% if (_shipment && _shipment.dispatched) { %>
+  <section class="section card">
+    <div class="section-head compact-head">
+      <div>
+        <small class="eyebrow"><%= _shipment.carrierLabel %></small>
+        <h2>Hành trình vận đơn</h2>
+      </div>
+      <span class="badge badge-sage mono nowrap"><%= _shipment.trackingCode || bundle.order.trackingCode || '—' %></span>
+    </div>
+    <div class="f-spec">
+      <div><span>Đơn vị vận chuyển</span><strong><%= _shipment.carrierLabel %></strong></div>
+      <% if (_shipment.shipperName) { %>
+        <div><span>Shipper phụ trách</span><strong><%= _shipment.shipperName %></strong></div>
+      <% } %>
+      <% if (_shipment.recipientNote) { %>
+        <div><span>Ghi chú giao nhận</span><span><%= _shipment.recipientNote %></span></div>
+      <% } %>
+      <% if (_shipment.codCollected) { %>
+        <div><span>Thu hộ COD</span><span class="badge <%= _shipment.codSettled ? 'badge-sage' : 'badge-amber' %>"><%= _shipment.codSettled ? 'Đã nộp quỹ sàn' : 'Shipper đã thu tiền' %></span></div>
+      <% } %>
+    </div>
+    <% if (_shipment.deliveryFailed) { %>
+      <div class="alert alert-danger section"><strong>Báo giao thất bại:</strong> <%= _shipment.failureReason %> (đang chờ kho xác nhận xử lý hoàn hàng).</div>
+    <% } %>
+    <% if (_shipment.checkpoints && _shipment.checkpoints.length > 0) { %>
+      <ul class="section">
+        <% _shipment.checkpoints.forEach(function (cp) { %>
+          <li><span class="mono muted"><%= _fmtDate(cp.at) %></span> — <strong><%= cp.label %></strong><% if (cp.note) { %>: <%= cp.note %><% } %></li>
+        <% }) %>
+      </ul>
+    <% } %>
+  </section>
+<% } else if (st === 'PAID' || st === 'SHIPPING' || st === 'COMPLETED') { %>
   <%
     const shipperBaseStep = st === 'COMPLETED' ? 4 : (st === 'SHIPPING' ? 3 : 2);
     const shipperTrackingCode = bundle.order.trackingCode || ('HDS-DEMO-' + String(bundle.order.orderCode || '').slice(-6));

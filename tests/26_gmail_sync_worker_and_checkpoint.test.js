@@ -211,7 +211,7 @@ describe('Suite 26: Zero-DDL Gmail Sync Worker, Persistent Checkpoint & Node 24 
     const updatedOrder = await repo.findOrderById(created.order.id);
     assert.equal(updatedOrder.order.status, 'PAID');
     assert.equal(updatedOrder.payment.status, 'PAID');
-    assert.match(updatedOrder.order.trackingCode || '', /^HDS-VN-[A-Z0-9]+-[A-Z0-9]{4}$/, 'expected auto-generated persistent trackingCode');
+    assert.equal(updatedOrder.order.trackingCode, null, 'trackingCode must be issued at warehouse dispatch, not prematurely on PAID');
 
     const checkpoints = await repo.listAuditLogsFiltered({ action: CHECKPOINT_ACTION, limit: 5 });
     assert.equal(checkpoints[0].metadata.historyId, '1055');
