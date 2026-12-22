@@ -46,6 +46,7 @@
   <% if (cart.comboInstances.length > 0) { %>
     <section class="card card-stone">
       <h3>Các gói Combo đang áp dụng chiết khấu</h3>
+      <div class="cart-combos-list">
       <% cart.comboInstances.forEach(function(ci) { %>
         <div class="placed-row">
           <div>
@@ -60,10 +61,11 @@
           >Xóa cả bộ Combo</button>
         </div>
       <% }) %>
+      </div>
     </section>
   <% } %>
 
-  <section class="section table-wrap">
+  <section class="section table-wrap scroll-table">
     <table>
       <thead>
         <tr>

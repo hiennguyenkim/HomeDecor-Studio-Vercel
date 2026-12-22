@@ -2065,7 +2065,7 @@ td .media-row { align-items: flex-start; }
 .f-card-stage picture, .pdp-gallery picture { display: block; width: 100%; height: 100%; }
 @media (min-width: 1025px) {
   .main-nav { gap: 0.15rem 0.85rem; flex-wrap: nowrap; }
-  .header-user-tag { max-width: 155px; }
+  .header-user-tag { max-width: 240px; }
 }
 @media (min-width: 721px) {
   td .btn-sm { min-height: 34px; padding: 0.25rem 0.7rem; font-size: 12px; }
@@ -2156,6 +2156,27 @@ td .media-row { align-items: flex-start; }
   .card, .table-wrap { box-shadow: none !important; border-color: #CCCCCC !important; break-inside: avoid; }
   .grid-2 { display: block !important; }
   .card { margin-bottom: 12px !important; }
+  .order-detail-grid > .card,
+  .checkout-summary-card,
+  .account-split-grid > .card,
+  .customer-detail-grid > .card,
+  .admin-sidebar,
+  .admin-content,
+  .admin-content .table-wrap,
+  .scroll-table,
+  .scroll-table-sm,
+  .order-timeline-list,
+  .shipper-checkpoints-list,
+  .checkout-items-list,
+  .cart-combos-list,
+  .voucher-list,
+  .review-list,
+  .studio-sidebar,
+  .studio-placed-list {
+    max-height: none !important;
+    overflow: visible !important;
+    position: static !important;
+  }
 }
 
 /* =========================================================
@@ -2417,5 +2438,240 @@ td .media-row { align-items: flex-start; }
 @media (max-width: 600px) {
   .admin-kpi-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================
+ * Independent Scroll Containers System (Desktop Panels + Lists)
+ * ========================================================= */
+.admin-sidebar,
+.admin-content,
+.order-detail-grid > .card,
+.checkout-summary-card,
+.account-split-grid > .card,
+.customer-detail-grid > .card,
+.studio-sidebar,
+.scroll-table,
+.scroll-table-sm,
+.order-timeline-list,
+.shipper-checkpoints-list,
+.checkout-items-list,
+.cart-combos-list,
+.voucher-list,
+.review-list,
+.palette-list,
+.studio-placed-list,
+#privacy-export-output {
+  scrollbar-width: thin;
+  scrollbar-color: #C7BEB1 transparent;
+}
+
+.admin-sidebar::-webkit-scrollbar,
+.admin-content::-webkit-scrollbar,
+.order-detail-grid > .card::-webkit-scrollbar,
+.checkout-summary-card::-webkit-scrollbar,
+.account-split-grid > .card::-webkit-scrollbar,
+.customer-detail-grid > .card::-webkit-scrollbar,
+.studio-sidebar::-webkit-scrollbar,
+.scroll-table::-webkit-scrollbar,
+.scroll-table-sm::-webkit-scrollbar,
+.order-timeline-list::-webkit-scrollbar,
+.shipper-checkpoints-list::-webkit-scrollbar,
+.checkout-items-list::-webkit-scrollbar,
+.cart-combos-list::-webkit-scrollbar,
+.voucher-list::-webkit-scrollbar,
+.review-list::-webkit-scrollbar,
+.palette-list::-webkit-scrollbar,
+.studio-placed-list::-webkit-scrollbar,
+#privacy-export-output::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.admin-sidebar::-webkit-scrollbar-thumb,
+.admin-content::-webkit-scrollbar-thumb,
+.order-detail-grid > .card::-webkit-scrollbar-thumb,
+.checkout-summary-card::-webkit-scrollbar-thumb,
+.account-split-grid > .card::-webkit-scrollbar-thumb,
+.customer-detail-grid > .card::-webkit-scrollbar-thumb,
+.studio-sidebar::-webkit-scrollbar-thumb,
+.scroll-table::-webkit-scrollbar-thumb,
+.scroll-table-sm::-webkit-scrollbar-thumb,
+.order-timeline-list::-webkit-scrollbar-thumb,
+.shipper-checkpoints-list::-webkit-scrollbar-thumb,
+.checkout-items-list::-webkit-scrollbar-thumb,
+.cart-combos-list::-webkit-scrollbar-thumb,
+.voucher-list::-webkit-scrollbar-thumb,
+.review-list::-webkit-scrollbar-thumb,
+.palette-list::-webkit-scrollbar-thumb,
+.studio-placed-list::-webkit-scrollbar-thumb,
+#privacy-export-output::-webkit-scrollbar-thumb {
+  background: #C7BEB1;
+  border-radius: 999px;
+}
+
+.admin-sidebar::-webkit-scrollbar-thumb:hover,
+.admin-content::-webkit-scrollbar-thumb:hover,
+.order-detail-grid > .card::-webkit-scrollbar-thumb:hover,
+.checkout-summary-card::-webkit-scrollbar-thumb:hover,
+.account-split-grid > .card::-webkit-scrollbar-thumb:hover,
+.customer-detail-grid > .card::-webkit-scrollbar-thumb:hover,
+.studio-sidebar::-webkit-scrollbar-thumb:hover,
+.scroll-table::-webkit-scrollbar-thumb:hover,
+.scroll-table-sm::-webkit-scrollbar-thumb:hover,
+.order-timeline-list::-webkit-scrollbar-thumb:hover,
+.shipper-checkpoints-list::-webkit-scrollbar-thumb:hover,
+.checkout-items-list::-webkit-scrollbar-thumb:hover,
+.cart-combos-list::-webkit-scrollbar-thumb:hover,
+.voucher-list::-webkit-scrollbar-thumb:hover,
+.review-list::-webkit-scrollbar-thumb:hover,
+.palette-list::-webkit-scrollbar-thumb:hover,
+.studio-placed-list::-webkit-scrollbar-thumb:hover,
+#privacy-export-output::-webkit-scrollbar-thumb:hover {
+  background: #A89C8B;
+}
+
+/* Bounded tables with sticky header across all non-Admin pages */
+.scroll-table {
+  max-height: 430px;
+  overflow: auto;
+}
+
+.scroll-table-sm {
+  max-height: 290px;
+  overflow: auto;
+}
+
+.scroll-table thead th,
+.scroll-table-sm thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #FAF7F2;
+  box-shadow: inset 0 -1px 0 var(--line, #E5E0D8);
+}
+
+/* Bounded scrollable lists & pre blocks */
+.order-timeline-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.shipper-checkpoints-list {
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.checkout-items-list {
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.cart-combos-list {
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.voucher-list {
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.review-list {
+  max-height: 380px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.studio-placed-list {
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+#privacy-export-output {
+  max-height: 280px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem;
+}
+
+/* Crisp 2-column grid for Admin HDS Express Dispatch form */
+#admin-dispatch-form.form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+}
+
+@media (max-width: 720px) {
+  #admin-dispatch-form.form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Desktop independent scroll panes (Admin/Shipper, Order Detail, Checkout, Account, Customer Detail, Studio, PDP) */
+@media (min-width: 1025px) {
+  .admin-sidebar {
+    max-height: calc(100vh - 112px);
+    overflow-y: auto;
+  }
+
+  .admin-content {
+    max-height: calc(100vh - 160px);
+    overflow-y: auto;
+    padding-right: 8px;
+    padding-bottom: 12px;
+  }
+
+  .studio-sidebar {
+    position: sticky;
+    top: 88px;
+    max-height: calc(100vh - 108px);
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .pdp-media-col {
+    position: sticky;
+    top: 88px;
+  }
+}
+
+@media (min-width: 901px) {
+  .order-detail-grid,
+  .checkout-grid,
+  .account-split-grid,
+  .customer-detail-grid {
+    align-items: start;
+  }
+
+  .order-detail-grid > .card,
+  .account-split-grid > .card,
+  .customer-detail-grid > .card {
+    max-height: calc(100vh - 148px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .checkout-summary-card {
+    position: sticky;
+    top: 88px;
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Prevent flex-column cards from compressing children instead of scrolling */
+  .order-detail-grid > .card > *,
+  .checkout-summary-card > *,
+  .account-split-grid > .card > *,
+  .customer-detail-grid > .card > * {
+    flex-shrink: 0;
   }
 }

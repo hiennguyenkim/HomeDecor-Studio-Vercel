@@ -263,6 +263,9 @@
       if (groupName === 'admin' && targetId && targetId !== '__all__') {
         try { window.sessionStorage.setItem('hds_admin_active_tab', targetId); } catch (_) {}
       }
+      var shell = bar.closest('.admin-shell');
+      var shellContent = shell ? shell.querySelector('.admin-content') : null;
+      if (shellContent) shellContent.scrollTop = 0;
     }
 
     bar.addEventListener('click', function (ev) {

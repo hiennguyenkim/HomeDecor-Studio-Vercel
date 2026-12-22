@@ -11,7 +11,7 @@
   </div>
 </div>
 
-<section class="grid-2">
+<section class="grid-2 customer-detail-grid">
   <div class="card">
     <h2>Thông tin tài khoản (chỉ đọc)</h2>
     <p><strong>Họ tên:</strong> <%= detail.customer.fullName %></p>
@@ -26,7 +26,7 @@
 
   <div class="card">
     <h2>Lịch sử đồng thuận dữ liệu (<%= detail.consentHistory.length %>)</h2>
-    <div class="table-wrap">
+    <div class="table-wrap scroll-table-sm">
       <table>
         <thead>
           <tr>
@@ -55,7 +55,7 @@
 
 <section class="section">
   <h2>Lịch sử đơn hàng (<%= detail.orders.length %>)</h2>
-  <div class="table-wrap">
+  <div class="table-wrap scroll-table">
     <table>
       <thead>
         <tr>

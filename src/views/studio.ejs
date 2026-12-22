@@ -177,7 +177,7 @@
 
       <div class="section">
         <h3>Vật thể đang đặt</h3>
-        <div id="studio-placed-list" class="placed-list"></div>
+        <div id="studio-placed-list" class="placed-list studio-placed-list"></div>
       </div>
 
       <div class="section" id="studio-drafts-list">
@@ -187,7 +187,7 @@
         <% } else if (drafts.length === 0) { %>
           <p class="muted">Bạn chưa lưu bản phối nào.</p>
         <% } else { %>
-          <div class="placed-list">
+          <div class="placed-list studio-placed-list">
             <% drafts.forEach(function(dr) { %>
               <div class="placed-row">
                 <div>
