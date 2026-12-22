@@ -267,7 +267,13 @@
       }
       var shell = bar.closest('.admin-shell');
       var shellContent = shell ? shell.querySelector('.admin-content') : null;
-      if (shellContent) shellContent.scrollTop = 0;
+      if (shellContent) {
+        shellContent.querySelectorAll('[data-hide-on-tabs]').forEach(function (el) {
+          var hideList = (el.getAttribute('data-hide-on-tabs') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+          el.classList.toggle('hidden', hideList.indexOf(targetId) !== -1);
+        });
+        shellContent.scrollTop = 0;
+      }
     }
 
     bar.addEventListener('click', function (ev) {

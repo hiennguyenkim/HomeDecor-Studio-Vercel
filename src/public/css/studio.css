@@ -2257,6 +2257,15 @@ td .media-row { align-items: flex-start; }
   min-width: 0;
 }
 
+.admin-content > .section,
+.admin-content > section.section {
+  margin-top: 0;
+}
+
+.admin-content > .admin-kpi-grid {
+  margin-bottom: 1.1rem;
+}
+
 /* Independent vertical + horizontal scrollbars for every Admin dashboard table */
 .admin-content .table-wrap {
   max-height: 430px;
@@ -2407,21 +2416,59 @@ td .media-row { align-items: flex-start; }
 
 .otp-action-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
 
 .otp-action-row .input {
-  flex: 1 1 auto;
+  flex: 0 1 200px;
+  min-width: 140px;
 }
 
 .pwd-match-hint {
   font-size: 0.8rem;
   margin-top: 4px;
+  min-height: 1.15em;
 }
 
 .pwd-match-hint.is-ok { color: #2C4A3B; }
 .pwd-match-hint.is-err { color: #A23B2A; }
+
+#account-password-form.form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.95rem 1.15rem;
+  align-items: start;
+  margin-top: 0.35rem;
+}
+
+#account-password-form .field-full {
+  grid-column: 1 / -1;
+}
+
+#account-password-form .pwd-submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding-top: 0.25rem;
+}
+
+#account-password-form .pwd-submit-row .btn {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+#account-password-form .pwd-forgot-inline {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 720px) {
+  #account-password-form.form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 .admin-coupon-actions,
 .admin-cat-actions {
@@ -2644,10 +2691,10 @@ td .media-row { align-items: flex-start; }
   }
 
   .admin-content {
-    max-height: calc(100vh - 160px);
+    max-height: calc(100vh - 180px);
     overflow-y: auto;
     padding-right: 8px;
-    padding-bottom: 12px;
+    padding-bottom: 16px;
   }
 
   .studio-sidebar {

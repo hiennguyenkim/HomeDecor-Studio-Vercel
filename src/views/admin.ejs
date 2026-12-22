@@ -1212,7 +1212,7 @@
           Bắt buộc nhập lại mật khẩu mới lần 2<% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %> và xác thực mã OTP 6 số gửi tới <strong><%= maskedEmail %></strong><% } %>. Mọi phiên đăng nhập khác sẽ bị thu hồi sau khi đổi thành công.
         </p>
         <form id="account-password-form" class="form-grid" data-password-mode="change">
-          <div class="field">
+          <div class="field field-full">
             <label for="adm-cur-pass">Mật khẩu hiện tại</label>
             <input id="adm-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password">
           </div>
@@ -1226,7 +1226,7 @@
             <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
           </div>
           <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
-            <div class="field">
+            <div class="field field-full">
               <label for="adm-otp-code">Mã OTP email (6 chữ số)</label>
               <div class="otp-action-row">
                 <input id="adm-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
@@ -1235,11 +1235,11 @@
               <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
             </div>
           <% } %>
-          <div class="field field-full">
+          <div class="field-full pwd-submit-row">
             <button type="submit" class="btn btn-primary btn-sm">Xác nhận đổi mật khẩu</button>
+            <p class="muted pwd-forgot-inline"><small>Quên mật khẩu hiện tại? <a href="/quen-mat-khau">Đặt lại qua email</a>.</small></p>
           </div>
         </form>
-        <p class="muted"><small>Quên mật khẩu hiện tại? <a href="/quen-mat-khau">Đặt lại qua email</a>.</small></p>
         <div id="account-password-status" class="muted"></div>
       </div>
 

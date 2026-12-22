@@ -49,7 +49,7 @@
   </aside>
 
   <div class="admin-content">
-    <div class="admin-kpi-grid" aria-label="Tổng quan Tài xế">
+    <div class="admin-kpi-grid" aria-label="Tổng quan Tài xế" data-hide-on-tabs="driver-tab-security">
       <div class="kpi-card"><div class="kpi-label">Chờ xuất bến</div><div class="kpi-value"><%= _kpis.readyCount %></div></div>
       <div class="kpi-card"><div class="kpi-label">Đang giao &amp; lắp đặt</div><div class="kpi-value"><%= _kpis.shippingCount %></div></div>
       <div class="kpi-card"><div class="kpi-label">Chuyến hoàn tất</div><div class="kpi-value"><%= _kpis.completedCount %></div></div>
@@ -193,7 +193,7 @@
           Bắt buộc nhập lại mật khẩu mới lần 2<% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %> và xác thực mã OTP 6 số gửi về <strong><%= maskedEmail %></strong><% } %>.
         </p>
         <form id="account-password-form" class="form-grid" data-password-mode="change">
-          <div class="field"><label for="drv-cur-pass">Mật khẩu hiện tại</label><input id="drv-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password"></div>
+          <div class="field field-full"><label for="drv-cur-pass">Mật khẩu hiện tại</label><input id="drv-cur-pass" class="input" type="password" name="currentPassword" required autocomplete="current-password"></div>
           <div class="field"><label for="drv-new-pass">Mật khẩu mới (tối thiểu 8 ký tự)</label><input id="drv-new-pass" class="input" type="password" name="newPassword" required minlength="8" maxlength="128" autocomplete="new-password"></div>
           <div class="field">
             <label for="drv-confirm-pass">Nhập lại mật khẩu mới</label>
@@ -201,7 +201,7 @@
             <div class="pwd-match-hint" id="pwd-match-hint" aria-live="polite"></div>
           </div>
           <% if (typeof passwordOtpRequired !== 'undefined' && passwordOtpRequired) { %>
-            <div class="field">
+            <div class="field field-full">
               <label for="drv-otp-code">Mã OTP email (6 chữ số)</label>
               <div class="otp-action-row">
                 <input id="drv-otp-code" class="input mono" type="text" name="otpCode" required pattern="^\d{6}$" maxlength="6" inputmode="numeric" placeholder="000000">
@@ -210,9 +210,11 @@
               <small class="muted" id="pwd-otp-status" aria-live="polite"></small>
             </div>
           <% } %>
-          <div class="field field-full"><button type="submit" class="btn btn-primary btn-sm">Cập nhật mật khẩu</button></div>
+          <div class="field-full pwd-submit-row">
+            <button type="submit" class="btn btn-primary btn-sm">Cập nhật mật khẩu</button>
+            <p class="muted pwd-forgot-inline"><small>Quên mật khẩu hiện tại? <a href="/quen-mat-khau">Đặt lại qua email</a>.</small></p>
+          </div>
         </form>
-        <p class="muted"><small>Quên mật khẩu hiện tại? <a href="/quen-mat-khau">Đặt lại qua email</a>.</small></p>
         <div id="account-password-status" class="muted"></div>
       </div>
     </section>
