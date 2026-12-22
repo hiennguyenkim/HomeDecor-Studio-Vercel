@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
   HomeDecor Studio — Short Local Demo Launcher
   Usage:
@@ -18,12 +18,15 @@ $RepoDir = Split-Path -Parent $PSScriptRoot
 $MetaPath = Join-Path $env:LOCALAPPDATA 'hds-private-bankqr.meta.json'
 $BankCredPath = Join-Path $env:LOCALAPPDATA 'hds-private-bankqr-acct.cred.xml'
 $GmailCredPath = Join-Path $env:LOCALAPPDATA 'hds-private-gmail-oauth.cred.xml'
+$ResendMetaPath = Join-Path $env:LOCALAPPDATA 'hds-private-resend.meta.json'
+$ResendCredPath = Join-Path $env:LOCALAPPDATA 'hds-private-resend.cred.xml'
 
 $ClearedVars = @(
   'NODE_ENV', 'STORAGE_DRIVER', 'PORT',
   'FEATURE_BANK_TRANSFER_QR', 'BANK_QR_SIMULATION_ENABLED',
   'BANK_QR_BIN', 'BANK_QR_ACCOUNT_NUMBER', 'BANK_EMAIL_PARSER_ID',
   'BANK_EMAIL_TRUSTED_SENDERS', 'EMAIL_PROVIDER',
+  'EMAIL_FROM_ADDRESS', 'RESEND_API_KEY', 'STAFF_OTP_FALLBACK_EMAIL',
   'GMAIL_API_SYNC_ENABLED', 'GMAIL_OAUTH_CLIENT_ID',
   'GMAIL_OAUTH_CLIENT_SECRET', 'GMAIL_OAUTH_REFRESH_TOKEN'
 )
@@ -70,10 +73,21 @@ if ($EnableGmailSync) {
   } else {
     Write-Warning 'Khong tim thay file DPAPI Gmail OAuth trong %LOCALAPPDATA% -> bo qua Gmail sync.'
   }
+
+  if ((Test-Path $ResendMetaPath) -and (Test-Path $ResendCredPath)) {
+    $RMeta = Get-Content $ResendMetaPath -Raw | ConvertFrom-Json
+    $RCred = Import-Clixml $ResendCredPath
+    $env:EMAIL_PROVIDER = 'resend'
+    $env:EMAIL_FROM_ADDRESS = [string]$RMeta.fromAddress
+    $env:RESEND_API_KEY = $RCred.GetNetworkCredential().Password
+    if ($RMeta.staffOtpFallbackEmail) {
+      $env:STAFF_OTP_FALLBACK_EMAIL = [string]$RMeta.staffOtpFallbackEmail
+    }
+  }
 }
 
 Write-Host "HomeDecor Studio Local -> http://127.0.0.1:3100"
-Write-Host "BankSource=$BankSource | BIN=$($env:BANK_QR_BIN) | TK=$Tail | GmailSync=$GmailActive | DB=memory | EmailOTP=disabled"
+Write-Host "BankSource=$BankSource | BIN=$($env:BANK_QR_BIN) | TK=$Tail | GmailSync=$GmailActive | DB=memory | EmailOTP=$($env:EMAIL_PROVIDER)"
 
 try {
   Push-Location $RepoDir
