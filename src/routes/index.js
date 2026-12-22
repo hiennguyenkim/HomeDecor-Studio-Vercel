@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { requireAuth, requireAdmin, requireShipper } = require('../middlewares/authMiddleware');
+const { requireAuth, requireAdmin, requireShipper, requireDriver } = require('../middlewares/authMiddleware');
 const { createRateLimitMiddleware } = require('../middlewares/rateLimitMiddleware');
 const { createUpstashRedisRateLimitStore } = require('../infra/distributedRateLimitStore');
 
@@ -124,6 +124,7 @@ function createRouter({ healthController, apiController, webController, config, 
   router.get('/admin/customers', requireAdmin, webController.renderAdminCustomers);
   router.get('/admin/customers/:customerId', requireAdmin, webController.renderAdminCustomerDetail);
   router.get('/shipper', requireShipper, webController.renderShipperPortal);
+  router.get('/driver', requireDriver, webController.renderDriverPortal);
 
   // --- REST API v1 ---
   // Auth
@@ -254,6 +255,10 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/admin/shippers', requireAdmin, apiController.adminCreateShipper);
   router.post('/api/v1/admin/shippers/:userId/grant', requireAdmin, apiController.adminGrantShipper);
   router.post('/api/v1/admin/shippers/:userId/revoke', requireAdmin, apiController.adminRevokeShipper);
+  router.get('/api/v1/admin/drivers', requireAdmin, apiController.adminListDrivers);
+  router.post('/api/v1/admin/drivers', requireAdmin, apiController.adminCreateDriver);
+  router.post('/api/v1/admin/drivers/:userId/grant', requireAdmin, apiController.adminGrantDriver);
+  router.post('/api/v1/admin/drivers/:userId/revoke', requireAdmin, apiController.adminRevokeDriver);
   router.post('/api/v1/admin/orders/:orderId/dispatch', requireAdmin, apiController.adminDispatchShipment);
   router.post('/api/v1/admin/orders/:orderId/cod-settle', requireAdmin, apiController.adminSettleShipperCod);
 
@@ -263,6 +268,13 @@ function createRouter({ healthController, apiController, webController, config, 
   router.post('/api/v1/shipper/orders/:orderId/transit', requireShipper, apiController.shipperAddTransit);
   router.post('/api/v1/shipper/orders/:orderId/complete', requireShipper, apiController.shipperCompleteOrder);
   router.post('/api/v1/shipper/orders/:orderId/fail', requireShipper, apiController.shipperReportFailed);
+
+  // Driver Portal (HDS Truck — Bulky Furniture Delivery & Installation Fleet)
+  router.get('/api/v1/driver/dashboard', requireDriver, apiController.driverGetDashboard);
+  router.post('/api/v1/driver/orders/:orderId/pickup', requireDriver, apiController.driverDepartOrder);
+  router.post('/api/v1/driver/orders/:orderId/transit', requireDriver, apiController.driverAddTransit);
+  router.post('/api/v1/driver/orders/:orderId/complete', requireDriver, apiController.driverCompleteOrder);
+  router.post('/api/v1/driver/orders/:orderId/fail', requireDriver, apiController.driverReportFailed);
 
   return router;
 }

@@ -58,13 +58,13 @@ function createApiController({
       try {
         const user = await authService.authenticate(req.body, { correlationId: req.correlationId });
         let effectiveUser = user;
-        if (
-          user &&
-          user.role === 'CUSTOMER' &&
-          fulfillmentService &&
-          (await fulfillmentService.isShipperUserId(user.id))
-        ) {
-          effectiveUser = { ...user, role: 'SHIPPER' };
+        if (user && user.role === 'CUSTOMER' && fulfillmentService) {
+          if (typeof fulfillmentService.resolveOperationalRole === 'function') {
+            const opRole = await fulfillmentService.resolveOperationalRole(user.id);
+            if (opRole) effectiveUser = { ...user, role: opRole };
+          } else if (await fulfillmentService.isShipperUserId(user.id)) {
+            effectiveUser = { ...user, role: 'SHIPPER' };
+          }
         }
         const guestSid = req.session.sessionId;
         await req.regenerateSession({ userId: user.id });
@@ -332,6 +332,9 @@ function createApiController({
         let actorForRead = req.user;
         if (req.user.role === 'SHIPPER' && fulfillmentService) {
           const allowed = await fulfillmentService.canShipperAccessOrder(req.user.id, req.params.id);
+          if (allowed) actorForRead = { ...req.user, role: 'ADMIN' };
+        } else if (req.user.role === 'DRIVER' && fulfillmentService) {
+          const allowed = await fulfillmentService.canDriverAccessOrder(req.user.id, req.params.id);
           if (allowed) actorForRead = { ...req.user, role: 'ADMIN' };
         }
         const bundle = await checkoutAndOrderService.getOrderForActor(req.params.id, actorForRead);
@@ -1389,8 +1392,63 @@ function createApiController({
 
     async adminListShippers(_req, res, next) {
       try {
-        const shippers = fulfillmentService ? await fulfillmentService.listShippersWithMetrics() : [];
-        return res.status(200).json({ shippers, carriers: fulfillmentService ? fulfillmentService.PLATFORM_CARRIERS : [] });
+        const [shippers, drivers] = fulfillmentService
+          ? await Promise.all([
+              fulfillmentService.listShippersWithMetrics(),
+              fulfillmentService.listDriversWithMetrics(),
+            ])
+          : [[], []];
+        return res.status(200).json({ shippers, drivers, carriers: fulfillmentService ? fulfillmentService.PLATFORM_CARRIERS : [] });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminListDrivers(_req, res, next) {
+      try {
+        const drivers = fulfillmentService ? await fulfillmentService.listDriversWithMetrics() : [];
+        return res.status(200).json({ drivers });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminCreateDriver(req, res, next) {
+      try {
+        const driver = await fulfillmentService.createDriverAccount(req.body, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(201).json({ driver });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminGrantDriver(req, res, next) {
+      try {
+        const driver = await fulfillmentService.grantDriverRole(req.params.userId, {
+          vehicleNote: req.body && req.body.vehicleNote,
+          vehiclePlate: req.body && req.body.vehiclePlate,
+          payloadKg: req.body && req.body.payloadKg,
+          assistantName: req.body && req.body.assistantName,
+          zone: req.body && req.body.zone,
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json({ driver });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async adminRevokeDriver(req, res, next) {
+      try {
+        const result = await fulfillmentService.revokeDriverRole(req.params.userId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
       } catch (err) {
         return next(err);
       }
@@ -1506,6 +1564,63 @@ function createApiController({
     async shipperReportFailed(req, res, next) {
       try {
         const result = await fulfillmentService.reportDeliveryFailed(req.params.orderId, req.body || {}, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async driverGetDashboard(req, res, next) {
+      try {
+        const data = await fulfillmentService.listDriverPortalData(req.user.id);
+        return res.status(200).json(data);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async driverDepartOrder(req, res, next) {
+      try {
+        const result = await fulfillmentService.departDriverShipment(req.params.orderId, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async driverAddTransit(req, res, next) {
+      try {
+        const result = await fulfillmentService.addDriverTransitCheckpoint(req.params.orderId, req.body || {}, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async driverCompleteOrder(req, res, next) {
+      try {
+        const result = await fulfillmentService.completeDriverDelivery(req.params.orderId, req.body || {}, {
+          actor: req.user,
+          correlationId: req.correlationId,
+        });
+        return res.status(200).json(result);
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async driverReportFailed(req, res, next) {
+      try {
+        const result = await fulfillmentService.reportDriverDeliveryFailed(req.params.orderId, req.body || {}, {
           actor: req.user,
           correlationId: req.correlationId,
         });

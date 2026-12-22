@@ -1001,18 +1001,48 @@
     });
   }
 
-  // 21. Admin HDS Express Dispatch, Shipper Management & COD Settlement handlers
+  // 21. Admin HDS Express / HDS Truck Dispatch, Shipper & Driver Management & COD Settlement handlers
+  var dspOrder = document.getElementById('dsp-order');
   var dspCarrier = document.getElementById('dsp-carrier');
   var dspShipperWrap = document.getElementById('dsp-shipper-wrap');
+  var dspDriverWrap = document.getElementById('dsp-driver-wrap');
+  var dspDriverSel = document.getElementById('dsp-driver');
   var dspHandoverWrap = document.getElementById('dsp-handover-wrap');
+  var dspBulkyHint = document.getElementById('dsp-bulky-hint');
   if (dspCarrier) {
     function syncDispatchCarrierFields() {
-      var isPlatform = dspCarrier.value === 'HDS_EXPRESS';
-      if (dspShipperWrap) dspShipperWrap.classList.toggle('hidden', !isPlatform);
-      if (dspHandoverWrap) dspHandoverWrap.classList.toggle('hidden', isPlatform);
+      var code = dspCarrier.value;
+      var isExpress = code === 'HDS_EXPRESS';
+      var isTruck = code === 'SELF_TRUCK';
+      var hasDriver = isTruck && Boolean(dspDriverSel && dspDriverSel.value);
+      if (dspShipperWrap) dspShipperWrap.classList.toggle('hidden', !isExpress);
+      if (dspDriverWrap) dspDriverWrap.classList.toggle('hidden', !isTruck);
+      if (dspHandoverWrap) dspHandoverWrap.classList.toggle('hidden', isExpress || hasDriver);
+    }
+    function syncDispatchOrderRecommendation(autoSelect) {
+      if (!dspOrder || !dspOrder.selectedOptions || !dspOrder.selectedOptions[0]) {
+        if (dspBulkyHint) dspBulkyHint.classList.add('hidden');
+        return;
+      }
+      var opt = dspOrder.selectedOptions[0];
+      var rec = opt.getAttribute('data-recommended-carrier');
+      var isBulky = opt.getAttribute('data-bulky') === '1';
+      var reason = opt.getAttribute('data-bulky-reason') || '';
+      if (dspBulkyHint && reason) {
+        dspBulkyHint.textContent = (isBulky ? 'Khuyến nghị Xe tải nội bộ (Tài xế giao lắp): ' : 'Khuyến nghị HDS Express (Shipper): ') + reason;
+        dspBulkyHint.classList.remove('hidden');
+        dspBulkyHint.classList.toggle('alert-warning', isBulky);
+        dspBulkyHint.classList.toggle('alert-info', !isBulky);
+      }
+      if (autoSelect && rec && dspCarrier.querySelector('option[value="' + rec + '"]')) {
+        dspCarrier.value = rec;
+      }
+      syncDispatchCarrierFields();
     }
     dspCarrier.addEventListener('change', syncDispatchCarrierFields);
-    syncDispatchCarrierFields();
+    if (dspDriverSel) dspDriverSel.addEventListener('change', syncDispatchCarrierFields);
+    if (dspOrder) dspOrder.addEventListener('change', function () { syncDispatchOrderRecommendation(true); });
+    syncDispatchOrderRecommendation(true);
   }
 
   var dispatchForm = document.getElementById('admin-dispatch-form');
@@ -1023,12 +1053,14 @@
       var orderId = String(fd.get('orderId') || '').trim();
       if (!orderId) return showToast('Không có đơn hàng hợp lệ để điều phối.');
       var carrierCode = String(fd.get('carrierCode') || 'HDS_EXPRESS');
+      var driverId = carrierCode === 'SELF_TRUCK' ? String(fd.get('driverId') || '').trim() : '';
       var payload = {
         carrierCode: carrierCode,
         shipperId: carrierCode === 'HDS_EXPRESS' ? String(fd.get('shipperId') || '').trim() : '',
+        driverId: driverId,
         trackingCode: String(fd.get('trackingCode') || '').trim(),
         note: String(fd.get('note') || '').trim(),
-        markHandedOver: carrierCode !== 'HDS_EXPRESS' && Boolean(document.getElementById('dsp-handover') && document.getElementById('dsp-handover').checked),
+        markHandedOver: carrierCode !== 'HDS_EXPRESS' && !driverId && Boolean(document.getElementById('dsp-handover') && document.getElementById('dsp-handover').checked),
       };
       try {
         var res = await window.HDSClient.apiRequest('/api/v1/admin/orders/' + encodeURIComponent(orderId) + '/dispatch', {
@@ -1040,6 +1072,60 @@
         window.location.reload();
       } catch (err) {
         showToast(err.message || 'Không thể tạo vận đơn.');
+      }
+    });
+  }
+
+  var createDriverForm = document.getElementById('admin-create-driver-form');
+  if (createDriverForm && window.HDSClient && window.HDSClient.apiRequest) {
+    createDriverForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var fd = new FormData(createDriverForm);
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/drivers', {
+          method: 'POST',
+          body: {
+            fullName: String(fd.get('fullName') || '').trim(),
+            email: String(fd.get('email') || '').trim(),
+            password: String(fd.get('password') || ''),
+            phone: String(fd.get('phone') || '').trim(),
+            vehiclePlate: String(fd.get('vehiclePlate') || '').trim(),
+            payloadKg: Number(fd.get('payloadKg') || 1000),
+            vehicleNote: String(fd.get('vehicleNote') || '').trim(),
+            assistantName: String(fd.get('assistantName') || '').trim(),
+            zone: String(fd.get('zone') || '').trim(),
+          },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã tạo tài khoản Tài xế xe tải (HDS Truck).' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể tạo Tài xế.');
+      }
+    });
+  }
+
+  var grantDriverForm = document.getElementById('admin-grant-driver-form');
+  if (grantDriverForm && window.HDSClient && window.HDSClient.apiRequest) {
+    grantDriverForm.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      var fd = new FormData(grantDriverForm);
+      var uid = String(fd.get('userId') || '').trim();
+      if (!uid) return;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/drivers/' + encodeURIComponent(uid) + '/grant', {
+          method: 'POST',
+          body: {
+            vehiclePlate: String(fd.get('vehiclePlate') || '').trim(),
+            payloadKg: Number(fd.get('payloadKg') || 1000),
+            vehicleNote: String(fd.get('vehicleNote') || '').trim(),
+            assistantName: String(fd.get('assistantName') || '').trim(),
+            zone: String(fd.get('zone') || '').trim(),
+          },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã cấp quyền Tài xế xe tải thành công.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể cấp quyền Tài xế.');
       }
     });
   }
@@ -1095,6 +1181,23 @@
   document.addEventListener('click', async function (ev) {
     if (!window.HDSClient || !window.HDSClient.apiRequest) return;
 
+    var revDriverBtn = ev.target.closest('[data-action="admin-revoke-driver"]');
+    if (revDriverBtn) {
+      var duid = revDriverBtn.getAttribute('data-user-id');
+      var duname = revDriverBtn.getAttribute('data-user-name') || duid;
+      if (!window.confirm('Thu hồi quyền Tài xế xe tải của ' + duname + '?')) return;
+      revDriverBtn.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/admin/drivers/' + encodeURIComponent(duid) + '/revoke', { method: 'POST', body: {} });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã thu hồi quyền Tài xế xe tải.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể thu hồi quyền.');
+        revDriverBtn.disabled = false;
+      }
+      return;
+    }
+
     var revBtn = ev.target.closest('[data-action="admin-revoke-shipper"]');
     if (revBtn) {
       var uid = revBtn.getAttribute('data-user-id');
@@ -1129,6 +1232,41 @@
       } catch (err) {
         showToast(err.message || 'Không thể đối soát COD.');
         settleBtn.disabled = false;
+      }
+      return;
+    }
+
+    // 23. Driver Portal actions (/driver)
+    var dPickupBtn = ev.target.closest('[data-action="driver-pickup"]');
+    if (dPickupBtn) {
+      var dpOrdId = dPickupBtn.getAttribute('data-order-id');
+      dPickupBtn.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/driver/orders/' + encodeURIComponent(dpOrdId) + '/pickup', { method: 'POST', body: {} });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Xe tải đã xuất bến — đơn chuyển sang Đang giao & lắp đặt.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể xác nhận xuất bến.');
+        dPickupBtn.disabled = false;
+      }
+      return;
+    }
+
+    var dTrBtn = ev.target.closest('[data-action="driver-transit"]');
+    if (dTrBtn) {
+      var dtOrdId = dTrBtn.getAttribute('data-order-id');
+      var dStage = dTrBtn.getAttribute('data-stage') || 'EN_ROUTE';
+      dTrBtn.disabled = true;
+      try {
+        await window.HDSClient.apiRequest('/api/v1/driver/orders/' + encodeURIComponent(dtOrdId) + '/transit', {
+          method: 'POST',
+          body: { stage: dStage, note: dStage === 'INSTALLING' ? 'Đội xe tải đang lắp đặt tại nhà khách' : 'Xe tải đang trên đường đến địa chỉ giao hàng' },
+        });
+        showToast('Đã cập nhật tiến độ giao lắp cho khách.', 'success');
+      } catch (err) {
+        showToast(err.message || 'Không thể cập nhật tiến độ.');
+      } finally {
+        dTrBtn.disabled = false;
       }
       return;
     }
@@ -1205,6 +1343,60 @@
           body: { reason: reasonEl ? reasonEl.value.trim() : '' },
         });
         try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã gửi báo cáo giao thất bại cho kho xử lý.' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể gửi báo cáo.');
+      }
+    });
+  });
+
+  document.querySelectorAll('.driver-complete-form').forEach(function (form) {
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      if (!window.HDSClient || !window.HDSClient.apiRequest) return;
+      var oid = form.getAttribute('data-order-id');
+      var isCod = form.getAttribute('data-is-cod') === '1';
+      var isBulky = form.getAttribute('data-is-bulky') === '1';
+      var noteEl = form.querySelector('input[name="recipientNote"]');
+      var codEl = form.querySelector('input[name="codCollected"]');
+      var instEl = form.querySelector('input[name="installationVerified"]');
+      var codChecked = Boolean(codEl && codEl.checked);
+      var instChecked = Boolean(instEl && instEl.checked);
+      if (isBulky && !instChecked) {
+        return showToast('Đơn cồng kềnh bắt buộc tick xác nhận đã lắp đặt & khách nghiệm thu.');
+      }
+      if (isCod && !codChecked) {
+        return showToast('Đơn COD bắt buộc tick xác nhận đã thu đủ tiền mặt.');
+      }
+      try {
+        await window.HDSClient.apiRequest('/api/v1/driver/orders/' + encodeURIComponent(oid) + '/complete', {
+          method: 'POST',
+          body: {
+            recipientNote: noteEl ? noteEl.value.trim() : '',
+            codCollected: codChecked,
+            installationVerified: instChecked,
+          },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã hoàn tất giao lắp & nghiệm thu!' })); } catch (_) {}
+        window.location.reload();
+      } catch (err) {
+        showToast(err.message || 'Không thể hoàn tất chuyến giao lắp.');
+      }
+    });
+  });
+
+  document.querySelectorAll('.driver-fail-form').forEach(function (form) {
+    form.addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      if (!window.HDSClient || !window.HDSClient.apiRequest) return;
+      var oid = form.getAttribute('data-order-id');
+      var reasonEl = form.querySelector('input[name="reason"]');
+      try {
+        await window.HDSClient.apiRequest('/api/v1/driver/orders/' + encodeURIComponent(oid) + '/fail', {
+          method: 'POST',
+          body: { reason: reasonEl ? reasonEl.value.trim() : '' },
+        });
+        try { window.sessionStorage.setItem('hds_flash_toast', JSON.stringify({ message: 'Đã gửi báo cáo giao lắp thất bại cho kho xử lý.' })); } catch (_) {}
         window.location.reload();
       } catch (err) {
         showToast(err.message || 'Không thể gửi báo cáo.');

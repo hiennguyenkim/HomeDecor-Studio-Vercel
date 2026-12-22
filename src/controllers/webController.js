@@ -340,6 +340,7 @@ function createWebController({
       try {
         if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
         if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
+        if (req.user && req.user.role === 'DRIVER') return res.redirect(303, '/driver');
         const cart = await cartService.buildCartSummary(req.user.id);
         return res.status(200).render('cart', {
           title: 'Giỏ Hàng — HomeDecor Studio',
@@ -362,6 +363,7 @@ function createWebController({
       try {
         if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
         if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
+        if (req.user && req.user.role === 'DRIVER') return res.redirect(303, '/driver');
         const [cart, savedAddress, userOrders] = await Promise.all([
           cartService.buildCartSummary(req.user.id),
           authService && typeof authService.getDefaultAddress === 'function'
@@ -485,6 +487,7 @@ function createWebController({
       try {
         if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
         if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
+        if (req.user && req.user.role === 'DRIVER') return res.redirect(303, '/driver');
         const [orders, cartCount] = await Promise.all([
           checkoutAndOrderService.listUserOrders(req.user.id),
           loadCartCount(req),
@@ -510,6 +513,9 @@ function createWebController({
         let actorForRead = req.user;
         if (req.user.role === 'SHIPPER' && fulfillmentService) {
           const allowed = await fulfillmentService.canShipperAccessOrder(req.user.id, req.params.id);
+          if (allowed) actorForRead = { ...req.user, role: 'ADMIN' };
+        } else if (req.user.role === 'DRIVER' && fulfillmentService) {
+          const allowed = await fulfillmentService.canDriverAccessOrder(req.user.id, req.params.id);
           if (allowed) actorForRead = { ...req.user, role: 'ADMIN' };
         }
         const [bundle, cartCount, shipment] = await Promise.all([
@@ -557,6 +563,7 @@ function createWebController({
       try {
         if (req.user && req.user.role === 'ADMIN') return res.redirect(303, '/admin');
         if (req.user && req.user.role === 'SHIPPER') return res.redirect(303, '/shipper');
+        if (req.user && req.user.role === 'DRIVER') return res.redirect(303, '/driver');
         const [userRecord, cartCount, needsInitialPassword, defaultAddress] = await Promise.all([
           repository.findUserById(req.user.id),
           loadCartCount(req),
@@ -714,10 +721,15 @@ function createWebController({
           return res.redirect(303, nextUrl);
         }
         let targetRole = user.role;
-        if (user.role === 'CUSTOMER' && fulfillmentService && (await fulfillmentService.isShipperUserId(user.id))) {
-          targetRole = 'SHIPPER';
+        if (user.role === 'CUSTOMER' && fulfillmentService) {
+          if (typeof fulfillmentService.resolveOperationalRole === 'function') {
+            const opRole = await fulfillmentService.resolveOperationalRole(user.id);
+            if (opRole) targetRole = opRole;
+          } else if (await fulfillmentService.isShipperUserId(user.id)) {
+            targetRole = 'SHIPPER';
+          }
         }
-        return res.redirect(303, targetRole === 'ADMIN' ? '/admin' : targetRole === 'SHIPPER' ? '/shipper' : '/');
+        return res.redirect(303, targetRole === 'ADMIN' ? '/admin' : targetRole === 'DRIVER' ? '/driver' : targetRole === 'SHIPPER' ? '/shipper' : '/');
       } catch (err) {
         return res.status(err.statusCode || 401).render('login', {
           title: 'Đăng Nhập — HomeDecor Studio',
@@ -1054,18 +1066,26 @@ function createWebController({
           auditRole: typeof req.query.auditRole === 'string' ? req.query.auditRole.trim() : '',
           auditEntityType: typeof req.query.auditEntityType === 'string' ? req.query.auditEntityType.trim() : '',
         };
-        const [dashboard, cartCount, shippers, shipmentMap, allCustomersSafe] = await Promise.all([
+        const [dashboard, cartCount, shippers, drivers, shipmentMap, allCustomersSafe] = await Promise.all([
           adminService.getDashboardOverview(auditFilters),
           loadCartCount(req),
           fulfillmentService ? fulfillmentService.listShippersWithMetrics() : Promise.resolve([]),
+          fulfillmentService && typeof fulfillmentService.listDriversWithMetrics === 'function' ? fulfillmentService.listDriversWithMetrics() : Promise.resolve([]),
           fulfillmentService ? fulfillmentService.loadShipmentEventsMap() : Promise.resolve(new Map()),
           typeof repository.listUsersSafe === 'function' ? repository.listUsersSafe({ role: 'CUSTOMER', limit: 200 }) : Promise.resolve([]),
         ]);
-        const activeShipperIds = new Set((shippers || []).map((s) => s.id));
-        const eligibleCustomersForShipper = (allCustomersSafe || []).filter((u) => !activeShipperIds.has(u.id));
+        const assignedOpIds = new Set([...(shippers || []).map((s) => s.id), ...(drivers || []).map((d) => d.id)]);
+        const eligibleCustomersForShipper = (allCustomersSafe || []).filter((u) => !assignedOpIds.has(u.id));
         const shipmentsByOrderId = {};
         if (shipmentMap && typeof shipmentMap.entries === 'function') {
           for (const [k, v] of shipmentMap.entries()) shipmentsByOrderId[k] = v;
+        }
+        const productsById = new Map((dashboard.products || []).map((p) => [p.id, p]));
+        const orderBulkinessById = {};
+        if (fulfillmentService && typeof fulfillmentService.classifyOrderBulkiness === 'function') {
+          for (const b of dashboard.orders || []) {
+            orderBulkinessById[b.order.id] = fulfillmentService.classifyOrderBulkiness(b, productsById);
+          }
         }
         return res.status(200).render('admin', {
           title: 'Quản Trị Vận Hành — HomeDecor Studio',
@@ -1076,6 +1096,8 @@ function createWebController({
           }),
           dashboard,
           shippers,
+          drivers,
+          orderBulkinessById,
           eligibleCustomersForShipper,
           shipmentsByOrderId,
           carriers: fulfillmentService ? fulfillmentService.PLATFORM_CARRIERS : [],
@@ -1123,6 +1145,30 @@ function createWebController({
             description: 'Cổng quản lý lấy hàng, giao vận và đối soát COD dành cho Shipper.',
             robots: 'noindex, nofollow',
             canonicalPath: '/shipper',
+          }),
+          portal,
+          passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
+          maskedEmail: authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : '',
+          formatViDateTime,
+          cartCount,
+        });
+      } catch (err) {
+        return next(err);
+      }
+    },
+
+    async renderDriverPortal(req, res, next) {
+      try {
+        const [portal, cartCount] = await Promise.all([
+          fulfillmentService.listDriverPortalData(req.user.id),
+          loadCartCount(req),
+        ]);
+        return res.status(200).render('driver', {
+          title: 'Cổng Tài Xế Xe Tải & Giao Lắp — HomeDecor Studio',
+          seo: buildSeo(req, config, {
+            description: 'Cổng quản lý xuất bến, giao lắp nội thất cồng kềnh và đối soát COD dành cho Tài xế xe tải.',
+            robots: 'noindex, nofollow',
+            canonicalPath: '/driver',
           }),
           portal,
           passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),

@@ -31,6 +31,8 @@
   const ROLE_VI = {
     CUSTOMER: 'Khách hàng',
     ADMIN: 'Quản trị viên',
+    SHIPPER: 'Shipper',
+    DRIVER: 'Tài xế xe tải',
     SYSTEM: 'Hệ thống',
   };
   const ACTION_VI = {
@@ -39,6 +41,18 @@
     PAYOS_V2_PAYMENT_PAID_T1: 'Thanh toán PayOS đã xác nhận',
     BANK_QR_PAYMENT_PAID: 'Đã đối soát chuyển khoản VietQR',
     ADMIN_MANUAL_PAYMENT_RECONCILE: 'Admin xác nhận đối soát thanh toán',
+    ORDER_SHIPMENT_DISPATCHED: 'Kho đã tạo vận đơn & điều phối',
+    SHIPPER_PICKED_UP: 'Shipper đã lấy hàng tại kho',
+    SHIPPER_TRANSIT_UPDATE: 'Cập nhật chặng giao hàng',
+    SHIPPER_DELIVERY_COMPLETED: 'Shipper đã giao hàng thành công',
+    SHIPPER_DELIVERY_FAILED: 'Shipper báo giao thất bại',
+    COD_COLLECTED_BY_SHIPPER: 'Shipper đã thu tiền COD',
+    DRIVER_DEPARTED: 'Xe tải đã xuất bến',
+    DRIVER_TRANSIT_UPDATE: 'Cập nhật tiến độ giao lắp',
+    DRIVER_DELIVERY_COMPLETED: 'Tài xế đã hoàn tất giao lắp',
+    DRIVER_DELIVERY_FAILED: 'Tài xế báo giao lắp thất bại',
+    COD_COLLECTED_BY_DRIVER: 'Tài xế đã thu tiền COD',
+    ADMIN_COD_SETTLED: 'Đã đối soát nộp quỹ COD',
     ORDER_SHIPPING: 'Đơn hàng đang được giao',
     ORDER_COMPLETED: 'Đơn hàng hoàn tất',
     ORDER_CANCELLED: 'Đơn hàng đã hủy & hoàn tồn kho',
@@ -47,6 +61,7 @@
   const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
   const isAdminActor = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'ADMIN');
   const isShipperActor = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'SHIPPER');
+  const isDriverActor = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'DRIVER');
   const _shipment = (typeof shipment !== 'undefined' && shipment) ? shipment : null;
   const st = bundle.order.status;
   const isCodOrder = bundle.order.paymentMethod === 'COD';
@@ -65,6 +80,8 @@
 <div class="section-head compact-head">
   <% if (isAdminActor) { %>
     <p><a class="btn btn-secondary btn-sm" href="/admin">← Về bảng quản trị</a></p>
+  <% } else if (isDriverActor) { %>
+    <p><a class="btn btn-secondary btn-sm" href="/driver">← Về cổng Tài xế</a></p>
   <% } else if (isShipperActor) { %>
     <p><a class="btn btn-secondary btn-sm" href="/shipper">← Về cổng Shipper</a></p>
   <% } else { %>
@@ -120,7 +137,7 @@
     <% } %>
     <div class="card-actions no-print">
       <button type="button" class="btn btn-secondary btn-sm" data-action="print-order">In phiếu xác nhận</button>
-      <% if (!isAdminActor && !isShipperActor) { %>
+      <% if (!isAdminActor && !isShipperActor && !isDriverActor) { %>
         <button
           type="button"
           class="btn btn-primary btn-sm"
@@ -258,8 +275,20 @@
     </div>
     <div class="f-spec">
       <div><span>Đơn vị vận chuyển</span><strong><%= _shipment.carrierLabel %></strong></div>
+      <% if (_shipment.driverName) { %>
+        <div><span>Tài xế xe tải</span><strong><%= _shipment.driverName %></strong></div>
+      <% } %>
+      <% if (_shipment.vehiclePlate) { %>
+        <div><span>Biển số xe</span><strong class="mono nowrap"><%= _shipment.vehiclePlate %><% if (_shipment.payloadKg) { %> (<%= _shipment.payloadKg %> kg)<% } %></strong></div>
+      <% } %>
+      <% if (_shipment.assistantName) { %>
+        <div><span>Phụ xe / Lắp đặt</span><span><%= _shipment.assistantName %></span></div>
+      <% } %>
       <% if (_shipment.shipperName) { %>
         <div><span>Shipper phụ trách</span><strong><%= _shipment.shipperName %></strong></div>
+      <% } %>
+      <% if (_shipment.installationVerified) { %>
+        <div><span>Nghiệm thu lắp đặt</span><span class="badge badge-sage">Đã lắp đặt &amp; khách ký nhận</span></div>
       <% } %>
       <% if (_shipment.recipientNote) { %>
         <div><span>Ghi chú giao nhận</span><span><%= _shipment.recipientNote %></span></div>

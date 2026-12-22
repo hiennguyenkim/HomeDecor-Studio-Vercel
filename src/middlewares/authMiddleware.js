@@ -78,8 +78,36 @@ function requireShipper(req, res, next) {
   return next();
 }
 
+function requireDriver(req, res, next) {
+  if (!req.user) {
+    if (expectsJson(req)) {
+      return next(
+        new AppError('Authentication required', {
+          statusCode: 401,
+          code: 'AUTH_REQUIRED',
+          publicMessage: 'Vui lòng đăng nhập bằng tài khoản Tài xế.',
+        })
+      );
+    }
+    return res.redirect('/auth/login');
+  }
+
+  if (req.user.role !== 'DRIVER') {
+    return next(
+      new AppError('Driver role required', {
+        statusCode: 403,
+        code: 'FORBIDDEN_DRIVER_ONLY',
+        publicMessage: 'Bạn không có quyền truy cập Cổng Tài xế.',
+      })
+    );
+  }
+
+  return next();
+}
+
 module.exports = Object.freeze({
   requireAuth,
   requireAdmin,
   requireShipper,
+  requireDriver,
 });

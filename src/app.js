@@ -180,14 +180,16 @@ function createApp({
     repository,
     config,
     resolveEffectiveRole: async (user) => {
-      if (
-        user &&
-        user.role === 'CUSTOMER' &&
-        services.fulfillmentService &&
-        typeof services.fulfillmentService.isShipperUserId === 'function' &&
-        (await services.fulfillmentService.isShipperUserId(user.id))
-      ) {
-        return 'SHIPPER';
+      if (user && user.role === 'CUSTOMER' && services.fulfillmentService) {
+        if (typeof services.fulfillmentService.resolveOperationalRole === 'function') {
+          const opRole = await services.fulfillmentService.resolveOperationalRole(user.id);
+          if (opRole) return opRole;
+        } else if (
+          typeof services.fulfillmentService.isShipperUserId === 'function' &&
+          (await services.fulfillmentService.isShipperUserId(user.id))
+        ) {
+          return 'SHIPPER';
+        }
       }
       return user ? user.role : 'CUSTOMER';
     },
