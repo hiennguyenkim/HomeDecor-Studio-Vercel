@@ -73,7 +73,7 @@ function createApp({
 
   const staticRoot = path.join(__dirname, 'public');
   const assetVersionHash = crypto.createHash('sha256');
-  for (const rel of ['css/fonts.css', 'css/studio.css', 'js/app.js', 'js/fusion.js', 'js/studio.js']) {
+  for (const rel of ['css/fonts.css', 'css/studio.css', 'js/app.js', 'js/fusion.js', 'js/studio.js', 'js/studio3d.js']) {
     const abs = path.join(staticRoot, rel);
     if (fs.existsSync(abs)) {
       assetVersionHash.update(rel);
