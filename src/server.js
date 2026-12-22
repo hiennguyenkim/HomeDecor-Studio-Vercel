@@ -135,16 +135,17 @@ function createRuntime(options = {}) {
     config,
     paymentGatewayService,
   });
+  const fulfillmentService = createFulfillmentService({
+    repository,
+    checkoutAndOrderService,
+    logger,
+  });
   const adminService = createAdminService({
     repository,
     catalogService,
     checkoutAndOrderService,
     outboxWorkerService,
-  });
-  const fulfillmentService = createFulfillmentService({
-    repository,
-    checkoutAndOrderService,
-    logger,
+    fulfillmentService,
   });
   const backgroundWorker = createBackgroundWorker({
     repository,

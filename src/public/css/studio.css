@@ -2370,6 +2370,27 @@ td .media-row { align-items: flex-start; }
   margin-bottom: 14px;
 }
 
+.admin-filter-row-end {
+  align-items: flex-end;
+}
+
+.admin-filter-row-end .field {
+  flex: 1 1 220px;
+  margin-bottom: 0;
+}
+
+.admin-filter-row-end .input,
+.admin-filter-row-end .select {
+  width: 100%;
+  min-width: 0;
+}
+
+.admin-filter-row-end .header-actions {
+  flex-shrink: 0;
+  min-height: 44px;
+  align-items: center;
+}
+
 .admin-filter-row .input,
 .admin-filter-row .select {
   width: auto;

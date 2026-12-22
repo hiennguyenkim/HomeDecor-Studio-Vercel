@@ -1,4 +1,22 @@
 <%- include('partials/header', { title, cartCount, seo }) %>
+<%
+  const _fmtDate = typeof formatViDateTime === 'function' ? formatViDateTime : function (v) { return v || '—'; };
+  const ROLE_BADGE = {
+    ADMIN: 'badge-dark',
+    DRIVER: 'badge-amber',
+    SHIPPER: 'badge-sage',
+    CUSTOMER: '',
+  };
+  const STATUS_VI = {
+    PENDING: 'Chờ xử lý',
+    PAID: 'Đã thanh toán',
+    SHIPPING: 'Đang giao',
+    COMPLETED: 'Hoàn tất',
+    CANCELLED: 'Đã hủy',
+    REFUNDED: 'Đã hoàn tiền',
+  };
+  const _op = detail.customer.operationalMeta || null;
+%>
 
 <div class="section-head">
   <div>
@@ -6,7 +24,7 @@
     <p class="muted mono">ID: <%= detail.customer.id %> · Vai trò: <%= detail.customer.role %></p>
   </div>
   <div class="header-actions">
-    <a class="btn btn-secondary btn-sm" href="/admin/customers">← Danh sách khách hàng</a>
+    <a class="btn btn-secondary btn-sm" href="/admin/customers">← Danh sách tài khoản</a>
     <a class="btn btn-secondary btn-sm" href="/admin">Bảng Quản Trị</a>
   </div>
 </div>
@@ -17,10 +35,23 @@
     <p><strong>Họ tên:</strong> <%= detail.customer.fullName %></p>
     <p><strong>Email:</strong> <span class="mono"><%= detail.customer.email %></span></p>
     <p><strong>Số điện thoại:</strong> <span class="mono"><%= detail.customer.phone || '—' %></span></p>
-    <p><strong>Vai trò:</strong> <span class="badge"><%= detail.customer.role %></span></p>
-    <p><strong>Ngày tạo (+07:00):</strong> <span class="mono"><%= detail.customer.createdAt || '—' %></span></p>
+    <p><strong>Vai trò:</strong> <span class="badge <%= ROLE_BADGE[detail.customer.role] || '' %>"><%= detail.customer.role %></span></p>
+    <% if (detail.customer.role === 'DRIVER' && _op) { %>
+      <div class="alert alert-info">
+        <strong>Thông tin đội xe tải (HDS Truck):</strong><br>
+        Biển số: <span class="mono"><strong><%= _op.vehiclePlate || '—' %></strong></span> · Tải trọng: <strong><%= _op.payloadKg || 1000 %> kg</strong><br>
+        Loại xe: <%= _op.vehicleNote || '—' %> · Khu vực: <%= _op.zone || '—' %>
+        <% if (_op.assistantName) { %><br>Phụ xe / Lắp đặt: <strong><%= _op.assistantName %></strong><% } %>
+      </div>
+    <% } else if (detail.customer.role === 'SHIPPER' && _op) { %>
+      <div class="alert alert-info">
+        <strong>Thông tin Shipper (HDS Express):</strong><br>
+        Phương tiện: <%= _op.vehicleNote || '—' %> · Khu vực: <%= _op.zone || '—' %>
+      </div>
+    <% } %>
+    <p><strong>Ngày tạo:</strong> <span class="nowrap"><%= detail.customer.createdAt ? _fmtDate(detail.customer.createdAt) : '—' %></span></p>
     <p><strong>Số bản phối phòng đã lưu:</strong> <strong><%= detail.roomDraftCount %></strong></p>
-    <p><strong>Số lần đăng nhập sai:</strong> <%= detail.customer.failedLoginAttempts %><% if (detail.customer.lockedUntil) { %> · <span class="badge badge-danger">Khóa tới <%= detail.customer.lockedUntil %></span><% } %></p>
+    <p><strong>Số lần đăng nhập sai:</strong> <%= detail.customer.failedLoginAttempts %><% if (detail.customer.lockedUntil) { %> · <span class="badge badge-danger">Khóa tới <%= _fmtDate(detail.customer.lockedUntil) %></span><% } %></p>
     <p class="muted">Các trường nhạy cảm (password_hash, session_id, csrf_token, guest_token) không được truy vấn và không bao giờ trả về.</p>
   </div>
 
@@ -30,7 +61,7 @@
       <table>
         <thead>
           <tr>
-            <th>Thời gian (+07:00)</th>
+            <th>Thời gian</th>
             <th>Phiên bản</th>
             <th>Trạng thái</th>
           </tr>
@@ -41,7 +72,7 @@
           <% } else { %>
             <% detail.consentHistory.forEach(function(log) { %>
               <tr>
-                <td class="mono"><%= log.createdAt %></td>
+                <td class="nowrap"><%= _fmtDate(log.createdAt) %></td>
                 <td class="mono"><%= log.noticeVersion %></td>
                 <td><span class="badge <%= log.action === 'ACCEPTED' ? 'badge-sage' : 'badge-amber' %>"><%= log.action %></span></td>
               </tr>
@@ -63,20 +94,20 @@
           <th>Trạng thái</th>
           <th>PTTT</th>
           <th>Tổng tiền</th>
-          <th>Ngày tạo (+07:00)</th>
+          <th>Ngày tạo</th>
         </tr>
       </thead>
       <tbody>
         <% if (detail.orders.length === 0) { %>
-          <tr><td colspan="5" class="muted">Khách hàng chưa có đơn hàng nào.</td></tr>
+          <tr><td colspan="5" class="muted">Tài khoản chưa có đơn hàng nào.</td></tr>
         <% } else { %>
           <% detail.orders.forEach(function(b) { %>
             <tr>
               <td><a class="mono" href="/orders/<%= encodeURIComponent(b.order.id) %>"><strong><%= b.order.orderCode %></strong></a></td>
-              <td><span class="badge"><%= b.order.status %></span></td>
-              <td><%= b.order.paymentMethod %> (<%= b.payment ? b.payment.status : 'N/A' %>)</td>
-              <td><strong><%= b.order.finalAmountFormatted %></strong></td>
-              <td class="mono"><%= b.order.createdAt %></td>
+              <td><span class="badge <%= b.order.status === 'COMPLETED' || b.order.status === 'PAID' ? 'badge-sage' : b.order.status === 'CANCELLED' || b.order.status === 'REFUNDED' ? 'badge-danger' : 'badge-amber' %>"><%= STATUS_VI[b.order.status] || b.order.status %></span></td>
+              <td><%= b.order.paymentMethod %> (<%= b.payment ? (STATUS_VI[b.payment.status] || b.payment.status) : 'N/A' %>)</td>
+              <td class="price-nowrap"><strong><%= b.order.finalAmountFormatted %></strong></td>
+              <td class="nowrap"><%= _fmtDate(b.order.createdAt) %></td>
             </tr>
           <% }) %>
         <% } %>

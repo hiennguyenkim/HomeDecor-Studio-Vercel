@@ -106,7 +106,37 @@ function buildProductSearchText({ name, sku, material, productType, style }) {
   return normalizeSearchText(`${name} ${sku} ${material} ${productType} ${style}`).slice(0, 512);
 }
 
-function createAdminService({ repository, catalogService, checkoutAndOrderService, outboxWorkerService }) {
+function isConfirmedPaidOrder(bundle) {
+  const st = bundle && bundle.order ? bundle.order.status : '';
+  const paySt = bundle && bundle.payment ? bundle.payment.status : '';
+  if (st === 'CANCELLED' || st === 'REFUNDED') return false;
+  return st === 'COMPLETED' || st === 'PAID' || (st === 'SHIPPING' && paySt === 'PAID');
+}
+
+function createAdminService({ repository, catalogService, checkoutAndOrderService, outboxWorkerService, fulfillmentService = null }) {
+  async function fetchEffectiveRoleMaps() {
+    if (fulfillmentService && typeof fulfillmentService.loadOperationalRoleMaps === 'function') {
+      return fulfillmentService.loadOperationalRoleMaps({ forceRefresh: true });
+    }
+    return { shippers: new Map(), drivers: new Map() };
+  }
+
+  function resolveUserEffectiveRole(user, roleMaps) {
+    if (!user) return 'CUSTOMER';
+    if (user.role === 'ADMIN') return 'ADMIN';
+    const uid = String(user.id);
+    if (roleMaps && roleMaps.drivers && roleMaps.drivers.has(uid)) return 'DRIVER';
+    if (roleMaps && roleMaps.shippers && roleMaps.shippers.has(uid)) return 'SHIPPER';
+    return user.role;
+  }
+
+  function extractOperationalMeta(user, roleMaps) {
+    if (!user || user.role === 'ADMIN' || !roleMaps) return null;
+    const uid = String(user.id);
+    if (roleMaps.drivers && roleMaps.drivers.has(uid)) return roleMaps.drivers.get(uid);
+    if (roleMaps.shippers && roleMaps.shippers.has(uid)) return roleMaps.shippers.get(uid);
+    return null;
+  }
   let imageOverrideCache = { loadedAtMs: 0, map: new Map() };
   const IMAGE_CACHE_TTL_MS = 10000;
 
@@ -582,7 +612,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
       }
     };
 
-    const [products, categories, combos, customersSafe, orderBundles, inventoryLogs, auditLogs, outboxEvents, webhookEvents, bankNotifState, assetReadiness] =
+    const [products, categories, combos, customersSafe, orderBundles, inventoryLogs, auditLogs, outboxEvents, webhookEvents, bankNotifState, assetReadiness, roleMaps] =
       await Promise.all([
         repository.listProducts({ includeDeleted: true }),
         listCategoriesWithCounts(),
@@ -595,6 +625,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
         repository.listWebhookEvents(),
         bankNotifLoader(),
         catalogService.getAssetReadinessSummary(),
+        fetchEffectiveRoleMaps(),
       ]);
 
     let completedRevenueVnd = 0n;
@@ -612,7 +643,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
       const st = b.order.status;
       if (Object.prototype.hasOwnProperty.call(statusCounts, st)) statusCounts[st] += 1;
       totalOrdersAmountVnd += BigInt(b.order.finalAmountVnd);
-      if (st === 'COMPLETED' || st === 'PAID') {
+      if (isConfirmedPaidOrder(b)) {
         completedRevenueVnd += BigInt(b.order.finalAmountVnd);
       }
     }
@@ -628,7 +659,9 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
       kpis: {
         totalProducts: activeProducts.length,
         totalCategories: categories.length,
-        totalCustomers: customersSafe.filter((u) => u.role === 'CUSTOMER').length,
+        totalCustomers: customersSafe.filter((u) => resolveUserEffectiveRole(u, roleMaps) === 'CUSTOMER').length,
+        totalShippers: customersSafe.filter((u) => resolveUserEffectiveRole(u, roleMaps) === 'SHIPPER').length,
+        totalDrivers: customersSafe.filter((u) => resolveUserEffectiveRole(u, roleMaps) === 'DRIVER').length,
         lowStockThreshold: LOW_STOCK_THRESHOLD,
         lowStockCount: lowStockProducts.length,
         totalOrders: orderBundles.length,
@@ -1114,28 +1147,35 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
   }
 
   async function listCustomers({ q = '', role = '' } = {}) {
-    const [users, orderBundles] = await Promise.all([
-      repository.listUsersSafe({ q: q || null, role: role || null, limit: 200 }),
+    const normalizedRole = String(role || '').trim().toUpperCase();
+    const dbRoleFilter = normalizedRole === 'ADMIN' ? 'ADMIN' : normalizedRole ? 'CUSTOMER' : null;
+    const [users, orderBundles, roleMaps] = await Promise.all([
+      repository.listUsersSafe({ q: q || null, role: dbRoleFilter, limit: 200 }),
       repository.listAllOrders(),
+      fetchEffectiveRoleMaps(),
     ]);
     const statsByUser = new Map();
     for (const b of orderBundles) {
       const uid = b.order.userId;
       const cur = statsByUser.get(uid) || { orderCount: 0, confirmedSpendVnd: 0n };
       cur.orderCount += 1;
-      if (b.order.status === 'PAID' || b.order.status === 'COMPLETED') {
+      if (isConfirmedPaidOrder(b)) {
         cur.confirmedSpendVnd += BigInt(b.order.finalAmountVnd);
       }
       statsByUser.set(uid, cur);
     }
-    return users.map((u) => {
+    const rows = users.map((u) => {
       const st = statsByUser.get(u.id) || { orderCount: 0, confirmedSpendVnd: 0n };
+      const effectiveRole = resolveUserEffectiveRole(u, roleMaps);
+      const opMeta = extractOperationalMeta(u, roleMaps);
       return {
         id: u.id,
         email: u.email,
         fullName: u.fullName,
         phone: u.phone || null,
-        role: u.role,
+        role: effectiveRole,
+        dbRole: u.role,
+        operationalMeta: opMeta,
         privacyNoticeAcknowledgedAt: u.privacyNoticeAcknowledgedAt || null,
         failedLoginAttempts: Number(u.failedLoginAttempts || 0),
         lockedUntil: u.lockedUntil || null,
@@ -1146,6 +1186,7 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
         confirmedSpendFormatted: formatVndDisplay(st.confirmedSpendVnd),
       };
     });
+    return normalizedRole ? rows.filter((r) => r.role === normalizedRole) : rows;
   }
 
   async function getCustomerDetail(customerId) {
@@ -1157,18 +1198,23 @@ function createAdminService({ repository, catalogService, checkoutAndOrderServic
         publicMessage: 'Không tìm thấy tài khoản khách hàng.',
       });
     }
-    const [orders, consentHistory, drafts] = await Promise.all([
+    const [orders, consentHistory, drafts, roleMaps] = await Promise.all([
       repository.listOrdersByUser(customerId),
       repository.listConsentLogsByUser(customerId),
       repository.listRoomDraftsByUser(customerId),
+      fetchEffectiveRoleMaps(),
     ]);
+    const effectiveRole = resolveUserEffectiveRole(user, roleMaps);
+    const opMeta = extractOperationalMeta(user, roleMaps);
     return {
       customer: {
         id: user.id,
         email: user.email,
         fullName: user.fullName,
         phone: user.phone || null,
-        role: user.role,
+        role: effectiveRole,
+        dbRole: user.role,
+        operationalMeta: opMeta,
         privacyNoticeAcknowledgedAt: user.privacyNoticeAcknowledgedAt || null,
         failedLoginAttempts: Number(user.failedLoginAttempts || 0),
         lockedUntil: user.lockedUntil || null,

@@ -268,7 +268,63 @@ describe('32 — HDS Truck DRIVER Role, Bulky Furniture Installation Flow, Role 
       assert.equal(settled.json.kpis.codHeldVnd, '0');
       assert.equal(settled.json.kpis.codSettledVnd, bulkyOrd.json.order.finalAmountVnd);
 
-      // 11. Admin revokes Driver B -> immediately loses access
+      // 11. Admin /admin/customers reflects effective roles (DRIVER w/ plate, SHIPPER), filters accurately, & counts PAID+SHIPPING in confirmedSpend
+      const custAll = await admin.req('/api/v1/admin/customers');
+      assert.equal(custAll.status, 200);
+      const drvRow = custAll.json.customers.find((c) => c.email === 'driver.a@homedecor.local');
+      assert.ok(drvRow);
+      assert.equal(drvRow.role, 'DRIVER');
+      assert.equal(drvRow.operationalMeta.vehiclePlate, '51C-842.19');
+      const shpRow = custAll.json.customers.find((c) => c.email === 'shp.express@homedecor.local');
+      assert.ok(shpRow);
+      assert.equal(shpRow.role, 'SHIPPER');
+
+      const onlyDrivers = await admin.req('/api/v1/admin/customers?role=DRIVER');
+      assert.equal(onlyDrivers.status, 200);
+      assert.ok(onlyDrivers.json.customers.length >= 2);
+      assert.ok(onlyDrivers.json.customers.every((c) => c.role === 'DRIVER'));
+
+      const onlyCustomers = await admin.req('/api/v1/admin/customers?role=CUSTOMER');
+      assert.ok(onlyCustomers.json.customers.every((c) => c.role === 'CUSTOMER'));
+
+      const custPageHtml = await admin.req('/admin/customers', { headers: { Accept: 'text/html' } });
+      assert.equal(custPageHtml.status, 200);
+      assert.ok(custPageHtml.text.includes('DRIVER (Tài xế)'));
+      assert.ok(custPageHtml.text.includes('51C-842.19'));
+      assert.ok(custPageHtml.text.includes('value="DRIVER"'));
+      assert.ok(custPageHtml.text.includes('value="SHIPPER"'));
+
+      // Verify paid-online + SHIPPING counts as confirmedSpendVnd & confirmedRevenueVnd!
+      assert.equal((await cust.req('/api/v1/cart/items', { method: 'POST', body: { productId: 'p-02', quantity: 1 } })).status, 200);
+      const onlineOrd = await cust.req('/api/v1/checkout', {
+        method: 'POST',
+        headers: { 'Idempotency-Key': 'driver-paid-shipping-rev-1' },
+        body: { recipientName: 'Khách Online', phone: '0912345679', address: '12 Lê Lợi, Quận 1', province: 'TP. Hồ Chí Minh', paymentMethod: 'PAYOS' },
+      });
+      assert.equal(onlineOrd.status, 201);
+      const o2 = onlineOrd.json.order.id;
+      assert.equal((await admin.req(`/api/v1/admin/orders/${o2}/manual-payment-reconcile`, {
+        method: 'POST',
+        body: {
+          expectedOrderCode: onlineOrd.json.order.orderCode,
+          expectedAmountVnd: onlineOrd.json.order.finalAmountVnd,
+          providerEvidenceRef: 'PAYOS-REV-CHECK-01',
+          reason: 'Verify SHIPPING+PAID revenue accounting',
+        },
+      })).status, 200);
+      assert.equal((await admin.req(`/api/v1/admin/orders/${o2}/transition`, {
+        method: 'POST',
+        body: { toStatus: 'SHIPPING', trackingCode: 'HDS-REV-CHECK-01' },
+      })).status, 200);
+      const expectedSpend = String(BigInt(bulkyOrd.json.order.finalAmountVnd) + BigInt(onlineOrd.json.order.finalAmountVnd));
+      const custAfterRev = await admin.req('/api/v1/admin/customers?role=CUSTOMER');
+      const custRow = custAfterRev.json.customers.find((c) => c.email === 'customer@homedecor.local');
+      assert.equal(custRow.confirmedSpendVnd, expectedSpend);
+      const admDash = await admin.req('/api/v1/admin/dashboard');
+      assert.equal(admDash.json.kpis.confirmedRevenueVnd, expectedSpend);
+      assert.equal(admDash.json.kpis.totalCustomers, 1);
+
+      // 12. Admin revokes Driver B -> immediately loses access
       assert.equal((await admin.req(`/api/v1/admin/drivers/${drvBRes.json.driver.userId}/revoke`, { method: 'POST', body: {} })).status, 200);
       assert.equal((await driverB.req('/api/v1/driver/dashboard')).status, 403);
     } finally {

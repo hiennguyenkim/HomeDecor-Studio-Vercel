@@ -1222,6 +1222,7 @@ function createWebController({
           }),
           customers,
           filters,
+          formatViDateTime,
           cartCount,
         });
       } catch (err) {
@@ -1243,6 +1244,7 @@ function createWebController({
             canonicalPath: `/admin/customers/${encodeURIComponent(detail.customer.id)}`,
           }),
           detail,
+          formatViDateTime,
           cartCount,
         });
       } catch (err) {
