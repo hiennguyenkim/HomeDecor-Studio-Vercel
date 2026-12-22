@@ -74,8 +74,38 @@ if (root) {
   let currentCamMode = 'iso';
   let selectedUid = null;
   let currentItemsByUid = new Map();
+  const elevationCmByUid = new Map();
   let lastRoomDims = { widthM: 4.2, depthM: 3.8, wallH: 2.8, preset: 'LIVING_ROOM' };
   const disposableResources = [];
+
+  function isWallMountedItem(item) {
+    if (!item || !item.isPreset) return false;
+    const code = String(item.presetObjectCode || '').toUpperCase();
+    return code.includes('TV') || code.includes('WINDOW');
+  }
+
+  function getDefaultElevationCm(item) {
+    if (!item || !item.isPreset) return 0;
+    const code = String(item.presetObjectCode || '').toUpperCase();
+    if (code.includes('TV')) return 95;
+    if (code.includes('WINDOW')) return 100;
+    return 0;
+  }
+
+  function getItemMaxElevationCm(item) {
+    const wallHCm = Math.round((lastRoomDims.wallH || 2.8) * 100);
+    const hCm = Math.max(10, Number(item && item.heightCm) || 60);
+    return Math.max(0, wallHCm - hCm);
+  }
+
+  function getItemElevationCm(item) {
+    if (!item) return 0;
+    if (item.productType === 'rug' || (!item.isPreset && Number(item.heightCm) <= 6)) return 0;
+    if (elevationCmByUid.has(item.uid)) return elevationCmByUid.get(item.uid);
+    const def = getDefaultElevationCm(item);
+    elevationCmByUid.set(item.uid, def);
+    return def;
+  }
 
   function track(res) {
     if (res) disposableResources.push(res);
@@ -659,7 +689,7 @@ if (root) {
     const item = selectedUid ? currentItemsByUid.get(selectedUid) : null;
     if (!item) {
       const hint = document.createElement('span');
-      hint.textContent = 'Kéo trực tiếp vật thể để di chuyển trên sàn · Kéo khoảng trống để xoay camera 360° · Click món đồ để xoay/xuất riêng .glb.';
+      hint.textContent = 'Kéo đồ để trượt sàn (Tivi/Cửa sổ kéo lên/xuống trên tường) · Kéo chỗ trống xoay 360° · Click món đồ để nâng/hạ, xoay hoặc xuất .glb.';
       selectedCard.appendChild(hint);
       return;
     }
@@ -667,9 +697,12 @@ if (root) {
     info.className = 'studio-3d-selected-info';
     const strong = document.createElement('strong');
     strong.textContent = item.label;
+    const curElevCm = Math.round(getItemElevationCm(item));
     const dims = document.createElement('span');
     dims.className = 'badge badge-sage mono';
-    dims.textContent = item.widthCm + '×' + item.depthCm + '×' + item.heightCm + ' cm · ' + Math.round(item.rotationDeg || 0) + '°';
+    dims.textContent =
+      item.widthCm + '×' + item.depthCm + '×' + item.heightCm + ' cm · ' + Math.round(item.rotationDeg || 0) + '°' +
+      (curElevCm > 0 ? ' · cao ' + curElevCm + 'cm' : '');
     info.appendChild(strong);
     info.appendChild(dims);
     if (item.material) {
@@ -709,6 +742,32 @@ if (root) {
     rotR.textContent = 'Xoay +15°';
     rotR.addEventListener('click', function () { rotateBy(15); });
 
+    const isItemRug = item.productType === 'rug' || (!item.isPreset && Number(item.heightCm) <= 6);
+    const elevateBy = function (deltaCm) {
+      const obj = furnitureGroup && furnitureGroup.children.find(function (c) { return c.userData.uid === item.uid; });
+      if (!obj || isItemRug) return;
+      const maxElev = getItemMaxElevationCm(item);
+      const nextElev = Math.max(0, Math.min(maxElev, Math.round(getItemElevationCm(item) + deltaCm)));
+      elevationCmByUid.set(item.uid, nextElev);
+      obj.position.y = (Number(obj.userData.baseOffsetY) || 0) + nextElev / 100;
+      runCollisionAndSelectionHelpers();
+      updateSelectedHud();
+    };
+
+    const elevDown = document.createElement('button');
+    elevDown.type = 'button';
+    elevDown.className = 'btn btn-secondary btn-xs';
+    elevDown.textContent = 'Hạ -10cm';
+    elevDown.disabled = isItemRug;
+    elevDown.addEventListener('click', function () { elevateBy(-10); });
+
+    const elevUp = document.createElement('button');
+    elevUp.type = 'button';
+    elevUp.className = 'btn btn-secondary btn-xs';
+    elevUp.textContent = 'Nâng +10cm';
+    elevUp.disabled = isItemRug;
+    elevUp.addEventListener('click', function () { elevateBy(10); });
+
     const exportOne = document.createElement('button');
     exportOne.type = 'button';
     exportOne.className = 'btn btn-secondary btn-xs';
@@ -732,6 +791,10 @@ if (root) {
 
     actions.appendChild(rotL);
     actions.appendChild(rotR);
+    if (!isItemRug) {
+      actions.appendChild(elevDown);
+      actions.appendChild(elevUp);
+    }
     actions.appendChild(exportOne);
     actions.appendChild(delBtn);
     selectedCard.appendChild(actions);
@@ -844,23 +907,26 @@ if (root) {
     floorItems.forEach(function (item) {
       const meshGroup = buildFurnitureMesh(item);
       const isRug = Boolean(meshGroup.userData.isRug);
-      const isWallItem = item.productType === 'mirror' || (item.isPreset && String(item.presetObjectCode || '').includes('TV'));
+      const wallMounted = isWallMountedItem(item);
+      const isWallItem = wallMounted || item.productType === 'mirror' || (item.isPreset && String(item.presetObjectCode || '').toUpperCase().includes('DOOR'));
+      meshGroup.userData.wallMounted = wallMounted;
       const posX = (item.xRatio - 0.5) * (widthM - 0.35);
       // Map 2.5D yRatio cleanly into room depth (keeping wall items close to back wall)
       const normZ = Math.max(0, Math.min(1, (item.yRatio - 0.25) / 0.65));
-      const posZ = isWallItem
-        ? -depthM / 2 + 0.14
-        : -depthM / 2 + 0.55 + normZ * (depthM - 1.1);
+      const posZ = wallMounted
+        ? -depthM / 2 + 0.05
+        : isWallItem
+          ? -depthM / 2 + 0.14
+          : -depthM / 2 + 0.55 + normZ * (depthM - 1.1);
 
       meshGroup.rotation.y = (-Number(item.rotationDeg || 0) * Math.PI) / 180;
       meshGroup.position.set(posX, 0, posZ);
       meshGroup.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(meshGroup);
-      if (isRug) {
-        meshGroup.position.y = 0.002 - box.min.y;
-      } else {
-        meshGroup.position.y = -box.min.y;
-      }
+      const baseOffsetY = isRug ? 0.002 - box.min.y : -box.min.y;
+      meshGroup.userData.baseOffsetY = baseOffsetY;
+      const elevCm = isRug ? 0 : Math.min(getItemMaxElevationCm(item), getItemElevationCm(item));
+      meshGroup.position.y = baseOffsetY + elevCm / 100;
       furnitureGroup.add(meshGroup);
     });
 
@@ -956,10 +1022,11 @@ if (root) {
       helperGroup = new THREE.Group();
       scene.add(roomGroup, furnitureGroup, helperGroup);
 
-      // Direct 3D floor dragging (capture phase pauses OrbitControls ONLY when grabbing furniture)
+      // Direct 3D dragging: wall-mounted items (TV_55, WINDOW) slide X/Y vertically on the back wall; floor items slide X/Z on floor
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
       const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const wallPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 1.9);
       const dragHitPoint = new THREE.Vector3();
       const dragOffset = new THREE.Vector3();
       let draggingNode = null;
@@ -990,10 +1057,16 @@ if (root) {
       const syncMeshPositionTo2D = function (node) {
         const item = node && node.userData ? currentItemsByUid.get(node.userData.uid) : null;
         if (!item || !window.HdsStudioBridge || typeof window.HdsStudioBridge.updateItemTransform !== 'function') return;
-        const { widthM, depthM } = lastRoomDims;
+        const { widthM, depthM, wallH } = lastRoomDims;
         const xRatio = Math.max(0.03, Math.min(0.95, node.position.x / Math.max(0.5, widthM - 0.35) + 0.5));
-        const normZ = (node.position.z - (-depthM / 2 + 0.55)) / Math.max(0.5, depthM - 1.1);
-        const yRatio = Math.max(0.03, Math.min(0.95, normZ * 0.65 + 0.25));
+        let yRatio;
+        if (node.userData.wallMounted) {
+          const elevCm = getItemElevationCm(item);
+          yRatio = Math.max(0.08, Math.min(0.46, 0.44 - (elevCm / Math.max(100, wallH * 100)) * 0.34));
+        } else {
+          const normZ = (node.position.z - (-depthM / 2 + 0.55)) / Math.max(0.5, depthM - 1.1);
+          yRatio = Math.max(0.03, Math.min(0.95, normZ * 0.65 + 0.25));
+        }
         item.xRatio = Number(xRatio.toFixed(4));
         item.yRatio = Number(yRatio.toFixed(4));
         window.HdsStudioBridge.updateItemTransform(item.uid, { xRatio: item.xRatio, yRatio: item.yRatio });
@@ -1010,7 +1083,7 @@ if (root) {
           }
           return;
         }
-        // Select and start direct floor drag — prevent OrbitControls from stealing this pointer gesture
+        // Select and start direct drag — prevent OrbitControls from stealing this pointer gesture
         ev.stopPropagation();
         selectedUid = hitNode.userData.uid;
         draggingNode = hitNode;
@@ -1020,7 +1093,14 @@ if (root) {
         host3d.classList.add('is-dragging-item');
         updatePointerNdc(ev);
         raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(floorPlane, dragHitPoint)) {
+        if (hitNode.userData.wallMounted) {
+          wallPlane.set(new THREE.Vector3(0, 0, 1), lastRoomDims.depthM / 2 - 0.05);
+          if (raycaster.ray.intersectPlane(wallPlane, dragHitPoint)) {
+            dragOffset.set(hitNode.position.x - dragHitPoint.x, hitNode.position.y - dragHitPoint.y, 0);
+          } else {
+            dragOffset.set(0, 0, 0);
+          }
+        } else if (raycaster.ray.intersectPlane(floorPlane, dragHitPoint)) {
           dragOffset.set(hitNode.position.x - dragHitPoint.x, 0, hitNode.position.z - dragHitPoint.z);
         } else {
           dragOffset.set(0, 0, 0);
@@ -1041,8 +1121,28 @@ if (root) {
         }
         updatePointerNdc(ev);
         raycaster.setFromCamera(pointer, camera);
-        if (!raycaster.ray.intersectPlane(floorPlane, dragHitPoint)) return;
         const { widthM, depthM } = lastRoomDims;
+        if (draggingNode.userData.wallMounted) {
+          wallPlane.set(new THREE.Vector3(0, 0, 1), depthM / 2 - 0.05);
+          if (!raycaster.ray.intersectPlane(wallPlane, dragHitPoint)) return;
+          const item = currentItemsByUid.get(draggingNode.userData.uid);
+          const baseOffsetY = Number(draggingNode.userData.baseOffsetY) || 0;
+          const maxElevCm = getItemMaxElevationCm(item);
+          const nextX = Math.max(-widthM / 2 + 0.12, Math.min(widthM / 2 - 0.12, dragHitPoint.x + dragOffset.x));
+          const rawElevCm = (dragHitPoint.y + dragOffset.y - baseOffsetY) * 100;
+          const nextElevCm = Math.max(0, Math.min(maxElevCm, Math.round(rawElevCm)));
+          const nextY = baseOffsetY + nextElevCm / 100;
+          if (Math.hypot(nextX - draggingNode.position.x, nextY - draggingNode.position.y) > 0.005) {
+            dragMoved = true;
+          }
+          draggingNode.position.x = nextX;
+          draggingNode.position.y = nextY;
+          draggingNode.position.z = -depthM / 2 + 0.05;
+          if (item) elevationCmByUid.set(item.uid, nextElevCm);
+          runCollisionAndSelectionHelpers();
+          return;
+        }
+        if (!raycaster.ray.intersectPlane(floorPlane, dragHitPoint)) return;
         const nextX = Math.max(-widthM / 2 + 0.12, Math.min(widthM / 2 - 0.12, dragHitPoint.x + dragOffset.x));
         const nextZ = Math.max(-depthM / 2 + 0.12, Math.min(depthM / 2 - 0.12, dragHitPoint.z + dragOffset.z));
         if (Math.hypot(nextX - draggingNode.position.x, nextZ - draggingNode.position.z) > 0.005) {

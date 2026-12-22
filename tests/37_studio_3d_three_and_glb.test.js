@@ -64,6 +64,11 @@ describe('37 — Studio 3D WebGL (Self-hosted Three.js 0.188.0) & glTF/AR Export
       assert.ok(js3d.includes('isDraggingItem'));
       assert.ok(js3d.includes('Xoay -15°'));
       assert.ok(js3d.includes('Xoay +15°'));
+      assert.ok(js3d.includes('isWallMountedItem'));
+      assert.ok(js3d.includes('elevationCmByUid'));
+      assert.ok(js3d.includes('wallPlane'));
+      assert.ok(js3d.includes('Hạ -10cm'));
+      assert.ok(js3d.includes('Nâng +10cm'));
       assert.ok(js3d.includes('updateItemTransform'));
       assert.ok(js2d.includes('updateItemTransform(uid, patch)'));
       assert.ok(js2d.includes('removeByUid(uid)'));
