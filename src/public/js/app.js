@@ -898,7 +898,8 @@
           const secStart = Number((res && res.cooldownSeconds) || 60);
           let remaining = secStart;
           if (otpStatus) {
-            otpStatus.textContent = 'Đã gửi OTP tới ' + ((res && res.maskedEmail) || 'email của bạn') + ' (hiệu lực ' + ((res && res.expiresMinutes) || 5) + ' phút).';
+            const routeNote = res && res.routedToFallback ? ' (chuyển tiếp tài khoản nội bộ)' : '';
+            otpStatus.textContent = 'Đã gửi OTP' + routeNote + ' tới ' + ((res && res.maskedEmail) || 'email của bạn') + ' (hiệu lực ' + ((res && res.expiresMinutes) || 5) + ' phút).';
           }
           showToast('Đã gửi mã OTP xác nhận về email.', 'success');
           if (otpCountdownTimer) window.clearInterval(otpCountdownTimer);

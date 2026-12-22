@@ -309,6 +309,7 @@ const rawEnvSchema = z
     RESEND_API_KEY: z.string().trim().optional().default(''),
     EMAIL_WEBHOOK_URL: z.string().trim().optional().default(''),
     EMAIL_WEBHOOK_TOKEN: z.string().trim().optional().default(''),
+    STAFF_OTP_FALLBACK_EMAIL: z.string().trim().optional().default(''),
     // Google OAuth 2.0 Sign-In (PKCE + JWKS RS256, strictly OFF by default)
     FEATURE_GOOGLE_OAUTH: createBooleanSchema(false),
     GOOGLE_OAUTH_CLIENT_ID: z.string().trim().optional().default(''),
@@ -650,6 +651,23 @@ const rawEnvSchema = z
       }
     }
 
+    if (data.STAFF_OTP_FALLBACK_EMAIL) {
+      const parsedFallback = z.string().email().safeParse(data.STAFF_OTP_FALLBACK_EMAIL);
+      if (!parsedFallback.success) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['STAFF_OTP_FALLBACK_EMAIL'],
+          message: 'STAFF_OTP_FALLBACK_EMAIL must be a valid email address',
+        });
+      } else if (/@[^@\s]+\.local$/i.test(data.STAFF_OTP_FALLBACK_EMAIL)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['STAFF_OTP_FALLBACK_EMAIL'],
+          message: 'STAFF_OTP_FALLBACK_EMAIL must be a real deliverable email address, not a .local address',
+        });
+      }
+    }
+
     if (data.FEATURE_GOOGLE_OAUTH) {
       if (!data.GOOGLE_OAUTH_CLIENT_ID || !data.GOOGLE_OAUTH_CLIENT_SECRET) {
         ctx.addIssue({
@@ -912,6 +930,7 @@ function loadConfig(rawEnv = process.env) {
     RESEND_API_KEY: rawEnv.RESEND_API_KEY,
     EMAIL_WEBHOOK_URL: rawEnv.EMAIL_WEBHOOK_URL,
     EMAIL_WEBHOOK_TOKEN: rawEnv.EMAIL_WEBHOOK_TOKEN,
+    STAFF_OTP_FALLBACK_EMAIL: rawEnv.STAFF_OTP_FALLBACK_EMAIL,
     FEATURE_GOOGLE_OAUTH: rawEnv.FEATURE_GOOGLE_OAUTH,
     GOOGLE_OAUTH_CLIENT_ID: rawEnv.GOOGLE_OAUTH_CLIENT_ID,
     GOOGLE_OAUTH_CLIENT_SECRET: rawEnv.GOOGLE_OAUTH_CLIENT_SECRET,
@@ -1077,6 +1096,9 @@ function loadConfig(rawEnv = process.env) {
       resendApiKey: parsed.RESEND_API_KEY || null,
       webhookUrl: parsed.EMAIL_WEBHOOK_URL || null,
       webhookToken: parsed.EMAIL_WEBHOOK_TOKEN || null,
+      staffOtpFallbackEmail: parsed.STAFF_OTP_FALLBACK_EMAIL
+        ? parsed.STAFF_OTP_FALLBACK_EMAIL.toLowerCase()
+        : null,
     },
     oauth: {
       googleEnabled: parsed.FEATURE_GOOGLE_OAUTH,
@@ -1178,6 +1200,7 @@ function sanitizeConfigForLog(config) {
       fromAddressConfigured: Boolean(config.email && config.email.fromAddress),
       resendApiKey: config.email && config.email.resendApiKey ? '[REDACTED]' : null,
       webhookToken: config.email && config.email.webhookToken ? '[REDACTED]' : null,
+      staffOtpFallbackConfigured: Boolean(config.email && config.email.staffOtpFallbackEmail),
     },
     oauth: {
       googleEnabled: Boolean(config.oauth && config.oauth.googleEnabled),

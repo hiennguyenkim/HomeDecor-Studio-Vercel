@@ -77,6 +77,10 @@ function maskEmailAddress(email) {
   return `${head}***@${domain}`;
 }
 
+function isInternalLocalEmail(email) {
+  return /@[^@\s]+\.local$/i.test(String(email || '').trim());
+}
+
 const savedAddressSchema = z.object({
   province: z.string().trim().min(2).max(100),
   district: z.string().trim().max(100).optional().default(''),
@@ -323,6 +327,30 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     return Boolean(emailAdapter && typeof emailAdapter.isConfigured === 'function' && emailAdapter.isConfigured());
   }
 
+  function resolveOtpDeliveryTarget(accountEmail) {
+    const cleanEmail = String(accountEmail || '').trim().toLowerCase();
+    const fallbackRaw = config && config.email && config.email.staffOtpFallbackEmail
+      ? String(config.email.staffOtpFallbackEmail).trim().toLowerCase()
+      : '';
+    if (isInternalLocalEmail(cleanEmail) && fallbackRaw && !isInternalLocalEmail(fallbackRaw)) {
+      return {
+        toEmail: fallbackRaw,
+        routedToFallback: true,
+        accountLabel: cleanEmail,
+      };
+    }
+    return {
+      toEmail: cleanEmail,
+      routedToFallback: false,
+      accountLabel: '',
+    };
+  }
+
+  function getMaskedOtpEmail(accountEmail) {
+    const target = resolveOtpDeliveryTarget(accountEmail);
+    return maskEmailAddress(target.toEmail);
+  }
+
   async function sendPasswordChangeOtp(userId, { correlationId = null, nowMs = Date.now() } = {}) {
     const user = await repository.findUserById(userId);
     if (!user) {
@@ -357,6 +385,7 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     const otpHash = hashPasswordChangeOtp(userId, otpCode);
     const otpRef = crypto.randomBytes(6).toString('hex');
     const expiresAtEpochMs = nowMs + PWD_OTP_TTL_MS;
+    const deliveryTarget = resolveOtpDeliveryTarget(user.email);
 
     await repository.appendAuditLog({
       actorUserId: userId,
@@ -371,14 +400,17 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
         issuedAtEpochMs: nowMs,
         expiresAtEpochMs,
         purpose: 'PASSWORD_CHANGE',
+        routedToFallback: deliveryTarget.routedToFallback,
+        deliveryEmailMasked: maskEmailAddress(deliveryTarget.toEmail),
       },
     });
 
     const delivery = await emailAdapter.sendPasswordChangeOtpEmail({
-      toEmail: user.email,
+      toEmail: deliveryTarget.toEmail,
       recipientName: user.fullName,
       otpCode,
       expiresMinutes: 5,
+      accountLabel: deliveryTarget.accountLabel,
       correlationId,
     });
     if (!delivery || !delivery.delivered) {
@@ -391,7 +423,8 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
 
     return {
       sent: true,
-      maskedEmail: maskEmailAddress(user.email),
+      maskedEmail: maskEmailAddress(deliveryTarget.toEmail),
+      routedToFallback: deliveryTarget.routedToFallback,
       expiresMinutes: 5,
       cooldownSeconds: 60,
     };
@@ -781,6 +814,7 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     const rawToken = `${user.id}.${randomPart}`;
     const tokenHash = hashPasswordResetToken(rawToken);
     const expiresAtEpochMs = nowMs + PASSWORD_RESET_TTL_MS;
+    const deliveryTarget = resolveOtpDeliveryTarget(user.email);
 
     await repository.appendAuditLog({
       actorUserId: user.id,
@@ -793,6 +827,8 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
         tokenHash,
         expiresAtEpochMs,
         issuedAtIso: formatUtcPlus7Iso(new Date(nowMs)),
+        routedToFallback: deliveryTarget.routedToFallback,
+        deliveryEmailMasked: maskEmailAddress(deliveryTarget.toEmail),
       },
     });
 
@@ -804,10 +840,11 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
 
     if (emailAdapter && typeof emailAdapter.sendPasswordResetEmail === 'function') {
       await emailAdapter.sendPasswordResetEmail({
-        toEmail: user.email,
+        toEmail: deliveryTarget.toEmail,
         recipientName: user.fullName,
         resetUrl,
         expiresMinutes: 15,
+        accountLabel: deliveryTarget.accountLabel,
         correlationId,
       });
     } else if (logger) {
@@ -1029,6 +1066,8 @@ function createAuthService({ repository, logger, emailAdapter = null, config = n
     updateProfile,
     needsInitialPassword,
     isPasswordOtpRequired,
+    resolveOtpDeliveryTarget,
+    getMaskedOtpEmail,
     sendPasswordChangeOtp,
     changePassword,
     maskEmailAddress,

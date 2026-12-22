@@ -623,7 +623,7 @@ function createWebController({
           defaultAddress,
           needsInitialPassword: Boolean(needsInitialPassword),
           passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
-          maskedEmail: authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(profile.email) : '',
+          maskedEmail: authService && typeof authService.getMaskedOtpEmail === 'function' ? authService.getMaskedOtpEmail(profile.email) : (authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(profile.email) : ''),
           cartCount,
         });
       } catch (err) {
@@ -1140,7 +1140,7 @@ function createWebController({
           formatViDateTime,
           cartCount,
           passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
-          maskedEmail: authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : '',
+          maskedEmail: authService && typeof authService.getMaskedOtpEmail === 'function' ? authService.getMaskedOtpEmail(req.user.email) : (authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : ''),
           shippingProviderLabel: config.shipping && config.shipping.providerMode ? String(config.shipping.providerMode).toUpperCase() : 'DEMO_ZONE',
           storageDriver: config.storage.driver,
           payosMode: config.payments.payosMode,
@@ -1179,7 +1179,7 @@ function createWebController({
           }),
           portal,
           passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
-          maskedEmail: authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : '',
+          maskedEmail: authService && typeof authService.getMaskedOtpEmail === 'function' ? authService.getMaskedOtpEmail(req.user.email) : (authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : ''),
           formatViDateTime,
           cartCount,
         });
@@ -1203,7 +1203,7 @@ function createWebController({
           }),
           portal,
           passwordOtpRequired: Boolean(authService && typeof authService.isPasswordOtpRequired === 'function' && authService.isPasswordOtpRequired()),
-          maskedEmail: authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : '',
+          maskedEmail: authService && typeof authService.getMaskedOtpEmail === 'function' ? authService.getMaskedOtpEmail(req.user.email) : (authService && typeof authService.maskEmailAddress === 'function' ? authService.maskEmailAddress(req.user.email) : ''),
           formatViDateTime,
           cartCount,
         });

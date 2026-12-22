@@ -43,13 +43,19 @@ function createEmailDeliveryAdapter({
     return false;
   }
 
-  async function sendPasswordResetEmail({ toEmail, recipientName, resetUrl, expiresMinutes = 15, correlationId = null }) {
+  async function sendPasswordResetEmail({ toEmail, recipientName, resetUrl, expiresMinutes = 15, accountLabel = '', correlationId = null }) {
     const cleanTo = String(toEmail || '').trim().toLowerCase();
-    const subject = 'Đặt lại mật khẩu — HomeDecor Studio';
+    const cleanAccountLabel = String(accountLabel || '').trim().slice(0, 120);
+    const subject = cleanAccountLabel
+      ? `[Tài khoản nội bộ: ${cleanAccountLabel}] Đặt lại mật khẩu — HomeDecor Studio`
+      : 'Đặt lại mật khẩu — HomeDecor Studio';
     const safeName = String(recipientName || 'bạn').trim().slice(0, 80);
     const text = [
       `Xin chào ${safeName},`,
       '',
+      ...(cleanAccountLabel
+        ? [`Tài khoản nội bộ yêu cầu: ${safeName} (${cleanAccountLabel})`, '']
+        : []),
       'Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản HomeDecor Studio của bạn.',
       `Vui lòng truy cập liên kết sau trong vòng ${expiresMinutes} phút (chỉ sử dụng được 1 lần):`,
       resetUrl,
@@ -69,7 +75,9 @@ function createEmailDeliveryAdapter({
 
     if (normalizedProvider === 'memory_sink') {
       sinkMessages.push({
+        type: 'PASSWORD_RESET',
         toEmail: cleanTo,
+        accountLabel: cleanAccountLabel || null,
         subject,
         resetUrl,
         expiresMinutes,
@@ -161,13 +169,19 @@ function createEmailDeliveryAdapter({
     }
   }
 
-  async function sendPasswordChangeOtpEmail({ toEmail, recipientName, otpCode, expiresMinutes = 5, correlationId = null }) {
+  async function sendPasswordChangeOtpEmail({ toEmail, recipientName, otpCode, expiresMinutes = 5, accountLabel = '', correlationId = null }) {
     const cleanTo = String(toEmail || '').trim().toLowerCase();
-    const subject = 'Mã OTP xác nhận đổi mật khẩu — HomeDecor Studio';
+    const cleanAccountLabel = String(accountLabel || '').trim().slice(0, 120);
+    const subject = cleanAccountLabel
+      ? `[Tài khoản nội bộ: ${cleanAccountLabel}] Mã OTP xác nhận đổi mật khẩu — HomeDecor Studio`
+      : 'Mã OTP xác nhận đổi mật khẩu — HomeDecor Studio';
     const safeName = String(recipientName || 'bạn').trim().slice(0, 80);
     const text = [
       `Xin chào ${safeName},`,
       '',
+      ...(cleanAccountLabel
+        ? [`Tài khoản nội bộ yêu cầu: ${safeName} (${cleanAccountLabel})`, '']
+        : []),
       `Mã OTP xác nhận đổi mật khẩu tài khoản HomeDecor Studio của bạn là: ${otpCode}`,
       `Mã có hiệu lực trong vòng ${expiresMinutes} phút và chỉ sử dụng được 1 lần.`,
       '',
@@ -189,6 +203,7 @@ function createEmailDeliveryAdapter({
       sinkMessages.push({
         type: 'PASSWORD_CHANGE_OTP',
         toEmail: cleanTo,
+        accountLabel: cleanAccountLabel || null,
         subject,
         otpCode,
         expiresMinutes,
