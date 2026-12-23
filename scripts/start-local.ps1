@@ -20,6 +20,8 @@ $BankCredPath = Join-Path $env:LOCALAPPDATA 'hds-private-bankqr-acct.cred.xml'
 $GmailCredPath = Join-Path $env:LOCALAPPDATA 'hds-private-gmail-oauth.cred.xml'
 $ResendMetaPath = Join-Path $env:LOCALAPPDATA 'hds-private-resend.meta.json'
 $ResendCredPath = Join-Path $env:LOCALAPPDATA 'hds-private-resend.cred.xml'
+$GoogleMetaPath = Join-Path $env:LOCALAPPDATA 'hds-private-google-oauth.meta.json'
+$GoogleCredPath = Join-Path $env:LOCALAPPDATA 'hds-private-google-oauth.cred.xml'
 
 $ClearedVars = @(
   'NODE_ENV', 'STORAGE_DRIVER', 'PORT',
@@ -27,6 +29,8 @@ $ClearedVars = @(
   'BANK_QR_BIN', 'BANK_QR_ACCOUNT_NUMBER', 'BANK_EMAIL_PARSER_ID',
   'BANK_EMAIL_TRUSTED_SENDERS', 'EMAIL_PROVIDER',
   'EMAIL_FROM_ADDRESS', 'RESEND_API_KEY', 'STAFF_OTP_FALLBACK_EMAIL',
+  'FEATURE_GOOGLE_OAUTH', 'GOOGLE_OAUTH_CLIENT_ID',
+  'GOOGLE_OAUTH_CLIENT_SECRET', 'GOOGLE_OAUTH_REDIRECT_URI',
   'GMAIL_API_SYNC_ENABLED', 'GMAIL_OAUTH_CLIENT_ID',
   'GMAIL_OAUTH_CLIENT_SECRET', 'GMAIL_OAUTH_REFRESH_TOKEN'
 )
@@ -60,6 +64,7 @@ if ($BankSource -ne 'dpapi') {
 }
 
 $GmailActive = $false
+$GoogleOAuthActive = $false
 if ($EnableGmailSync) {
   if ((Test-Path $MetaPath) -and (Test-Path $GmailCredPath)) {
     $Meta = Get-Content $MetaPath -Raw | ConvertFrom-Json
@@ -84,10 +89,22 @@ if ($EnableGmailSync) {
       $env:STAFF_OTP_FALLBACK_EMAIL = [string]$RMeta.staffOtpFallbackEmail
     }
   }
+
+  if ((Test-Path $GoogleMetaPath) -and (Test-Path $GoogleCredPath)) {
+    $GMeta = Get-Content $GoogleMetaPath -Raw | ConvertFrom-Json
+    $GCred = Import-Clixml $GoogleCredPath
+    if ($GMeta.clientId) {
+      $env:FEATURE_GOOGLE_OAUTH = 'true'
+      $env:GOOGLE_OAUTH_CLIENT_ID = [string]$GMeta.clientId
+      $env:GOOGLE_OAUTH_CLIENT_SECRET = $GCred.GetNetworkCredential().Password
+      $env:GOOGLE_OAUTH_REDIRECT_URI = if ($GMeta.redirectUri) { [string]$GMeta.redirectUri } else { 'http://127.0.0.1:3100/auth/google/callback' }
+      $GoogleOAuthActive = $true
+    }
+  }
 }
 
 Write-Host "HomeDecor Studio Local -> http://127.0.0.1:3100"
-Write-Host "BankSource=$BankSource | BIN=$($env:BANK_QR_BIN) | TK=$Tail | GmailSync=$GmailActive | DB=memory | EmailOTP=$($env:EMAIL_PROVIDER)"
+Write-Host "BankSource=$BankSource | BIN=$($env:BANK_QR_BIN) | TK=$Tail | GmailSync=$GmailActive | GoogleOAuth=$GoogleOAuthActive | DB=memory | EmailOTP=$($env:EMAIL_PROVIDER)"
 
 try {
   Push-Location $RepoDir
